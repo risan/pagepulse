@@ -7,7 +7,7 @@
     {
       "binding": "DB",
       "database_name": "cf-analytics",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+      "database_id": "df1d6fbe-4a9a-4679-97c2-cd67abf40012"
     }
   ]
 }
