@@ -1,0 +1,28 @@
+{
+  "name": "cf-analytics",
+  "version": "1.0.0",
+  "description": "Self-hostable, privacy-friendly web analytics and reaction engine on Cloudflare Workers and D1",
+  "main": "src/index.ts",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:init:local": "wrangler d1 execute cf-analytics --local --file=schema.sql",
+    "db:init:remote": "wrangler d1 execute cf-analytics --remote --file=schema.sql",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "cloudflare",
+    "cloudflare-workers",
+    "cloudflare-d1",
+    "analytics",
+    "web-analytics",
+    "privacy"
+  ],
+  "author": "Risan Bagja",
+  "license": "MIT",
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20260921.1",
+    "typescript": "^5.8.2",
+    "wrangler": "^4.135.0"
+  }
+}
