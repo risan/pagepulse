@@ -12,6 +12,7 @@ import {
   getAnalyticsBreakdown,
   getBatchPageStats,
   getPageStats,
+  isValidSite,
   recordLikeEvent,
   recordViewEvent,
 } from './db';
@@ -57,6 +58,10 @@ export default {
 
         if (!slug) {
           return Response.json({ error: 'Invalid or missing slug' }, { status: 400, headers: CORS_HEADERS });
+        }
+
+        if (!(await isValidSite(env.DB, site))) {
+          return Response.json({ error: 'Unregistered site' }, { status: 400, headers: CORS_HEADERS });
         }
 
         // Filter out search bots and prefetchers without writing an event
@@ -111,9 +116,12 @@ export default {
         const slug = sanitizeSlug(body.slug);
         const pagePath = sanitizeString(body.path || `/${slug}/`, 256);
         const count = Math.min(Math.max(1, Number(body.count) || 1), 10); // clamp 1..10 per request
-
         if (!slug) {
           return Response.json({ error: 'Invalid or missing slug' }, { status: 400, headers: CORS_HEADERS });
+        }
+
+        if (!(await isValidSite(env.DB, site))) {
+          return Response.json({ error: 'Unregistered site' }, { status: 400, headers: CORS_HEADERS });
         }
 
         const cf = (request as unknown as { cf?: IncomingRequestCfProperties }).cf;
@@ -170,15 +178,19 @@ export default {
 
       // 8. Analytics Breakdown Query (GET /api/v1/analytics/breakdown)
       if (request.method === 'GET' && path === '/api/v1/analytics/breakdown') {
-        // Authenticate admin queries if ADMIN_TOKEN is set
-        if (env.ADMIN_TOKEN) {
-          const authHeader = request.headers.get('Authorization') || '';
-          const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-          if (token !== env.ADMIN_TOKEN) {
-            return Response.json({ error: 'Unauthorized' }, { status: 401, headers: CORS_HEADERS });
-          }
+        // Authenticate admin queries: FAIL-CLOSED
+        const adminToken = env.ADMIN_TOKEN;
+        if (!adminToken) {
+          return Response.json(
+            { error: 'ADMIN_TOKEN secret not configured on Worker. Set it under Worker Settings -> Variables & Secrets.' },
+            { status: 503, headers: CORS_HEADERS }
+          );
         }
-
+        const authHeader = request.headers.get('Authorization') || '';
+        const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+        if (token !== adminToken) {
+          return Response.json({ error: 'Unauthorized' }, { status: 401, headers: CORS_HEADERS });
+        }
         const site = sanitizeString(url.searchParams.get('site') || env.DEFAULT_SITE || 'risanb.com', 64);
         const period = url.searchParams.get('period') || '7d';
 

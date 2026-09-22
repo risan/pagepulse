@@ -10,6 +10,11 @@ const PERIOD_INTERVALS: Record<string, string> = {
   '90d': '-90 days',
 };
 
+export async function isValidSite(db: D1Database, site: string): Promise<boolean> {
+  const row = await db.prepare('SELECT id FROM sites WHERE id = ?1 OR domain = ?1').bind(site).first();
+  return !!row;
+}
+
 export async function getPageStats(db: D1Database, site: string, slug: string): Promise<PageStat | null> {
   return await db
     .prepare('SELECT site, slug, views, likes, updated_at FROM page_stats WHERE site = ?1 AND slug = ?2')
@@ -158,13 +163,13 @@ export async function getAnalyticsBreakdown(
   const { results: topPages } = await db
     .prepare(`
       SELECT
-        path,
+        MAX(path) as path,
         slug,
         COUNT(CASE WHEN type = 'view' THEN 1 END) as views,
         COUNT(CASE WHEN type = 'like' THEN 1 END) as likes
       FROM events
       WHERE site = ?1 AND created_at >= datetime('now', ?2)
-      GROUP BY path, slug
+      GROUP BY slug
       ORDER BY views DESC
       LIMIT 10
     `)

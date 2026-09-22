@@ -3,9 +3,6 @@
 > Self-hostable, privacy-friendly web analytics and reaction engine built on Cloudflare Workers and Cloudflare D1.
 
 `cf-analytics` provides lightweight, multi-tenant analytics and love/like reactions for personal websites, blogs, and side-projects with zero third-party scripts, zero tracking cookies, and no client-side fingerprinting.
-
-![Analytics Dashboard](https://raw.githubusercontent.com/risan/cf-analytics/main/preview.png)
-
 ---
 
 ## Features
