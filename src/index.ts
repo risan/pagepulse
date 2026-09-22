@@ -12,6 +12,7 @@ import {
   getAnalyticsBreakdown,
   getBatchPageStats,
   getPageStats,
+  getRegisteredSites,
   isValidSite,
   recordLikeEvent,
   recordViewEvent,
@@ -30,16 +31,14 @@ export default {
     const clientIp = request.headers.get('CF-Connecting-IP') || '127.0.0.1';
 
     // 2. Health check
-    // 2. Health check & debug
     if (path === '/api/v1/health') {
       return Response.json({ status: 'ok', time: new Date().toISOString() }, { headers: CORS_HEADERS });
     }
-    if (path === '/api/v1/debug-env') {
-      return Response.json({
-        envKeys: Object.keys(env),
-        hasAdminToken: 'ADMIN_TOKEN' in env,
-        adminTokenType: typeof env.ADMIN_TOKEN,
-      }, { headers: CORS_HEADERS });
+
+    // 3. Registered Sites
+    if (request.method === 'GET' && path === '/api/v1/sites') {
+      const sites = await getRegisteredSites(env.DB);
+      return Response.json({ sites }, { headers: CORS_HEADERS });
     }
 
     // 3. Web Dashboard
@@ -186,18 +185,24 @@ export default {
 
       // 8. Analytics Breakdown Query (GET /api/v1/analytics/breakdown)
       if (request.method === 'GET' && path === '/api/v1/analytics/breakdown') {
-        // Authenticate admin queries: FAIL-CLOSED
-        const adminToken = env.ADMIN_TOKEN;
-        if (!adminToken) {
-          return Response.json(
-            { error: 'ADMIN_TOKEN secret not configured on Worker. Set it under Worker Settings -> Variables & Secrets.' },
-            { status: 503, headers: CORS_HEADERS }
-          );
-        }
-        const authHeader = request.headers.get('Authorization') || '';
-        const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-        if (token !== adminToken) {
-          return Response.json({ error: 'Unauthorized' }, { status: 401, headers: CORS_HEADERS });
+        // 1. Check Cloudflare Access (Zero Trust) header first
+        const cfAccessEmail = request.headers.get('Cf-Access-Authenticated-User-Email');
+        const hasCfAccess = !!cfAccessEmail;
+
+        if (!hasCfAccess) {
+          // 2. Fall back to ADMIN_TOKEN authentication: FAIL-CLOSED
+          const adminToken = env.ADMIN_TOKEN;
+          if (!adminToken) {
+            return Response.json(
+              { error: 'ADMIN_TOKEN secret not configured on Worker. Set it under Worker Settings -> Variables & Secrets.' },
+              { status: 503, headers: CORS_HEADERS }
+            );
+          }
+          const authHeader = request.headers.get('Authorization') || '';
+          const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+          if (token !== adminToken) {
+            return Response.json({ error: 'Unauthorized' }, { status: 401, headers: CORS_HEADERS });
+          }
         }
         const site = sanitizeString(url.searchParams.get('site') || env.DEFAULT_SITE || 'risanb.com', 64);
         const period = url.searchParams.get('period') || '7d';

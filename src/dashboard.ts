@@ -53,11 +53,29 @@ export function renderDashboardHtml(site: string, period: string): string {
       flex-wrap: wrap;
       gap: 16px;
     }
-    h1 {
+    .site-select-wrapper {
+      display: inline-flex;
+      align-items: center;
+    }
+    .site-select {
+      appearance: none;
+      -webkit-appearance: none;
+      background: var(--sunk) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236b6862' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 14px center;
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      padding: 6px 38px 6px 12px;
       font-family: var(--font-serif);
-      font-size: 2rem;
+      font-size: 1.6rem;
       font-weight: 500;
-      letter-spacing: -0.02em;
+      letter-spacing: -0.01em;
+      color: var(--ink);
+      cursor: pointer;
+      outline: none;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .site-select:hover, .site-select:focus {
+      border-color: var(--accent);
+      background-color: var(--paper);
     }
     .period-nav {
       display: inline-flex;
@@ -169,8 +187,12 @@ export function renderDashboardHtml(site: string, period: string): string {
   <div class="container">
     <header>
       <div>
-        <h1>${site}</h1>
-        <p style="color: var(--ink-muted); font-size: 13px; margin-top: 4px;">Privacy-friendly edge analytics</p>
+        <div class="site-select-wrapper">
+          <select id="site-select" class="site-select" onchange="switchSite(this.value)">
+            <option value="${site}">${site}</option>
+          </select>
+        </div>
+        <p style="color: var(--ink-muted); font-size: 13px; margin-top: 6px;">Privacy-friendly edge analytics</p>
       </div>
       <nav class="period-nav">
         <a href="?site=${encodeURIComponent(site)}&period=1d" class="${period === '1d' ? 'active' : ''}">24h</a>
@@ -195,18 +217,41 @@ export function renderDashboardHtml(site: string, period: string): string {
       localStorage.setItem('cf_analytics_token', token);
     }
 
+    async function loadSites() {
+      try {
+        const res = await fetch('/api/v1/sites');
+        if (res.ok) {
+          const data = await res.json();
+          const select = document.getElementById('site-select');
+          if (select && data.sites && data.sites.length > 0) {
+            select.innerHTML = data.sites.map(s => \`
+              <option value="\${s.id}" \${s.id === site ? 'selected' : ''}>\${s.id} (\${s.name})</option>
+            \`).join('');
+          }
+        }
+      } catch {}
+    }
+
+    function switchSite(newSite) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('site', newSite);
+      window.location.href = url.toString();
+    }
+
     async function loadData() {
+      loadSites();
       const container = document.getElementById('dashboard-content');
       try {
+        const currentToken = params.get('token') || localStorage.getItem('cf_analytics_token') || '';
         const headers = {};
-        if (token) headers['Authorization'] = 'Bearer ' + token;
+        if (currentToken) headers['Authorization'] = 'Bearer ' + currentToken;
         const res = await fetch(\`/api/v1/analytics/breakdown?site=\${encodeURIComponent(site)}&period=\${period}\`, { headers });
         if (!res.ok) {
           if (res.status === 401) {
             container.innerHTML = \`
               <div style="text-align:center; padding: 40px;">
                 <p style="margin-bottom: 12px; font-weight: 500;">Authentication Required</p>
-                <input type="password" id="auth-token-input" placeholder="Enter ADMIN_TOKEN" style="padding: 6px 12px; font-family: monospace; border: 1px solid var(--rule); border-radius: 4px;" />
+                <input type="password" id="auth-token-input" placeholder="Enter ADMIN_TOKEN" onkeydown="if(event.key==='Enter') saveToken()" style="padding: 6px 12px; font-family: monospace; border: 1px solid var(--rule); border-radius: 4px;" />
                 <button onclick="saveToken()" style="padding: 6px 14px; background: var(--accent); color: white; border: none; border-radius: 4px; cursor: pointer; margin-left: 6px;">Unlock</button>
               </div>
             \`;
@@ -233,8 +278,13 @@ export function renderDashboardHtml(site: string, period: string): string {
     function saveToken() {
       const input = document.getElementById('auth-token-input');
       if (input && input.value) {
-        localStorage.setItem('cf_analytics_token', input.value.trim());
-        loadData();
+        const val = input.value.trim();
+        try {
+          localStorage.setItem('cf_analytics_token', val);
+        } catch {}
+        const url = new URL(window.location.href);
+        url.searchParams.set('token', val);
+        window.location.href = url.toString();
       }
     }
 

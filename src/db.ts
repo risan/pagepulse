@@ -10,6 +10,11 @@ const PERIOD_INTERVALS: Record<string, string> = {
   '90d': '-90 days',
 };
 
+export async function getRegisteredSites(db: D1Database): Promise<{ id: string; name: string; domain: string }[]> {
+  const { results } = await db.prepare('SELECT id, name, domain FROM sites ORDER BY domain ASC').all<{ id: string; name: string; domain: string }>();
+  return results || [];
+}
+
 export async function isValidSite(db: D1Database, site: string): Promise<boolean> {
   const row = await db.prepare('SELECT id FROM sites WHERE id = ?1 OR domain = ?1').bind(site).first();
   return !!row;

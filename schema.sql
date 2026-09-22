@@ -40,4 +40,5 @@ CREATE INDEX IF NOT EXISTS idx_events_site_city ON events(site, city);
 CREATE INDEX IF NOT EXISTS idx_events_site_source ON events(site, source_group);
 CREATE INDEX IF NOT EXISTS idx_events_site_path ON events(site, path);
 
-INSERT OR IGNORE INTO sites (id, name, domain) VALUES ('risanb.com', 'Risan Bagja', 'risanb.com');
+INSERT OR IGNORE INTO sites (id, name, domain) VALUES ('risanb.com', 'Risan Bagja (Code)', 'risanb.com');
+INSERT OR IGNORE INTO sites (id, name, domain) VALUES ('blog.risanb.com', 'Personal Blog', 'blog.risanb.com');
