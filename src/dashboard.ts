@@ -205,16 +205,24 @@ export function renderDashboardHtml(site: string, period: string): string {
           if (res.status === 401) {
             container.innerHTML = \`
               <div style="text-align:center; padding: 40px;">
-                <p style="margin-bottom: 12px;">Authentication required</p>
+                <p style="margin-bottom: 12px; font-weight: 500;">Authentication Required</p>
                 <input type="password" id="auth-token-input" placeholder="Enter ADMIN_TOKEN" style="padding: 6px 12px; font-family: monospace; border: 1px solid var(--rule); border-radius: 4px;" />
                 <button onclick="saveToken()" style="padding: 6px 14px; background: var(--accent); color: white; border: none; border-radius: 4px; cursor: pointer; margin-left: 6px;">Unlock</button>
               </div>
             \`;
             return;
           }
+          if (res.status === 503) {
+            container.innerHTML = \`
+              <div style="text-align:center; padding: 40px; color: var(--ink-muted);">
+                <p style="font-size: 1.1rem; color: var(--accent); margin-bottom: 8px; font-weight: 600;">ADMIN_TOKEN Not Configured</p>
+                <p style="font-size: 13px;">To enable this dashboard, add an encrypted secret named <code>ADMIN_TOKEN</code> under your Worker's <strong>Settings &rarr; Variables and Secrets</strong> in the Cloudflare Dashboard.</p>
+              </div>
+            \`;
+            return;
+          }
           throw new Error('Failed to load data (' + res.status + ')');
         }
-
         const data = await res.json();
         renderDashboard(data);
       } catch (err) {
