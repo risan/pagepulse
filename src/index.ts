@@ -30,8 +30,16 @@ export default {
     const clientIp = request.headers.get('CF-Connecting-IP') || '127.0.0.1';
 
     // 2. Health check
+    // 2. Health check & debug
     if (path === '/api/v1/health') {
       return Response.json({ status: 'ok', time: new Date().toISOString() }, { headers: CORS_HEADERS });
+    }
+    if (path === '/api/v1/debug-env') {
+      return Response.json({
+        envKeys: Object.keys(env),
+        hasAdminToken: 'ADMIN_TOKEN' in env,
+        adminTokenType: typeof env.ADMIN_TOKEN,
+      }, { headers: CORS_HEADERS });
     }
 
     // 3. Web Dashboard
