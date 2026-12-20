@@ -61,7 +61,7 @@ describe('dashboard HTML (AC2, R5)', () => {
     const html = await dashboard();
 
     for (const text of [
-      'Different people per day, counted without cookies.',
+      'Different people, counted without cookies.',
       'Visitors who left after one page.',
       'How long a page stayed open and visible, on average.',
       'Show as table',

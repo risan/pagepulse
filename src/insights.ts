@@ -150,7 +150,10 @@ function peak(data: InsightData): Insight | null {
 
   const unit = { hour: 'hour', day: 'day', month: 'month' }[data.series.granularity];
   const noun = useVisitors ? 'visitors' : 'views';
-  let text = `${count(value)} ${noun}, ${times(value / base)} a typical ${unit}.`;
+  let text =
+    typical === 0
+      ? `${count(value)} ${noun}. A typical ${unit} had none.`
+      : `${count(value)} ${noun}, ${times(value / base)} a typical ${unit}.`;
 
   const bucket = points[peakIndex];
   const source = bucket.top_source;
@@ -369,7 +372,7 @@ function channelGap(data: InsightData): Insight | null {
   return {
     kind: 'channel_gap',
     tone: 'neutral',
-    lead: `${capitalize(channelName(longest.channel))} visitors read longest.`,
+    lead: `Visitors from ${channelName(longest.channel)} read longest.`,
     text: `They stay ${duration(longestAverage)}, ${times(longestAverage / shortestAverage)} longer than visitors from ${channelName(shortest.channel)} (${duration(shortestAverage)}).`,
   };
 }

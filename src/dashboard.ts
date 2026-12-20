@@ -290,6 +290,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     .chart .dot-prev { fill: var(--prev); stroke: var(--paper); stroke-width: 2; }
     .chart .peak-value { fill: var(--ink); font-weight: 600; font-size: 12px; }
     .chart .peak-note { fill: var(--ink-2); font-size: 11.5px; }
+    .chart .peak-value, .chart .peak-note { paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
     .chart .hit { fill: transparent; cursor: crosshair; }
     .chart:focus { outline: none; }
     .chart:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
@@ -490,7 +491,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     };
     var GRANULARITY_WORDS = { hour: 'hour', day: 'day', month: 'month' };
     var METRICS = [
-      { key: 'visitors', label: 'Visitors', kind: 'count', unit: 'visitors', help: 'Different people per day, counted without cookies.' },
+      { key: 'visitors', label: 'Visitors', kind: 'count', unit: 'visitors', help: 'Different people, counted without cookies.' },
       { key: 'views', label: 'Page views', kind: 'count', unit: 'page views', help: 'Every time a page was opened.' },
       { key: 'views_per_visitor', label: 'Views per visitor', kind: 'decimal', unit: 'pages per visitor', help: 'Pages one visitor opened, on average.' },
       { key: 'bounce_rate', label: 'Bounce rate', kind: 'percent', unit: 'bounced', lowerIsBetter: true, help: 'Visitors who left after one page.' },
@@ -605,6 +606,11 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
 
         event.preventDefault();
         history.pushState(null, '', target);
+        if ('page' in changes) {
+          // A page filter changes every number, so start from the summary at the top.
+          window.scrollTo(0, 0);
+        }
+
         route();
       });
 
@@ -1104,6 +1110,9 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
         first.push(', about the same as the ' + words.before + '.');
       } else if (change !== null) {
         first.push(', ', h('strong', null, Math.round(Math.abs(change) * 100) + '%'), (change > 0 ? ' more' : ' fewer') + ' than the ' + words.before + '.');
+      } else if (before === 0 && value > 0 && useVisitors && previous.views > 0) {
+        // Rows from before visitor counting began have views but no visitor ID.
+        first.push('. The ' + words.before + ' have no visitor count to compare.');
       } else if (before === 0 && value > 0) {
         first.push('. There is no data from the ' + words.before + ' to compare.');
       } else {
@@ -1153,6 +1162,11 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       return h('div', { class: 'kpis', role: 'group', 'aria-label': 'Totals. Choose one to chart it.' }, METRICS.map(function (metric) {
         var current = data.summary[metric.key];
         var before = data.previous[metric.key];
+        if (metric.key === 'visitors' && before === 0 && data.previous.views > 0) {
+          // Rows from before visitor counting began have views but no visitor ID.
+          before = null;
+        }
+
         var selected = metric.key === state.metric;
         return h('button', {
           type: 'button',
@@ -1292,7 +1306,16 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
 
       var px = x(index);
       var py = y(current[index]);
-      var right = px < width * 0.7;
+      // Put the label on the side where the line falls away faster, so the line does not cross it.
+      var leftValue = index > 0 && known(current[index - 1]) ? current[index - 1] : -1;
+      var rightValue = index < current.length - 1 && known(current[index + 1]) ? current[index + 1] : -1;
+      var right = rightValue <= leftValue;
+      if (px > width * 0.75) {
+        right = false;
+      } else if (px < width * 0.25) {
+        right = true;
+      }
+
       var source = points[index].top_source;
       var note = bucketTick(points[index].bucket, granularity, 99);
       if (source && source.name !== 'Direct' && points[index].views > 0 && source.views / points[index].views >= 0.3) {
@@ -1568,7 +1591,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       var max = pages.reduce(function (m, p) {
         return Math.max(m, p.views);
       }, 0);
-      var limit = 10;
+      var limit = 14;
       var tbody = h('tbody');
 
       function fill(count) {
@@ -1676,9 +1699,13 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
           total += cell.views;
         }
       });
-      var max = cells.reduce(function (m, row) {
-        return Math.max(m, Math.max.apply(null, row));
-      }, 0);
+      // Shade against the 95th percentile, so one viral hour does not wash out the usual pattern.
+      var filled = [].concat.apply([], cells).filter(function (views) {
+        return views > 0;
+      }).sort(function (a, b) {
+        return a - b;
+      });
+      var max = filled.length ? filled[Math.min(filled.length - 1, Math.floor(filled.length * 0.95))] : 0;
       var zone = zoneOf(data);
       var sub = h('p', { class: 'sub' }, 'Page views by weekday and hour, in your time (' + zone + ').');
 
@@ -1695,7 +1722,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
             best = { day: day, hour: hour, views: views };
           }
 
-          var level = views === 0 ? 0 : Math.min(5, 1 + Math.floor((views / max) * 4.999));
+          var level = views === 0 ? 0 : Math.min(5, 1 + Math.floor(Math.min(1, views / max) * 4.999));
           var cell = h('span', { class: 'heat-cell' + (level ? ' h' + level : '') });
           cell.addEventListener('pointerenter', function (event) {
             showFloatTip(event, [
@@ -1750,10 +1777,11 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
         return sum + b.views;
       }, 0);
 
+      var quick = bins.length > 0 ? bins[0].views : 0;
       var callout = h('p', { class: 'callout' },
         h('strong', null, share(reading, engagement.total)),
         ' of page views lasted a minute or more. ',
-        h('span', { class: 'muted' }, 'Those are your readers.'));
+        h('span', { class: 'muted' }, share(quick, engagement.total) + ' ended within 10 seconds.'));
 
       var list = h('ol', { class: 'bins' }, bins.map(function (b) {
         return h('li', { class: 'bin' + (b.min_seconds >= 60 ? ' read' : '') },

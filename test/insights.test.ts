@@ -137,6 +137,12 @@ describe('peak', () => {
     expect(insightOf('peak', edge)?.text).toBe('86 visitors, 4.3× a typical day. Hacker News sent 30% of the views.');
   });
 
+  it('says a typical day had none instead of dividing by zero', () => {
+    const data = peakData([0, 0, 0, 0, 0, 0, 12]);
+
+    expect(insightOf('peak', data)?.text).toBe('12 visitors. A typical day had none.');
+  });
+
   it('is inclusive at exactly twice the typical value', () => {
     expect(insightOf('peak', peakData([20, 20, 20, 20, 20, 20, 40]))).toBeDefined();
   });
@@ -153,7 +159,7 @@ describe('peak', () => {
   it('counts empty buckets when finding the typical value', () => {
     const data = peakData([0, 0, 0, 0, 5, 5, 11]);
 
-    expect(insightOf('peak', data)?.text).toBe('11 visitors, 11.0× a typical day.');
+    expect(insightOf('peak', data)?.text).toBe('11 visitors. A typical day had none.');
   });
 
   it('uses views when the site has no visitor hashes', () => {
@@ -545,7 +551,7 @@ describe('channel_gap', () => {
     expect(insightOf('channel_gap', gap(185))).toEqual({
       kind: 'channel_gap',
       tone: 'neutral',
-      lead: 'Search visitors read longest.',
+      lead: 'Visitors from search read longest.',
       text: 'They stay 3m 05s, 2.1× longer than visitors from social (1m 28s).',
     });
   });
