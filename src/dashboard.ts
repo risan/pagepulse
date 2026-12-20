@@ -519,7 +519,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       period: '7d',
       page: null,
       view: null,
-      metric: 'visitors',
+      metric: null,
       sites: [],
       email: null,
       data: null,
@@ -544,7 +544,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       state.period = PERIODS.indexOf(period) >= 0 ? period : '7d';
       state.page = params.get('page');
       state.view = params.get('view');
-      state.metric = findMetric(metric) ? metric : 'visitors';
+      state.metric = findMetric(metric) ? metric : null;
     }
 
     // Every child is appended as a Node or as a text node, never parsed as HTML.
@@ -584,7 +584,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     // Links only ever carry a query string, so a stored value cannot become a javascript: URL.
     function href(changes) {
       var merged = Object.assign(
-        { site: state.site, period: state.period, page: state.page, metric: state.metric === 'visitors' ? null : state.metric, view: null },
+        { site: state.site, period: state.period, page: state.page, metric: state.metric, view: null },
         changes
       );
       var query = new URLSearchParams();
@@ -1103,7 +1103,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       var summary = data.summary;
       var previous = data.previous;
       var words = PERIOD_WORDS[state.period];
-      var useVisitors = summary.visitors > 0 || previous.visitors > 0;
+      var useVisitors = visitorsCounted(summary) && (summary.visitors > 0 || previous.visitors > 0);
       var value = useVisitors ? summary.visitors : summary.views;
       var before = useVisitors ? previous.visitors : previous.views;
       var noun = useVisitors ? (value === 1 ? 'visitor' : 'visitors') : (value === 1 ? 'page view' : 'page views');
@@ -1111,14 +1111,17 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       var subject = data.page ? pagePath(data) : site ? site.domain : state.site;
 
       var first = [subject + ' had ', h('strong', null, full(value)), ' ' + noun + ' in the ' + words.now];
-      var change = changeOf(value, before);
+      // A visitor count compares only with an earlier period that was counted as fully.
+      var comparable = !useVisitors || visitorsCounted(previous);
+      var change = comparable ? changeOf(value, before) : null;
       if (change !== null && Math.abs(change) < 0.03) {
         first.push(', about the same as the ' + words.before + '.');
+      } else if (change !== null && change >= 9) {
+        first.push(', ', h('strong', null, 'at least 10 times'), ' as many as in the ' + words.before + '.');
       } else if (change !== null) {
         first.push(', ', h('strong', null, Math.round(Math.abs(change) * 100) + '%'), (change > 0 ? ' more' : ' fewer') + ' than the ' + words.before + '.');
-      } else if (before === 0 && value > 0 && useVisitors && previous.views > 0) {
-        // Rows from before visitor counting began have views but no visitor ID.
-        first.push('. The ' + words.before + ' have no visitor count to compare.');
+      } else if (!comparable && value > 0) {
+        first.push('. The ' + words.before + ' have no full visitor count to compare.');
       } else if (before === 0 && value > 0) {
         first.push('. There is no data from the ' + words.before + ' to compare.');
       } else {
@@ -1168,12 +1171,12 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       return h('div', { class: 'kpis', role: 'group', 'aria-label': 'Totals. Choose one to chart it.' }, METRICS.map(function (metric) {
         var current = data.summary[metric.key];
         var before = data.previous[metric.key];
-        if (metric.key === 'visitors' && before === 0 && data.previous.views > 0) {
-          // Rows from before visitor counting began have views but no visitor ID.
+        if (metric.key === 'visitors' && !visitorsCounted(data.previous)) {
+          // Most earlier views have no visitor ID, so that count would make any change look huge.
           before = null;
         }
 
-        var selected = metric.key === state.metric;
+        var selected = metric.key === chartMetric(data);
         return h('button', {
           type: 'button',
           class: 'kpi',
@@ -1536,7 +1539,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     }
 
     function chartSection(data) {
-      var metric = findMetric(state.metric);
+      var metric = findMetric(chartMetric(data));
       var host = h('div', { class: 'chart-host' });
       var granularity = data.series.granularity;
       var previous = data.series.previous || [];
@@ -1952,6 +1955,22 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
         h('p', null, 'Nothing was recorded for ' + state.site + ' in the ' + PERIOD_WORDS[state.period].now + ' or the period before. If the tracker is not installed yet, add this tag to the <head> of every page:'),
         copyBlock(installSnippet(state.site)),
         h('p', { class: 'muted' }, 'Visits from localhost are skipped on purpose. More options are on the Sites page.'));
+    }
+
+    // Views recorded before visitor counting began have no visitor ID. Until most views in the
+    // period have one, the visitor count is too low to lead with, so page views lead instead.
+    function visitorsCounted(totals) {
+      if (totals.views === 0) {
+        return true;
+      }
+
+      // views_per_visitor divides only the views that carry a visitor ID, so this gives their count back.
+      var counted = Math.round((totals.views_per_visitor || 0) * totals.visitors);
+      return counted >= totals.views / 2;
+    }
+
+    function chartMetric(data) {
+      return state.metric || (visitorsCounted(data.summary) ? 'visitors' : 'views');
     }
 
     function renderStatsBody(data) {
