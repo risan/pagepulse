@@ -3,7 +3,12 @@
   "name": "cf-analytics",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-20",
-  "observability": { "enabled": true },
+  // Invocation logs would store every request's headers (IP address, user agent); keep only
+  // what the code logs, which is errors.
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": false }
+  },
   "d1_databases": [
     {
       "binding": "DB",

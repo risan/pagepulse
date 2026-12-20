@@ -1,0 +1,21 @@
+import { describe, expect, it } from 'vitest';
+import wranglerConfig from '../wrangler.jsonc?raw';
+
+function parseJsonc(text: string): Record<string, unknown> {
+  const withoutComments = text
+    .split('\n')
+    .filter((line) => !line.trim().startsWith('//'))
+    .join('\n');
+  return JSON.parse(withoutComments);
+}
+
+describe('wrangler.jsonc', () => {
+  it('keeps error logs but no invocation logs, which would store IP addresses and user agents', () => {
+    const config = parseJsonc(wranglerConfig);
+
+    expect(config.observability).toEqual({
+      enabled: true,
+      logs: { enabled: true, invocation_logs: false },
+    });
+  });
+});
