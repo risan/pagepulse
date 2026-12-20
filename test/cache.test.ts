@@ -4,15 +4,15 @@ import { BREAKDOWN_CACHE_VERSION, breakdownCacheKey } from '../src/cache';
 const ORIGIN = 'https://stats.example.com';
 
 describe('breakdown cache key', () => {
-  it('uses v5 and includes channel and grouped referrer filters', () => {
+  it('uses v6 and includes channel and grouped referrer filters', () => {
     const key = breakdownCacheKey(ORIGIN, 'example.com', 'all', 'post', 420, {
       channel: 'social',
       referrer: 'Hacker News',
     });
     const url = new URL(key.url);
 
-    expect(BREAKDOWN_CACHE_VERSION).toBe('v5');
-    expect(url.pathname).toBe('/dashboard/api/breakdown/cache/v5');
+    expect(BREAKDOWN_CACHE_VERSION).toBe('v6');
+    expect(url.pathname).toBe('/dashboard/api/breakdown/cache/v6');
     expect(url.searchParams.get('channel')).toBe('social');
     expect(url.searchParams.get('referrer')).toBe('Hacker News');
   });
