@@ -6,78 +6,105 @@ export const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
-// Known Search Engine host patterns
-const SEARCH_PATTERNS: RegExp[] = [
-  /google\./i,
-  /bing\./i,
-  /duckduckgo\./i,
-  /yahoo\./i,
-  /baidu\./i,
-  /yandex\./i,
-  /ecosia\./i,
-  /qwant\./i,
-  /kagi\./i,
-  /brave\./i,
+interface KnownReferrer {
+  name: string;
+  group: SourceGroup;
+  test: (host: string) => boolean;
+}
+
+function domains(...list: string[]): (host: string) => boolean {
+  return (host) => list.some((d) => host === d || host.endsWith(`.${d}`));
+}
+
+// Order matters: Google products that are not search must come before Google search.
+const KNOWN_REFERRERS: KnownReferrer[] = [
+  { name: 'ChatGPT', group: 'ai', test: domains('chatgpt.com', 'chat.openai.com') },
+  { name: 'Perplexity', group: 'ai', test: domains('perplexity.ai') },
+  { name: 'Claude', group: 'ai', test: domains('claude.ai') },
+  { name: 'Gemini', group: 'ai', test: domains('gemini.google.com') },
+  { name: 'Copilot', group: 'ai', test: domains('copilot.microsoft.com') },
+  { name: 'Gmail', group: 'other', test: domains('mail.google.com') },
+  { name: 'Google', group: 'search', test: (host) => /(^|\.)google\.[a-z.]{2,8}$/.test(host) },
+  { name: 'Bing', group: 'search', test: domains('bing.com') },
+  { name: 'DuckDuckGo', group: 'search', test: domains('duckduckgo.com') },
+  { name: 'Yahoo', group: 'search', test: domains('search.yahoo.com', 'yahoo.com') },
+  { name: 'Baidu', group: 'search', test: domains('baidu.com') },
+  { name: 'Yandex', group: 'search', test: (host) => /(^|\.)yandex\.[a-z.]{2,8}$/.test(host) },
+  { name: 'Ecosia', group: 'search', test: domains('ecosia.org') },
+  { name: 'Qwant', group: 'search', test: domains('qwant.com') },
+  { name: 'Kagi', group: 'search', test: domains('kagi.com') },
+  { name: 'Brave Search', group: 'search', test: domains('search.brave.com') },
+  { name: 'Startpage', group: 'search', test: domains('startpage.com') },
+  { name: 'X', group: 'social', test: domains('t.co', 'twitter.com', 'x.com') },
+  { name: 'GitHub', group: 'social', test: domains('github.com') },
+  { name: 'Reddit', group: 'social', test: domains('reddit.com', 'redd.it') },
+  { name: 'Hacker News', group: 'social', test: domains('news.ycombinator.com') },
+  { name: 'Lobsters', group: 'social', test: domains('lobste.rs') },
+  { name: 'LinkedIn', group: 'social', test: domains('linkedin.com', 'lnkd.in') },
+  { name: 'Facebook', group: 'social', test: domains('facebook.com', 'fb.me') },
+  { name: 'Instagram', group: 'social', test: domains('instagram.com') },
+  { name: 'Threads', group: 'social', test: domains('threads.net') },
+  { name: 'Bluesky', group: 'social', test: domains('bsky.app') },
+  { name: 'YouTube', group: 'social', test: domains('youtube.com', 'youtu.be') },
+  { name: 'DEV', group: 'social', test: domains('dev.to') },
+  { name: 'Medium', group: 'social', test: domains('medium.com') },
+  { name: 'Mastodon', group: 'social', test: (host) => host === 'mastodon.social' || host.includes('mastodon.') },
 ];
 
-// Known Social Network host patterns
-const SOCIAL_PATTERNS: RegExp[] = [
-  /t\.co|twitter\.com|x\.com/i,
-  /github\.com/i,
-  /reddit\.com|redd\.it/i,
-  /linkedin\.com/i,
-  /facebook\.com|fb\.me/i,
-  /instagram\.com/i,
-  /news\.ycombinator\.com/i,
-  /lobste\.rs/i,
-  /mastodon|threads\.net|bsky\.app/i,
-  /youtube\.com/i,
-];
+function stripWww(host: string): string {
+  return host.toLowerCase().replace(/^www\./, '');
+}
+
+function findKnownReferrer(host: string): KnownReferrer | undefined {
+  return KNOWN_REFERRERS.find((entry) => entry.test(host));
+}
 
 /**
- * Parses and normalizes incoming client-provided document.referrer.
- * Strips queries, fragments, and sensitive paths.
+ * Classifies a client-provided document.referrer by its exact host. Only the host is kept.
  */
-export function normalizeReferrer(
-  rawReferrer: string | undefined,
-  currentSiteDomain: string
+export function classifyReferrer(
+  rawReferrer: string | undefined | null,
+  siteDomain: string
 ): { host: string; group: SourceGroup } {
   if (!rawReferrer || typeof rawReferrer !== 'string' || rawReferrer.trim() === '') {
     return { host: 'direct', group: 'direct' };
   }
 
+  let host: string;
   try {
-    const url = new URL(rawReferrer);
-    const host = url.hostname.toLowerCase().replace(/^www\./, '');
-
-    // Check if internal navigation within the same site
-    if (host === currentSiteDomain || host.endsWith(`.${currentSiteDomain}`)) {
-      return { host: 'internal', group: 'internal' };
-    }
-
-    // Classify search engines
-    for (const pat of SEARCH_PATTERNS) {
-      if (pat.test(host)) {
-        return { host, group: 'search' };
-      }
-    }
-
-    // Classify social platforms
-    for (const pat of SOCIAL_PATTERNS) {
-      if (pat.test(host)) {
-        return { host, group: 'social' };
-      }
-    }
-
-    return { host, group: 'other' };
+    host = stripWww(new URL(rawReferrer.trim()).hostname);
   } catch {
     return { host: 'other', group: 'other' };
   }
+
+  if (!host) {
+    return { host: 'other', group: 'other' };
+  }
+
+  if (host === stripWww(siteDomain)) {
+    return { host: 'internal', group: 'internal' };
+  }
+
+  const known = findKnownReferrer(host);
+  if (known) {
+    return { host, group: known.group };
+  }
+
+  return { host, group: 'other' };
 }
 
 /**
- * Lightweight User-Agent parser to categorize browser, OS, and device without heavy npm dependencies.
+ * Friendly name for a stored referrer host, so old rows (hosts) and new rows group together.
  */
+export function referrerName(host: string): string {
+  const known = findKnownReferrer(stripWww(host));
+  if (known) {
+    return known.name;
+  }
+
+  return host;
+}
+
 export function parseUserAgent(uaString: string | null): {
   browser: string;
   os: string;
@@ -85,30 +112,42 @@ export function parseUserAgent(uaString: string | null): {
 } {
   const ua = uaString || '';
 
-  // 1. Device category
   let device: DeviceType = 'desktop';
-  if (/tablet|ipad|playbook|silk/i.test(ua)) {
+  if (/ipad|tablet|playbook|silk/i.test(ua) || (/android/i.test(ua) && !/mobile/i.test(ua))) {
     device = 'tablet';
-  } else if (/mobile|iphone|ipod|android.*mobile|blackberry|iemobile|opera mini/i.test(ua)) {
+  } else if (/mobi|iphone|ipod|android|blackberry|iemobile|opera mini/i.test(ua)) {
     device = 'mobile';
   }
 
-  // 2. Operating System
   let os = 'Other';
-  if (/macintosh|mac os x/i.test(ua)) os = 'macOS';
-  else if (/windows nt/i.test(ua)) os = 'Windows';
-  else if (/iphone|ipad|ipod/i.test(ua)) os = 'iOS';
-  else if (/android/i.test(ua)) os = 'Android';
-  else if (/linux/i.test(ua)) os = 'Linux';
-  else if (/cros/i.test(ua)) os = 'ChromeOS';
+  if (/iphone|ipad|ipod/i.test(ua)) {
+    os = 'iOS';
+  } else if (/android/i.test(ua)) {
+    os = 'Android';
+  } else if (/windows nt/i.test(ua)) {
+    os = 'Windows';
+  } else if (/cros/i.test(ua)) {
+    os = 'ChromeOS';
+  } else if (/macintosh|mac os x/i.test(ua)) {
+    os = 'macOS';
+  } else if (/linux/i.test(ua)) {
+    os = 'Linux';
+  }
 
-  // 3. Browser
   let browser = 'Other';
-  if (/edg\//i.test(ua)) browser = 'Edge';
-  else if (/chrome|crios/i.test(ua) && !/opr|opera|brave/i.test(ua)) browser = 'Chrome';
-  else if (/safari/i.test(ua) && !/chrome|crios|android/i.test(ua)) browser = 'Safari';
-  else if (/firefox|fxios/i.test(ua)) browser = 'Firefox';
-  else if (/opr|opera/i.test(ua)) browser = 'Opera';
+  if (/edg(e|a|ios)?\//i.test(ua)) {
+    browser = 'Edge';
+  } else if (/opr\/|opera/i.test(ua)) {
+    browser = 'Opera';
+  } else if (/samsungbrowser/i.test(ua)) {
+    browser = 'Samsung Internet';
+  } else if (/firefox|fxios/i.test(ua)) {
+    browser = 'Firefox';
+  } else if (/chrome|crios|chromium/i.test(ua)) {
+    browser = 'Chrome';
+  } else if (/safari/i.test(ua)) {
+    browser = 'Safari';
+  }
 
   return { browser, os, device };
 }

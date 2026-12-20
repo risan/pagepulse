@@ -5,7 +5,7 @@ export interface Env {
 }
 
 export type EventType = 'view' | 'like';
-export type SourceGroup = 'search' | 'social' | 'direct' | 'internal' | 'other';
+export type SourceGroup = 'direct' | 'internal' | 'search' | 'social' | 'ai' | 'campaign' | 'other';
 export type DeviceType = 'desktop' | 'mobile' | 'tablet';
 
 export interface IngestPayload {

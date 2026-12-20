@@ -3,7 +3,7 @@ import {
   CORS_HEADERS,
   checkRateLimit,
   isBotOrPrefetch,
-  normalizeReferrer,
+  classifyReferrer,
   parseUserAgent,
   sanitizeSlug,
   sanitizeString,
@@ -20,7 +20,7 @@ import {
 import { renderDashboardHtml } from './dashboard';
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     // 1. CORS Preflight
     if (request.method === 'OPTIONS') {
       return new Response(null, { headers: CORS_HEADERS });
@@ -90,7 +90,7 @@ export default {
 
         // User Agent and Referrer parsing
         const { browser, os, device } = parseUserAgent(request.headers.get('User-Agent'));
-        const { host: referrerHost, group: sourceGroup } = normalizeReferrer(body.referrer, site);
+        const { host: referrerHost, group: sourceGroup } = classifyReferrer(body.referrer, site);
 
         // Record in D1
         const result = await recordViewEvent(env.DB, {
