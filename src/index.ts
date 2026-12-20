@@ -72,10 +72,14 @@ async function readIngest(
     return publicJson({ error: 'Rate limit exceeded' }, 429);
   }
 
-  const body = await readJsonBody(request);
-  if (!body) {
-    return publicJson({ error: 'Invalid JSON body' }, 400);
+  const parsed = await readJsonBody(request);
+  if ('error' in parsed) {
+    return parsed.error === 'too_large'
+      ? publicJson({ error: 'Body too large' }, 413)
+      : publicJson({ error: 'Invalid JSON body' }, 400);
   }
+
+  const { body } = parsed;
 
   const siteParam = sanitizeString(body.site, 253) || (legacy ? legacyDefaultSite(env) : '');
   if (!siteParam) {
@@ -358,10 +362,14 @@ async function handleAddSite(request: Request, env: Env, url: URL): Promise<Resp
     return adminJson({ error: 'Origin not allowed' }, 403);
   }
 
-  const body = await readJsonBody(request);
-  if (!body) {
-    return adminJson({ error: 'Invalid JSON body' }, 400);
+  const parsed = await readJsonBody(request);
+  if ('error' in parsed) {
+    return parsed.error === 'too_large'
+      ? adminJson({ error: 'Body too large' }, 413)
+      : adminJson({ error: 'Invalid JSON body' }, 400);
   }
+
+  const { body } = parsed;
 
   const domain = normalizeDomain(body.domain);
   if (!domain) {

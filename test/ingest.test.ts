@@ -88,10 +88,47 @@ describe('POST /api/v1/event', () => {
     expect(await events()).toHaveLength(0);
   });
 
-  it('rejects an oversized body', async () => {
+  it('rejects an oversized body with 413', async () => {
     const response = await post('/api/v1/event', { site: 'example.com', path: '/a', referrer: 'x'.repeat(20_000) });
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(413);
     expect(await events()).toHaveLength(0);
+  });
+
+  it('rejects a declared Content-Length over 8 KB before reading the body', async () => {
+    const request = new Request(`${BASE}/api/v1/event`, {
+      method: 'POST',
+      headers: { 'Content-Length': '9000', Origin: 'https://example.com', 'User-Agent': CHROME },
+      body: JSON.stringify({ site: 'example.com', path: '/a' }),
+    });
+    const response = await call(request);
+
+    expect(response.status).toBe(413);
+    expect(request.bodyUsed).toBe(false);
+  });
+
+  it('stops reading a streamed body without Content-Length once it passes 8 KB', async () => {
+    let pulls = 0;
+    const chunk = new TextEncoder().encode('x'.repeat(1024));
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        if (pulls > 100) {
+          controller.close();
+          return;
+        }
+
+        controller.enqueue(chunk);
+      },
+    });
+    const request = new Request(`${BASE}/api/v1/event`, {
+      method: 'POST',
+      headers: { Origin: 'https://example.com', 'User-Agent': CHROME },
+      body,
+    });
+    const response = await call(request);
+
+    expect(response.status).toBe(413);
+    expect(pulls).toBeLessThan(20);
   });
 
   it('requires an Origin that matches the site domain (AC8)', async () => {

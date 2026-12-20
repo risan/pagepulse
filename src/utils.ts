@@ -223,28 +223,72 @@ export function originMatchesDomain(origin: string | null, domain: string): bool
   }
 }
 
-// Real payloads are well under 2 KB; anything bigger is not worth parsing.
-const MAX_BODY_LENGTH = 8 * 1024;
+// Real payloads are well under 2 KB; anything bigger is not worth reading.
+const MAX_BODY_BYTES = 8 * 1024;
+
+export type JsonBody = { body: Record<string, unknown> } | { error: 'invalid' | 'too_large' };
+
+/**
+ * Reads the body as text, but stops as soon as it passes the limit, whatever Content-Length
+ * claims. Returns null when the body is too large.
+ */
+async function readCappedText(request: Request, maxBytes: number): Promise<string | null> {
+  const declared = Number(request.headers.get('Content-Length'));
+  if (declared > maxBytes) {
+    return null;
+  }
+
+  if (!request.body) {
+    return '';
+  }
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+
+    chunks.push(value);
+  }
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return new TextDecoder().decode(bytes);
+}
 
 /**
  * Reads a POST body as JSON whatever its Content-Type: the tracker sends text/plain to avoid
  * a CORS preflight, and sendBeacon sends a plain string.
  */
-export async function readJsonBody(request: Request): Promise<Record<string, unknown> | null> {
-  try {
-    const text = await request.text();
-    if (text.length > MAX_BODY_LENGTH) {
-      return null;
-    }
+export async function readJsonBody(request: Request): Promise<JsonBody> {
+  const text = await readCappedText(request, MAX_BODY_BYTES);
+  if (text === null) {
+    return { error: 'too_large' };
+  }
 
+  try {
     const parsed: unknown = JSON.parse(text);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
+      return { body: parsed as Record<string, unknown> };
     }
 
-    return null;
+    return { error: 'invalid' };
   } catch {
-    return null;
+    return { error: 'invalid' };
   }
 }
 
