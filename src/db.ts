@@ -272,9 +272,12 @@ export async function getBreakdown(
   site: string,
   period: Period,
   page: string | null,
-  now: Date = new Date()
+  now: Date = new Date(),
+  tzOffsetMinutes: number = 0
 ): Promise<Breakdown> {
-  const window = periodWindow(period, now);
+  const window = periodWindow(period, now, tzOffsetMinutes);
+  // tzOffsetMinutes is a validated integer, so it is safe to put in the SQL text.
+  const localTime = `'${tzOffsetMinutes < 0 ? '-' : '+'}${Math.abs(tzOffsetMinutes)} minutes'`;
   const inWindow = 'site = ?1 AND created_at >= ?2 AND created_at < ?3';
   const where = page ? `${inWindow} AND slug = ?4` : inWindow;
   const views = `${where} AND type = 'view'`;
@@ -320,7 +323,7 @@ export async function getBreakdown(
       .prepare("SELECT COUNT(DISTINCT visitor_hash) AS live FROM events WHERE site = ?1 AND created_at >= ?2 AND type = 'view'")
       .bind(site, sqlDateTime(new Date(now.getTime() - LIVE_WINDOW_MS))),
     current(`
-      SELECT strftime('${SQL_BUCKET_FORMATS[window.granularity]}', created_at) AS bucket,
+      SELECT strftime('${SQL_BUCKET_FORMATS[window.granularity]}', created_at, ${localTime}) AS bucket,
         COUNT(*) AS views, COUNT(DISTINCT visitor_hash) AS visitors
       FROM events WHERE ${views}
       GROUP BY bucket`),
@@ -397,6 +400,7 @@ export async function getBreakdown(
     period,
     page,
     range: { from: window.from.toISOString(), to: now.toISOString() },
+    tz_offset: tzOffsetMinutes,
     summary: {
       ...summaryTotals,
       pages: totals.pages,

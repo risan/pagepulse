@@ -376,6 +376,31 @@ export function escapeHtml(value: string): string {
 }
 
 const HOUR_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+
+const MIN_TZ_OFFSET_MINUTES = -720;
+const MAX_TZ_OFFSET_MINUTES = 840;
+
+/**
+ * Minutes east of UTC. Missing → 0; anything but an integer in [-720, 840] → null.
+ */
+export function parseTzOffset(raw: string | null): number | null {
+  if (raw === null || raw === '') {
+    return 0;
+  }
+
+  if (!/^-?\d+$/.test(raw)) {
+    return null;
+  }
+
+  const minutes = Number(raw);
+  if (minutes < MIN_TZ_OFFSET_MINUTES || minutes > MAX_TZ_OFFSET_MINUTES) {
+    return null;
+  }
+
+  // Turns "-0" into 0.
+  return minutes + 0;
+}
 
 export interface PeriodWindow {
   granularity: Granularity;
@@ -383,6 +408,7 @@ export interface PeriodWindow {
   end: Date;
   previousFrom: Date;
   buckets: string[];
+  previousBuckets: string[];
 }
 
 export function bucketLabel(date: Date, granularity: Granularity): string {
@@ -400,12 +426,15 @@ export function bucketLabel(date: Date, granularity: Granularity): string {
 
 /**
  * The reporting window, aligned to whole buckets and ending with the current one, plus the
- * same-length window just before it.
+ * same-length window just before it. Buckets are in the viewer's local time: boundaries are
+ * built on a clock shifted by the offset, then shifted back to real UTC instants.
  */
-export function periodWindow(period: Period, now: Date): PeriodWindow {
-  const y = now.getUTCFullYear();
-  const m = now.getUTCMonth();
-  const d = now.getUTCDate();
+export function periodWindow(period: Period, now: Date, tzOffsetMinutes: number = 0): PeriodWindow {
+  const offsetMs = tzOffsetMinutes * MINUTE_MS;
+  const local = new Date(now.getTime() + offsetMs);
+  const y = local.getUTCFullYear();
+  const m = local.getUTCMonth();
+  const d = local.getUTCDate();
 
   let granularity: Granularity;
   let from: Date;
@@ -415,7 +444,7 @@ export function periodWindow(period: Period, now: Date): PeriodWindow {
 
   if (period === '24h') {
     granularity = 'hour';
-    end = new Date(Date.UTC(y, m, d, now.getUTCHours() + 1));
+    end = new Date(Date.UTC(y, m, d, local.getUTCHours() + 1));
     from = new Date(end.getTime() - 24 * HOUR_MS);
     previousFrom = new Date(from.getTime() - 24 * HOUR_MS);
     next = (date) => new Date(date.getTime() + HOUR_MS);
@@ -434,12 +463,25 @@ export function periodWindow(period: Period, now: Date): PeriodWindow {
     next = (date) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1));
   }
 
-  const buckets: string[] = [];
-  for (let cursor = from; cursor < end; cursor = next(cursor)) {
-    buckets.push(bucketLabel(cursor, granularity));
-  }
+  const labels = (start: Date, stop: Date): string[] => {
+    const result: string[] = [];
+    for (let cursor = start; cursor < stop; cursor = next(cursor)) {
+      result.push(bucketLabel(cursor, granularity));
+    }
 
-  return { granularity, from, end, previousFrom, buckets };
+    return result;
+  };
+
+  const toUtc = (date: Date) => new Date(date.getTime() - offsetMs);
+
+  return {
+    granularity,
+    from: toUtc(from),
+    end: toUtc(end),
+    previousFrom: toUtc(previousFrom),
+    buckets: labels(from, end),
+    previousBuckets: labels(previousFrom, from),
+  };
 }
 
 /**

@@ -36,6 +36,7 @@ export interface Breakdown {
   period: Period;
   page: string | null;
   range: { from: string; to: string };
+  tz_offset: number;
   summary: Totals & { pages: number; live_visitors: number };
   previous: Totals;
   series: { granularity: Granularity; points: { bucket: string; views: number; visitors: number }[] };

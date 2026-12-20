@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:test';
 import schemaV1 from './fixtures/schema-v1.sql?raw';
 import migrationV2 from '../migrations/0002_v2.sql?raw';
+import { getBreakdown } from '../src/db';
 import { BREAKDOWN_CACHE_VERSION, breakdownCacheKey } from '../src/index';
 import type { Breakdown, Period } from '../src/types';
 import { call, devAccess, resetDb, runSql } from './helpers';
@@ -60,7 +61,13 @@ async function seed(rows: Seed[]): Promise<void> {
 // Each test seeds its own data, so drop any breakdown a previous test left in the cache.
 async function purgeCachedBreakdown(query: string): Promise<void> {
   const params = new URLSearchParams(query);
-  const key = breakdownCacheKey(BASE, params.get('site') ?? '', (params.get('period') ?? '7d') as Period, params.get('page'));
+  const key = breakdownCacheKey(
+    BASE,
+    params.get('site') ?? '',
+    (params.get('period') ?? '7d') as Period,
+    params.get('page'),
+    Number(params.get('tz') ?? 0)
+  );
   await caches.default.delete(key);
 }
 
@@ -300,6 +307,58 @@ describe('GET /dashboard/api/breakdown', () => {
   });
 });
 
+describe('time zone', () => {
+  const now = new Date('2026-12-20T22:00:00Z');
+
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+    await env.DB.prepare(
+      "INSERT INTO events (site, type, slug, path, referrer, source_group, visitor_hash, created_at) VALUES ('example.com', 'view', 'home', '/home/', 'direct', 'direct', 'a', '2026-12-20 20:00:00')"
+    ).run();
+  });
+
+  it('puts an event in the viewer’s local day', async () => {
+    const utc = await getBreakdown(env.DB, 'example.com', '7d', null, now, 0);
+    const jakarta = await getBreakdown(env.DB, 'example.com', '7d', null, now, 420);
+
+    expect(utc.tz_offset).toBe(0);
+    expect(utc.series.points.filter((p) => p.views > 0).map((p) => p.bucket)).toEqual(['2026-12-20']);
+    expect(jakarta.tz_offset).toBe(420);
+    expect(jakarta.series.points.filter((p) => p.views > 0).map((p) => p.bucket)).toEqual(['2026-12-21']);
+    expect(jakarta.series.points.at(-1)?.bucket).toBe('2026-12-21');
+  });
+
+  it('uses the offset for hour and month buckets', async () => {
+    const hours = await getBreakdown(env.DB, 'example.com', '24h', null, now, 420);
+    expect(hours.series.points.filter((p) => p.views > 0).map((p) => p.bucket)).toEqual(['2026-12-21 03:00']);
+
+    const months = await getBreakdown(env.DB, 'example.com', '12mo', null, new Date('2026-12-31T20:00:00Z'), 420);
+    expect(months.series.points.at(-1)).toMatchObject({ bucket: '2027-01', views: 0 });
+  });
+
+  it('accepts tz from the query and answers 400 for a bad value', async () => {
+    for (const tz of ['841', '-721', '1.5', 'abc']) {
+      const response = await call(new Request(`${BASE}/dashboard/api/breakdown?site=example.com&tz=${tz}`), devAccess());
+
+      expect(response.status, tz).toBe(400);
+      expect(await response.json()).toEqual({ error: 'Unknown time zone' });
+    }
+
+    const data = await breakdown('site=example.com&period=7d&tz=420');
+    expect(data.tz_offset).toBe(420);
+    expect((await breakdown('site=example.com&period=7d')).tz_offset).toBe(0);
+  });
+
+  it('puts tz in the cache key', () => {
+    const utc = breakdownCacheKey(BASE, 'example.com', '7d', null, 0);
+    const jakarta = breakdownCacheKey(BASE, 'example.com', '7d', null, 420);
+
+    expect(utc.url).not.toBe(jakarta.url);
+    expect(new URL(jakarta.url).searchParams.get('tz')).toBe('420');
+  });
+});
+
 describe('after the v1 upgrade (AC9)', () => {
   it('ingests and reports on a database upgraded with 0002_v2.sql', async () => {
     await resetDb(schemaV1);
@@ -350,7 +409,7 @@ describe('breakdown cache', () => {
   it('puts a version in the cache key so a new JSON shape never meets an old entry', () => {
     const key = breakdownCacheKey(BASE, 'example.com', '7d', null);
 
-    expect(BREAKDOWN_CACHE_VERSION).toMatch(/^v\d+$/);
+    expect(BREAKDOWN_CACHE_VERSION).toBe('v3');
     expect(new URL(key.url).pathname).toBe(`/dashboard/api/breakdown/cache/${BREAKDOWN_CACHE_VERSION}`);
   });
 
