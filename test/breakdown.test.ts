@@ -3,7 +3,7 @@ import { env } from 'cloudflare:test';
 import schemaV1 from './fixtures/schema-v1.sql?raw';
 import migrationV2 from '../migrations/0002_v2.sql?raw';
 import { getBreakdown } from '../src/db';
-import { BREAKDOWN_CACHE_VERSION, breakdownCacheKey } from '../src/index';
+import { BREAKDOWN_CACHE_VERSION, breakdownCacheKey } from '../src/cache';
 import type { Breakdown, Period } from '../src/types';
 import { call, devAccess, resetDb, runSql } from './helpers';
 
