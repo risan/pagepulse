@@ -135,6 +135,36 @@ describe('classifyReferrer', () => {
     expect(classifyReferrer('not a url', site)).toEqual({ host: 'other', group: 'other' });
   });
 
+  it('counts only google.<tld> as Google search, not other Google products', () => {
+    for (const host of ['docs.google.com', 'drive.google.com', 'calendar.google.com', 'meet.google.com', 'groups.google.com']) {
+      expect(classifyReferrer(`https://${host}/x`, site), host).toEqual({ host, group: 'other' });
+    }
+
+    const news = classifyReferrer('https://news.google.com/', site);
+    expect(news.group).toBe('other');
+    expect(referrerName(news.host)).toBe('Google News');
+
+    expect(classifyReferrer('https://google.de/', site)).toEqual({ host: 'google.de', group: 'search' });
+    expect(classifyReferrer('https://www.google.com.au/', site)).toEqual({ host: 'google.com.au', group: 'search' });
+  });
+
+  it('keeps Yahoo Mail out of search', () => {
+    expect(classifyReferrer('https://mail.yahoo.com/', site).group).toBe('other');
+    expect(classifyReferrer('https://search.yahoo.com/', site).group).toBe('search');
+    expect(classifyReferrer('https://uk.search.yahoo.com/', site).group).toBe('search');
+    expect(classifyReferrer('https://yahoo.com/', site).group).toBe('search');
+  });
+
+  it('matches Mastodon by known instances or a first label of "mastodon" only', () => {
+    for (const host of ['mastodon.social', 'mastodon.online', 'mstdn.social', 'mastodon.example.org']) {
+      expect(classifyReferrer(`https://${host}/@a`, site).group, host).toBe('social');
+      expect(referrerName(host)).toBe('Mastodon');
+    }
+
+    expect(classifyReferrer('https://notmastodon.example.org/', site).group).toBe('other');
+    expect(classifyReferrer('https://blog.mastodon.example.org/', site).group).toBe('other');
+  });
+
   it('knows subdomains of listed hosts and Mastodon instances', () => {
     expect(classifyReferrer('https://old.reddit.com/r/x', site).group).toBe('social');
     expect(referrerName('old.reddit.com')).toBe('Reddit');

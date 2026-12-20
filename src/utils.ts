@@ -16,7 +16,11 @@ function domains(...list: string[]): (host: string) => boolean {
   return (host) => list.some((d) => host === d || host.endsWith(`.${d}`));
 }
 
-// Order matters: Google products that are not search must come before Google search.
+// Search engines match only their bare host (google.de, not docs.google.com), so other
+// products on the same domain never count as search.
+const MASTODON_INSTANCES = ['mastodon.social', 'mastodon.online', 'mstdn.social'];
+
+// Order matters: an entry above wins over a broader one below.
 const KNOWN_REFERRERS: KnownReferrer[] = [
   { name: 'ChatGPT', group: 'ai', test: domains('chatgpt.com', 'chat.openai.com') },
   { name: 'Perplexity', group: 'ai', test: domains('perplexity.ai') },
@@ -24,12 +28,14 @@ const KNOWN_REFERRERS: KnownReferrer[] = [
   { name: 'Gemini', group: 'ai', test: domains('gemini.google.com') },
   { name: 'Copilot', group: 'ai', test: domains('copilot.microsoft.com') },
   { name: 'Gmail', group: 'other', test: domains('mail.google.com') },
-  { name: 'Google', group: 'search', test: (host) => /(^|\.)google\.[a-z.]{2,8}$/.test(host) },
+  { name: 'Google News', group: 'other', test: domains('news.google.com') },
+  { name: 'Yahoo Mail', group: 'other', test: domains('mail.yahoo.com') },
+  { name: 'Google', group: 'search', test: (host) => /^google\.[a-z.]{2,8}$/.test(host) },
   { name: 'Bing', group: 'search', test: domains('bing.com') },
   { name: 'DuckDuckGo', group: 'search', test: domains('duckduckgo.com') },
-  { name: 'Yahoo', group: 'search', test: domains('search.yahoo.com', 'yahoo.com') },
+  { name: 'Yahoo', group: 'search', test: (host) => host === 'yahoo.com' || domains('search.yahoo.com')(host) },
   { name: 'Baidu', group: 'search', test: domains('baidu.com') },
-  { name: 'Yandex', group: 'search', test: (host) => /(^|\.)yandex\.[a-z.]{2,8}$/.test(host) },
+  { name: 'Yandex', group: 'search', test: (host) => /^yandex\.[a-z.]{2,8}$/.test(host) },
   { name: 'Ecosia', group: 'search', test: domains('ecosia.org') },
   { name: 'Qwant', group: 'search', test: domains('qwant.com') },
   { name: 'Kagi', group: 'search', test: domains('kagi.com') },
@@ -48,7 +54,11 @@ const KNOWN_REFERRERS: KnownReferrer[] = [
   { name: 'YouTube', group: 'social', test: domains('youtube.com', 'youtu.be') },
   { name: 'DEV', group: 'social', test: domains('dev.to') },
   { name: 'Medium', group: 'social', test: domains('medium.com') },
-  { name: 'Mastodon', group: 'social', test: (host) => host === 'mastodon.social' || host.includes('mastodon.') },
+  {
+    name: 'Mastodon',
+    group: 'social',
+    test: (host) => MASTODON_INSTANCES.includes(host) || host.split('.')[0] === 'mastodon',
+  },
 ];
 
 function stripWww(host: string): string {
