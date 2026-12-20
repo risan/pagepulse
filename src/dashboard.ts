@@ -129,7 +129,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     }
     .site-select:hover { border-color: var(--rule-2); }
     .site-select option { background: var(--paper); color: var(--ink); }
-    .periods { display: flex; gap: 2px; margin-left: auto; overflow-x: auto; }
+    .periods { display: flex; gap: 2px; overflow-x: auto; }
     .periods a {
       text-decoration: none;
       padding: 6px 9px 5px;
@@ -141,7 +141,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     }
     .periods a:hover { color: var(--ink); }
     .periods a[aria-current='page'] { color: var(--ink); border-bottom-color: var(--accent); }
-    .top-meta { display: flex; align-items: center; gap: 16px; font-size: 13px; color: var(--ink-2); }
+    .top-meta { display: flex; align-items: center; gap: 16px; margin-left: auto; font-size: 13px; color: var(--ink-2); }
     .top-meta a { text-decoration: none; }
     .top-meta a:hover { color: var(--ink); }
     .email { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -179,6 +179,10 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     .intro { padding-top: 36px; padding-bottom: 26px; max-width: 860px; }
     .eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--ink-2); font-size: 13px; margin-bottom: 10px; }
     .eyebrow .sep { color: var(--rule-2); }
+    .update-line { display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-height: 28px; margin: -4px 0 12px; color: var(--ink-2); font-size: 12px; }
+    .updated-at { font-variant-numeric: tabular-nums; }
+    .refresh { border: 1px solid var(--rule-2); border-radius: 5px; padding: 3px 9px; color: var(--ink-2); font-size: 12px; }
+    .refresh:hover { color: var(--ink); border-color: var(--ink-3); background: var(--paper-2); }
     .chip {
       display: inline-flex;
       align-items: center;
@@ -203,7 +207,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     }
     .lede strong { font-weight: 600; }
     .lede .soft { color: var(--ink-2); }
-    @media (max-width: 640px) { .lede { font-size: 23px; } .intro { padding-top: 24px; } }
+    @media (max-width: 640px) { .lede { font-size: 23px; } .intro { padding-top: 24px; } .update-line { justify-content: space-between; } }
 
     /* KPI strip */
     .kpis {
@@ -214,13 +218,14 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       border-top: 1px solid var(--rule-head);
       border-bottom: 1px solid var(--rule);
     }
-    @media (max-width: 1000px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-    @media (max-width: 560px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .kpis.no-likes { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    @media (max-width: 1000px) { .kpis, .kpis.no-likes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 560px) { .kpis, .kpis.no-likes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     .kpi {
       position: relative;
       display: grid;
       grid-template-columns: 1fr auto;
-      grid-template-areas: 'label label' 'value spark' 'foot foot';
+      grid-template-areas: 'label label' 'value spark' 'hint hint' 'foot foot';
       align-items: end;
       gap: 2px 8px;
       text-align: left;
@@ -244,6 +249,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     .kpi[aria-pressed='true'] .kpi-label { color: var(--ink); }
     .kpi-value { grid-area: value; font-size: 27px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.15; white-space: nowrap; }
     .kpi-spark { grid-area: spark; display: block; margin-bottom: 5px; }
+    .kpi-hint { grid-area: hint; color: var(--ink-2); font-size: 10.5px; line-height: 1.25; }
     .kpi-foot { grid-area: foot; display: flex; gap: 6px; align-items: baseline; font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; }
     .spark-line { fill: none; stroke: var(--ink-3); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
     .kpi[aria-pressed='true'] .spark-line { stroke: var(--accent); }
@@ -269,6 +275,10 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     .small { font-size: 12.5px; }
     .legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--ink-2); }
     .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .legend-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); padding: 0; font-size: inherit; }
+    .legend-toggle:hover { color: var(--ink); }
+    .legend-toggle[aria-pressed='false'] .key.prev { opacity: 0.45; }
+    .channel-label { color: var(--ink-2); }
     .key { display: inline-block; width: 14px; height: 0; border-top: 2px solid var(--accent); }
     .key.prev { border-top: 1.5px solid var(--prev); }
     .tabs { display: inline-flex; gap: 12px; font-size: 12.5px; }
@@ -344,6 +354,25 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     td.page-cell { white-space: normal; width: 100%; max-width: 0; }
     .page-link { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
     .page-link:hover { text-decoration: underline; text-decoration-color: var(--rule-2); }
+    .pages-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rule); margin: 5px 0 12px; }
+    .pages-tab { color: var(--ink-2); padding: 5px 8px 7px; border-bottom: 2px solid transparent; font: inherit; font-size: 12.5px; }
+    .pages-tab[aria-selected='true'] { color: var(--ink); border-bottom-color: var(--accent); }
+    .pages-tab:focus-visible, .pages-sort:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+    .pages-description { color: var(--ink-2); font-size: 12px; margin: 0 0 10px; }
+    .pages-search { display: grid; gap: 4px; width: min(100%, 280px); margin: 0 0 10px; }
+    .pages-search span { color: var(--ink-2); font-size: 11.5px; }
+    .pages-search input { width: 100%; color: var(--ink); background: var(--paper); border: 1px solid var(--rule-2); border-radius: 5px; padding: 6px 8px; font: inherit; font-size: 12.5px; }
+    .pages-search input:focus { border-color: var(--accent); outline: 2px solid var(--accent-wash); }
+    .pages-table-wrap { overflow-x: auto; max-width: 100%; min-width: 0; }
+    .pages-table { min-width: 360px; }
+    .pages-columns-toggle { display: none; }
+    .pages-table td.page-cell { min-width: 120px; padding-right: 16px; }
+    .pages-table .page-link { padding: 2px 0; line-height: 1.45; }
+    .pages-sort { display: inline-flex; align-items: center; gap: 3px; padding: 2px 0; color: inherit; background: none; border: 0; font: inherit; cursor: pointer; }
+    .pages-sort-indicator { color: var(--accent-ink); font-size: 10px; }
+    .pages-zero, .pages-missing { color: var(--ink-2); font-weight: 400; }
+    .pages-empty { color: var(--ink-2); text-align: left !important; white-space: normal !important; padding: 16px 0 !important; }
+    .pages-more { margin-top: 10px; }
     .inline-bar { display: block; height: 3px; margin-top: 6px; border-radius: 2px; background: var(--bar); min-width: 2px; }
     .change.good { color: var(--good); }
     .change.bad { color: var(--bad); }
@@ -362,6 +391,13 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     }
     .tag.plain { color: var(--ink-2); font-weight: 500; }
     @media (max-width: 640px) { .hide-sm { display: none; } }
+    @media (max-width: 640px) {
+      .pages-table { min-width: 280px; }
+      .pages-table td.page-cell { min-width: 100px; padding-right: 12px; }
+      .pages-table.show-all-columns { min-width: 640px; }
+      .pages-table.show-all-columns .hide-sm { display: table-cell; }
+      .pages-columns-toggle { display: inline-flex; margin: 0 0 8px; }
+    }
     .list { list-style: none; font-variant-numeric: tabular-nums; }
     .item {
       position: relative;
@@ -373,6 +409,8 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     .item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .item-label .tag { margin-left: 6px; }
     .item-note { color: var(--ink-2); font-size: 12.5px; white-space: nowrap; }
+    .source-channel-note { color: var(--ink-2); }
+    @media (max-width: 640px) { .source-channel-note { max-width: 58px; white-space: normal; text-align: right; font-size: 11px; line-height: 1.15; } }
     .item-value { font-weight: 600; white-space: nowrap; }
     .item-share { color: var(--ink-2); width: 3.2em; text-align: right; white-space: nowrap; }
     .item-bar { position: absolute; left: 0; bottom: 2px; height: 3px; border-radius: 2px; background: var(--bar); }
@@ -467,14 +505,16 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
   (function () {
     'use strict';
 
-    var PERIODS = ['24h', '7d', '30d', '90d', '12mo'];
+    var PERIODS = ['24h', '7d', '30d', '90d', '12mo', 'all'];
     var PERIOD_WORDS = {
       '24h': { now: 'last 24 hours', before: 'previous 24 hours' },
       '7d': { now: 'last 7 days', before: 'previous 7 days' },
       '30d': { now: 'last 30 days', before: 'previous 30 days' },
       '90d': { now: 'last 90 days', before: 'previous 90 days' },
       '12mo': { now: 'last 12 months', before: 'previous 12 months' },
+      all: { now: 'all time', before: null },
     };
+    var CHANNEL_FILTERS = ['direct', 'search', 'social', 'ai', 'campaign', 'other'];
     var CHANNEL_NAMES = {
       direct: 'Direct',
       search: 'Search',
@@ -519,8 +559,11 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       site: null,
       period: '7d',
       page: null,
+      channel: null,
+      referrer: null,
       view: null,
       metric: null,
+      showPrevious: true,
       sites: [],
       email: null,
       data: null,
@@ -545,8 +588,27 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       state.site = params.get('site');
       state.period = PERIODS.indexOf(period) >= 0 ? period : '7d';
       state.page = params.get('page');
+      var channel = params.get('channel');
+      state.channel = CHANNEL_FILTERS.indexOf(channel) >= 0 ? channel : null;
+      state.referrer = params.get('referrer') || null;
       state.view = params.get('view');
       state.metric = findMetric(metric) ? metric : null;
+      if (state.metric === 'likes' && !canShowLikes()) {
+        state.metric = null;
+        history.replaceState(null, '', href({ metric: null, view: state.view }));
+      }
+    }
+
+    function hasComparison() {
+      return state.period !== 'all';
+    }
+
+    function hasFilter() {
+      return Boolean(state.page || state.channel || state.referrer);
+    }
+
+    function canShowLikes() {
+      return !state.channel && !state.referrer;
     }
 
     // Every child is appended as a Node or as a text node, never parsed as HTML.
@@ -586,11 +648,19 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     // Links only ever carry a query string, so a stored value cannot become a javascript: URL.
     function href(changes) {
       var merged = Object.assign(
-        { site: state.site, period: state.period, page: state.page, metric: state.metric, view: null },
+        {
+          site: state.site,
+          period: state.period,
+          page: state.page,
+          channel: state.channel,
+          referrer: state.referrer,
+          metric: state.metric,
+          view: null,
+        },
         changes
       );
       var query = new URLSearchParams();
-      ['site', 'period', 'page', 'metric', 'view'].forEach(function (key) {
+      ['site', 'period', 'page', 'channel', 'referrer', 'metric', 'view'].forEach(function (key) {
         if (merged[key]) {
           query.set(key, merged[key]);
         }
@@ -613,7 +683,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
         var latest = href(changes);
         link.setAttribute('href', latest);
         history.pushState(null, '', latest);
-        if ('page' in changes) {
+        if ('page' in changes || 'channel' in changes || 'referrer' in changes) {
           // A page filter changes every number, so start from the summary at the top.
           window.scrollTo(0, 0);
         }
@@ -739,6 +809,20 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       return offsetLabel(data.tz_offset !== undefined ? data.tz_offset : TZ_OFFSET);
     }
 
+    function updatedLabel(data) {
+      var updated = new Date(data.range.to);
+      if (!known(data.range.to) || Number.isNaN(updated.getTime())) {
+        return 'Update time unavailable';
+      }
+
+      return 'Updated ' + updated.toLocaleString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      });
+    }
+
     // Bucket labels are wall-clock times in the viewer's zone; read them as UTC so nothing shifts.
     function bucketDate(bucket) {
       if (bucket.length === 7) {
@@ -763,6 +847,10 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       }
 
       if (granularity === 'month') {
+        if (state.period === 'all') {
+          return dateText(date, { month: 'short', year: '2-digit' });
+        }
+
         var month = dateText(date, { month: 'short' });
         return date.getUTCMonth() === 0 ? month + ' ' + date.getUTCFullYear() : month;
       }
@@ -883,7 +971,13 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
           class: 'site-select',
           'aria-label': 'Site',
           onchange: function (event) {
-            history.pushState(null, '', href({ site: event.target.value, page: null, view: state.view }));
+            history.pushState(null, '', href({
+              site: event.target.value,
+              page: null,
+              channel: null,
+              referrer: null,
+              view: state.view,
+            }));
             route();
           },
         }, state.sites.map(function (site) {
@@ -897,7 +991,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       if (onStats && state.site) {
         periods = h('nav', { class: 'periods', 'aria-label': 'Period' }, PERIODS.map(function (period) {
           var active = period === state.period;
-          return navLink({ period: period }, { 'aria-current': active ? 'page' : null, title: 'The ' + PERIOD_WORDS[period].now }, period);
+          return navLink({ period: period }, { 'aria-current': active ? 'page' : null, title: 'The ' + PERIOD_WORDS[period].now }, period === 'all' ? 'All' : period);
         }));
       }
 
@@ -908,15 +1002,19 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
           integer(live) + ' online');
       }
 
-      headerEl.replaceChildren(
-        navLink({ view: null, page: null }, { class: 'brand' }, brandMark(), 'Analytics'),
+      var headerChildren = [
+        navLink({ view: null, page: null, channel: null, referrer: null }, { class: 'brand' }, brandMark(), 'Analytics'),
         siteSelect,
         periods,
         h('div', { class: 'top-meta' },
           liveBadge,
           state.email ? h('span', { class: 'email', title: state.email }, state.email) : null,
-          onStats ? navLink({ view: 'sites', page: null }, null, 'Sites') : navLink({ view: null }, null, 'Stats'),
-          h('a', { href: '/cdn-cgi/access/logout' }, 'Sign out')));
+          onStats
+            ? navLink({ view: 'sites', page: null, channel: null, referrer: null }, null, 'Sites')
+            : navLink({ view: null, page: null, channel: null, referrer: null }, null, 'Stats'),
+          h('a', { href: '/cdn-cgi/access/logout' }, 'Sign out')),
+      ];
+      headerEl.replaceChildren(...headerChildren.filter(Boolean));
     }
 
     // Shared pieces
@@ -1054,7 +1152,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
             : h('span', { class: 'item-label', title: row.title || null }, row.label, row.tag || null);
           return h('li', { class: 'item' },
             label,
-            row.note ? h('span', { class: 'item-note hide-sm' }, row.note) : null,
+            row.note ? h('span', { class: row.noteClass || 'item-note hide-sm' }, row.note) : null,
             h('span', { class: 'item-value' }, full(row.value)),
             options.total ? h('span', { class: 'item-share' }, share(row.value, options.total)) : null,
             h('span', { class: 'item-bar', 'aria-hidden': 'true', style: 'width: ' + (max ? (row.value / max) * 100 : 0).toFixed(1) + '%' }));
@@ -1125,7 +1223,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       var summary = data.summary;
       var previous = data.previous;
       var words = PERIOD_WORDS[state.period];
-      var useVisitors = visitorsCounted(summary) && (summary.visitors > 0 || previous.visitors > 0);
+      var useVisitors = visitorsCounted(summary) && (summary.visitors > 0 || (hasComparison() && previous.visitors > 0));
       var value = useVisitors ? summary.visitors : summary.views;
       var before = useVisitors ? previous.visitors : previous.views;
       var noun = useVisitors ? (value === 1 ? 'visitor' : 'visitors') : (value === 1 ? 'page view' : 'page views');
@@ -1133,30 +1231,32 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       var subject = data.page ? pagePath(data) : site ? site.domain : state.site;
 
       var first = [subject + ' had ', h('strong', null, full(value)), ' ' + noun + ' in the ' + words.now];
-      // A visitor count compares only with an earlier period that was fully counted.
-      var comparable = !useVisitors || visitorsCounted(previous);
-      var change = comparable ? changeOf(value, before) : null;
-      if (change !== null && Math.abs(change) < 0.03) {
-        first.push(', about the same as the ' + words.before + '.');
-      } else if (change !== null && change >= 9) {
-        first.push(', ', h('strong', null, 'at least 10 times'), ' as many as in the ' + words.before + '.');
-      } else if (change !== null) {
-        first.push(', ', h('strong', null, Math.round(Math.abs(change) * 100) + '%'), (change > 0 ? ' more' : ' fewer') + ' than the ' + words.before + '.');
-      } else if (!comparable && value > 0) {
-        first.push('. The ' + words.before + ' have no full visitor count to compare.');
-      } else if (before === 0 && value > 0) {
-        first.push('. There is no data from the ' + words.before + ' to compare.');
-      } else {
+      if (!hasComparison()) {
         first.push('.');
+      } else {
+        // A visitor count compares only with an earlier period that was fully counted.
+        var comparable = !useVisitors || visitorsCounted(previous);
+        var change = comparable ? changeOf(value, before) : null;
+        if (change !== null && Math.abs(change) < 0.03) {
+          first.push(', about the same as the ' + words.before + '.');
+        } else if (change !== null && change >= 9) {
+          first.push(', ', h('strong', null, 'at least 10 times'), ' as many as in the ' + words.before + '.');
+        } else if (change !== null) {
+          first.push(', ', h('strong', null, Math.round(Math.abs(change) * 100) + '%'), (change > 0 ? ' more' : ' fewer') + ' than the ' + words.before + '.');
+        } else if (!comparable && value > 0) {
+          first.push('. The ' + words.before + ' have no full visitor count to compare.');
+        } else if (before === 0 && value > 0) {
+          first.push('. There is no data from the ' + words.before + ' to compare.');
+        } else {
+          first.push('.');
+        }
       }
 
       var second = [];
       var channels = (data.channels || []).filter(function (c) {
         return c.channel !== 'internal';
       });
-      var channelTotal = channels.reduce(function (sum, c) {
-        return sum + c.views;
-      }, 0);
+      var channelTotal = summary.external_views;
       if (channels.length > 0 && channelTotal > 0) {
         var top = channels[0];
         var name = top.channel === 'direct' ? 'Direct visits' : CHANNEL_NAMES[top.channel] || top.channel;
@@ -1177,30 +1277,87 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
         h('span', { class: 'sep', 'aria-hidden': 'true' }, '·'),
         h('span', { title: 'Times on this page use your time zone' }, zoneOf(data)));
 
+      var chips = [];
       if (data.page) {
-        eyebrow.append(h('span', { class: 'chip' },
-          h('span', null, 'Page ' + pagePath(data)),
-          navLink({ page: null }, { 'aria-label': 'Show all pages', title: 'Show all pages' }, '✕')));
+        chips.push(filterChip('Page ' + pagePath(data), { page: null }, 'Clear page filter'));
       }
+      if (state.channel) {
+        chips.push(filterChip('Channel: ' + (CHANNEL_NAMES[state.channel] || state.channel), { channel: null }, 'Clear channel filter'));
+      }
+      if (state.referrer) {
+        chips.push(filterChip('Source: ' + state.referrer, { referrer: null }, 'Clear source filter'));
+      }
+      chips.forEach(function (chip) {
+        eyebrow.append(chip);
+      });
 
-      return h('div', { class: 'intro' }, eyebrow, lede(data));
+      var refresh = h('button', {
+        type: 'button',
+        class: 'refresh',
+        title: 'Request the latest dashboard data. A recent cached response may be returned.',
+        onclick: function () {
+          renderStats();
+        },
+      }, 'Refresh');
+      var updateLine = h('div', { class: 'update-line' },
+        h('span', { class: 'updated-at', title: data.range.to }, updatedLabel(data)),
+        refresh);
+
+      return h('div', { class: 'intro' }, eyebrow, updateLine, lede(data));
+    }
+
+    function filterChip(label, changes, ariaLabel) {
+      return h('span', { class: 'chip' },
+        h('span', null, label),
+        navLink(changes, { 'aria-label': ariaLabel, title: ariaLabel }, '✕'));
     }
 
     // KPI strip: each total is also the switch for the main chart
 
+    function visitorCoverage(totals) {
+      if (totals.views === 0) {
+        return 100;
+      }
+
+      var counted = Math.round((totals.views_per_visitor || 0) * totals.visitors);
+      return Math.max(0, Math.min(100, Math.round((counted / totals.views) * 100)));
+    }
+
+    function kpiCoverageHint(metric, data) {
+      if (metric.key === 'visitors' || metric.key === 'views_per_visitor' || metric.key === 'bounce_rate') {
+        var visitorPercent = visitorCoverage(data.summary);
+        return visitorPercent < 100 ? visitorPercent + '% of views have visitor IDs' : null;
+      }
+
+      if (metric.key === 'avg_engaged_seconds' && data.summary.views > 0) {
+        var timePercent = Math.max(0, Math.min(100, Math.round((data.engagement.total / data.summary.views) * 100)));
+        return timePercent < 100 ? timePercent + '% of views include time data' : null;
+      }
+
+      return null;
+    }
+
     function kpis(data) {
       var points = data.series.points;
-      return h('div', { class: 'kpis', role: 'group', 'aria-label': 'Totals. Choose one to chart it.' }, METRICS.map(function (metric) {
+      var metrics = METRICS.filter(function (metric) {
+        return metric.key !== 'likes' || canShowLikes();
+      });
+      return h('div', {
+        class: 'kpis' + (canShowLikes() ? '' : ' no-likes'),
+        role: 'group',
+        'aria-label': 'Totals. Choose one to chart it.',
+      }, metrics.map(function (metric) {
         var current = data.summary[metric.key];
-        var before = data.previous[metric.key];
+        var before = hasComparison() ? data.previous[metric.key] : null;
         var missingLabel = null;
-        if (metric.key === 'visitors' && !visitorsCounted(data.previous)) {
+        if (hasComparison() && metric.key === 'visitors' && !visitorsCounted(data.previous)) {
           // Most earlier views have no visitor ID, so that count would make any change look huge.
           missingLabel = data.previous.visitors > 0 ? 'partial before' : 'no data before';
           before = null;
         }
 
         var selected = metric.key === chartMetric(data);
+        var hint = kpiCoverageHint(metric, data);
         return h('button', {
           type: 'button',
           class: 'kpi',
@@ -1218,9 +1375,10 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
           sparkline(points.map(function (p) {
             return p[metric.key];
           }), metric.kind),
-          h('span', { class: 'kpi-foot' },
+          hint ? h('span', { class: 'kpi-hint' }, hint) : null,
+          hasComparison() ? h('span', { class: 'kpi-foot' },
             deltaNode(metric, current, before, missingLabel),
-            known(before) ? h('span', null, 'from ' + formatMetric(metric, before)) : null));
+            known(before) ? h('span', null, 'from ' + formatMetric(metric, before)) : null) : null);
       }));
     }
 
@@ -1379,6 +1537,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     function drawChart(host, data, metric) {
       var points = data.series.points;
       var previous = data.series.previous || [];
+      var showPrevious = hasComparison() && state.showPrevious;
       var granularity = data.series.granularity;
       var count = points.length;
       var lastIndex = count - 1;
@@ -1391,9 +1550,9 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
         return p[metric.key];
       });
       var before = points.map(function (p, i) {
-        return previous[i] ? previous[i][metric.key] : null;
+        return showPrevious && previous[i] ? previous[i][metric.key] : null;
       });
-      var max = current.concat(before).reduce(function (m, v) {
+      var max = current.concat(showPrevious ? before : []).reduce(function (m, v) {
         return known(v) && v > m ? v : m;
       }, 0);
       var scale = scaleFor(max, metric.kind);
@@ -1432,10 +1591,10 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       var solidEnd = count > 1 ? lastIndex - 1 : lastIndex;
       var marks = [
         svg('path', { class: 'area', d: areaFor(current, x, y, baseY) }),
-        svg('path', { class: 'line-prev', d: pathFor(before, x, y, 0, lastIndex) }),
+        showPrevious ? svg('path', { class: 'line-prev', d: pathFor(before, x, y, 0, lastIndex) }) : null,
         svg('path', { class: 'line', d: pathFor(current, x, y, 0, solidEnd) }),
         count > 1 ? svg('path', { class: 'line partial', d: pathFor(current, x, y, lastIndex - 1, lastIndex) }) : null,
-      ].concat(loneDots(before, x, y, 'lone-prev', 2), loneDots(current, x, y, 'lone', 2.5));
+      ].concat(showPrevious ? loneDots(before, x, y, 'lone-prev', 2) : [], loneDots(current, x, y, 'lone', 2.5));
 
       var cross = svg('line', { class: 'cross', y1: margin.top, y2: margin.top + plotHeight, visibility: 'hidden' });
       var dotNow = svg('circle', { class: 'dot', r: 4, visibility: 'hidden' });
@@ -1469,13 +1628,29 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
           h('div', { class: 'tip-date' }, bucketLong(p.bucket, granularity) + (i === lastIndex ? ' · so far' : '')),
           h('div', { class: 'tip-row' }, h('span', { class: 'key' }), h('strong', null, formatMetric(metric, current[i])), h('span', { class: 'muted' }, metric.unit)),
         ];
-        if (previous[i]) {
+        if (showPrevious && previous[i]) {
           var change = metric.kind === 'percent' || i === lastIndex ? null : changeOf(current[i], before[i]);
           rows.push(h('div', { class: 'tip-row' },
             h('span', { class: 'key prev' }),
             h('span', null, formatMetric(metric, before[i]) + ' on ' + bucketLong(previous[i].bucket, granularity)),
             change === null ? null : h('span', null, '(' + (change > 0 ? '+' : '') + Math.round(change * 100) + '%)')));
         }
+
+        var details = [
+          { key: 'visitors', label: 'Visitors', value: p.visitors, text: integer(p.visitors) },
+          { key: 'avg_engaged_seconds', label: 'Avg. time', value: p.avg_engaged_seconds, text: duration(p.avg_engaged_seconds) },
+        ];
+        if (canShowLikes()) {
+          details.push({ key: 'likes', label: 'Likes', value: p.likes, text: integer(p.likes) });
+        }
+        details.forEach(function (detail) {
+          if (metric.key !== detail.key && known(detail.value)) {
+            rows.push(h('div', { class: 'tip-row tip-detail' },
+              h('span', { class: 'tip-spacer', 'aria-hidden': 'true' }),
+              h('span', null, detail.label),
+              h('strong', null, detail.text)));
+          }
+        });
 
         if (metric.kind === 'count' && p.top_source && p.views > 0) {
           rows.push(h('div', { class: 'tip-extra' }, 'Top source: ' + p.top_source.name + ' · ' + share(p.top_source.views, p.views) + ' of views'));
@@ -1531,7 +1706,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
         viewBox: '0 0 ' + width + ' ' + height,
         role: 'img',
         tabindex: 0,
-        'aria-label': metric.label + ' per ' + GRANULARITY_WORDS[granularity] + ', ' + PERIOD_WORDS[state.period].now + ', compared with the ' + PERIOD_WORDS[state.period].before + '. Use the arrow keys to read each value, or open the table below.',
+        'aria-label': metric.label + ' per ' + GRANULARITY_WORDS[granularity] + ', ' + PERIOD_WORDS[state.period].now + (showPrevious ? ', compared with the ' + PERIOD_WORDS[state.period].before : '') + '. Use the arrow keys to read each value, or open the table below.',
         onpointerleave: hide,
         onblur: hide,
         onkeydown: function (event) {
@@ -1564,19 +1739,40 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       var host = h('div', { class: 'chart-host' });
       var granularity = data.series.granularity;
       var previous = data.series.previous || [];
-      var legend = h('div', { class: 'legend', 'aria-hidden': 'true' },
+      var showPrevious = hasComparison() && state.showPrevious;
+      var legend = h('div', { class: 'legend' },
         h('span', null, h('span', { class: 'key' }), 'This period'),
-        h('span', null, h('span', { class: 'key prev' }), capitalize(PERIOD_WORDS[state.period].before)));
-      var table = tableView(
-        [capitalize(GRANULARITY_WORDS[granularity]), 'This period', capitalize(PERIOD_WORDS[state.period].before)],
-        data.series.points.map(function (p, i) {
+        hasComparison() ? h('button', {
+          type: 'button',
+          class: 'legend-toggle',
+          'aria-pressed': showPrevious ? 'true' : 'false',
+          'aria-label': (showPrevious ? 'Hide' : 'Show') + ' previous period',
+          onclick: function () {
+            state.showPrevious = !state.showPrevious;
+            chartRedraw = null;
+            chartSlot.replaceChildren(chartSection(data));
+            if (chartRedraw) {
+              chartRedraw();
+            }
+            chartSlot.querySelector('.legend-toggle').focus();
+          },
+        }, h('span', { class: 'key prev' }), capitalize(PERIOD_WORDS[state.period].before)) : null);
+      var headers = [capitalize(GRANULARITY_WORDS[granularity]), 'This period'];
+      if (showPrevious) {
+        headers.push(capitalize(PERIOD_WORDS[state.period].before));
+      }
+      var rows = data.series.points.map(function (p, i) {
           var before = previous[i];
-          return [
+          var row = [
             bucketLong(p.bucket, granularity),
             formatMetric(metric, p[metric.key]),
-            before ? formatMetric(metric, before[metric.key]) + ' (' + bucketLong(before.bucket, granularity) + ')' : '—',
           ];
-        }).reverse());
+          if (showPrevious) {
+            row.push(before ? formatMetric(metric, before[metric.key]) + ' (' + bucketLong(before.bucket, granularity) + ')' : '—');
+          }
+          return row;
+        }).reverse();
+      var table = tableView(headers, rows);
 
       chartRedraw = function () {
         drawChart(host, data, metric);
@@ -1631,53 +1827,305 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     }
 
     function pagesSection(data) {
-      var pages = data.pages;
-      var hasPrevious = data.previous.views > 0;
-      var max = pages.reduce(function (m, p) {
-        return Math.max(m, p.views);
-      }, 0);
-      var limit = 14;
-      var tbody = h('tbody');
-
-      function fill(count) {
-        tbody.replaceChildren.apply(tbody, pages.slice(0, count).map(function (p) {
-          return h('tr', null,
-            h('td', { class: 'page-cell' },
-              navLink({ page: p.slug }, { class: 'page-link', title: 'Show only ' + p.path }, p.path),
-              h('span', { class: 'inline-bar', 'aria-hidden': 'true', style: 'width: ' + (max ? (p.views / max) * 100 : 0).toFixed(1) + '%' })),
-            h('td', { class: 'hide-sm' }, full(p.visitors)),
-            h('td', null, h('strong', null, full(p.views))),
-            h('td', null, changeCell(p.views, p.previous_views, hasPrevious)),
-            h('td', { class: 'hide-sm' }, duration(p.avg_engaged_seconds)),
-            h('td', { class: 'hide-sm' }, scrollPercent(p.avg_scroll_depth)),
-            h('td', { class: 'hide-sm' }, full(p.likes)));
-        }));
+      if (!state.pagesUi) {
+        state.pagesUi = {
+          mode: 'pages',
+          sort: { pages: 'views', entries: 'views' },
+          direction: { pages: 'desc', entries: 'desc' },
+          query: { pages: '', entries: '' },
+          expanded: { pages: false, entries: false },
+          columnsExpanded: { pages: false, entries: false },
+        };
       }
 
-      if (pages.length === 0) {
-        return section('Pages', null, h('p', { class: 'muted small' }, 'No page views in the ' + PERIOD_WORDS[state.period].now + '.'));
+      var pagesListState = state.pagesUi;
+      if (!pagesListState.columnsExpanded) {
+        pagesListState.columnsExpanded = { pages: false, entries: false };
       }
 
-      fill(limit);
-      var more = pages.length > limit
-        ? moreButton(pages.length, ' pages', function (open) {
-          fill(open ? pages.length : limit);
-        })
-        : null;
+      var allTab = h('button', { type: 'button', class: 'pages-tab', role: 'tab', id: 'pages-tab-all', 'aria-controls': 'pages-tabpanel', 'aria-selected': 'false', tabindex: '-1' }, 'All pages');
+      var entriesTab = h('button', { type: 'button', class: 'pages-tab', role: 'tab', id: 'pages-tab-entries', 'aria-controls': 'pages-tabpanel', 'aria-selected': 'false', tabindex: '-1' }, 'Entry pages');
+      var tabs = h('div', { class: 'pages-tabs', role: 'tablist', 'aria-label': 'Page list' }, allTab, entriesTab);
+      var panel = h('div', { role: 'tabpanel', id: 'pages-tabpanel', tabindex: '0' });
 
-      return section('Pages', h('span', { class: 'muted small' }, data.page ? 'This page only' : 'Select a page to see only its numbers'), [
-        h('table', null,
-          h('thead', null, h('tr', null,
-            h('th', null, 'Page'),
-            h('th', { class: 'hide-sm' }, 'Visitors'),
-            h('th', null, 'Views'),
-            h('th', { title: 'Views compared with the ' + PERIOD_WORDS[state.period].before }, 'Change'),
-            h('th', { class: 'hide-sm', title: 'Average time on page' }, 'Time'),
-            h('th', { class: 'hide-sm', title: 'Average scroll depth' }, 'Scroll'),
-            h('th', { class: 'hide-sm' }, 'Likes'))),
-          tbody),
-        more,
-      ]);
+      function numericNode(value, formatter, strong) {
+        if (!known(value)) {
+          return h('span', { class: 'pages-missing' }, '—');
+        }
+
+        var valueNode = h('span', { class: value === 0 ? 'pages-zero' : null }, formatter(value));
+        return strong ? h('strong', null, valueNode) : valueNode;
+      }
+
+      function showMode(mode, moveFocus) {
+        pagesListState.mode = mode;
+        allTab.setAttribute('aria-selected', mode === 'pages' ? 'true' : 'false');
+        entriesTab.setAttribute('aria-selected', mode === 'entries' ? 'true' : 'false');
+        allTab.setAttribute('tabindex', mode === 'pages' ? '0' : '-1');
+        entriesTab.setAttribute('tabindex', mode === 'entries' ? '0' : '-1');
+        panel.setAttribute('aria-labelledby', mode === 'pages' ? 'pages-tab-all' : 'pages-tab-entries');
+        panel.replaceChildren(buildPanel(mode));
+
+        if (moveFocus) {
+          (mode === 'pages' ? allTab : entriesTab).focus();
+        }
+      }
+
+      function buildPanel(mode) {
+        var isEntries = mode === 'entries';
+        var pages = (isEntries ? data.entry_pages : data.pages) || [];
+        var showChange = data.period !== 'all' && hasComparison();
+        var hasPrevious = showChange && data.previous && data.previous.views > 0;
+        var showLikes = !isEntries && canShowLikes();
+        var searchInput = null;
+        var headings = [];
+        var sortKeys = ['visitors', 'views'];
+
+        if (showChange) {
+          sortKeys.push('change');
+        }
+
+        sortKeys.push('time', 'scroll');
+        if (showLikes) {
+          sortKeys.push('likes');
+        }
+
+        if (sortKeys.indexOf(pagesListState.sort[mode]) < 0) {
+          pagesListState.sort[mode] = 'views';
+          pagesListState.direction[mode] = 'desc';
+        }
+
+        function sortValue(page, key) {
+          if (key === 'visitors') {
+            return known(page.visitors) ? page.visitors : null;
+          }
+
+          if (key === 'views') {
+            return known(page.views) ? page.views : null;
+          }
+
+          if (key === 'change') {
+            if (!hasPrevious || !known(page.previous_views)) {
+              return null;
+            }
+
+            if (page.previous_views === 0) {
+              return page.views > 0 ? Infinity : null;
+            }
+
+            return ((page.views - page.previous_views) / page.previous_views) * 100;
+          }
+
+          if (key === 'time') {
+            return known(page.avg_engaged_seconds) ? page.avg_engaged_seconds : null;
+          }
+
+          if (key === 'scroll') {
+            return known(page.avg_scroll_depth) ? page.avg_scroll_depth : null;
+          }
+
+          return known(page.likes) ? page.likes : null;
+        }
+
+        function sortRows(rows) {
+          var key = pagesListState.sort[mode];
+          var direction = pagesListState.direction[mode] === 'asc' ? 1 : -1;
+          return rows.map(function (page, index) {
+            return { page: page, index: index };
+          }).sort(function (left, right) {
+            var a = sortValue(left.page, key);
+            var b = sortValue(right.page, key);
+
+            if (a === null && b !== null) {
+              return 1;
+            }
+
+            if (b === null && a !== null) {
+              return -1;
+            }
+
+            if (a === null || b === null || a === b) {
+              return left.index - right.index;
+            }
+
+            return (a - b) * direction;
+          }).map(function (item) {
+            return item.page;
+          });
+        }
+
+        function updateHeadings() {
+          headings.forEach(function (heading) {
+            var active = heading._pagesSortKey === pagesListState.sort[mode];
+            heading.setAttribute('aria-sort', active ? (pagesListState.direction[mode] === 'asc' ? 'ascending' : 'descending') : 'none');
+            heading._pagesSortIndicator.textContent = active ? (pagesListState.direction[mode] === 'asc' ? '↑' : '↓') : '';
+          });
+        }
+
+        function drawRows() {
+          var rawQuery = pagesListState.query[mode].trim();
+          var query = rawQuery.toLowerCase();
+          var rows = pages.filter(function (page) {
+            var searchText = String(page.path || '') + ' ' + String(page.slug || '');
+            return !query || searchText.toLowerCase().indexOf(query) >= 0;
+          });
+          rows = sortRows(rows);
+
+          if (rows.length === 0) {
+            var message = query
+              ? 'No pages match "' + rawQuery + '".'
+              : isEntries
+                ? 'No visits began on a page in the ' + PERIOD_WORDS[state.period].now + '.'
+                : 'No page views in the ' + PERIOD_WORDS[state.period].now + '.';
+            tbody.replaceChildren(h('tr', null, h('td', { class: 'pages-empty', colspan: String(1 + sortKeys.length), role: 'status' }, message)));
+            moreContainer.replaceChildren();
+            return;
+          }
+
+          var limit = 10;
+          var visibleRows = pagesListState.expanded[mode] ? rows : rows.slice(0, limit);
+          var max = rows.reduce(function (maximum, page) {
+            return Math.max(maximum, page.views || 0);
+          }, 0);
+          tbody.replaceChildren.apply(tbody, visibleRows.map(function (page) {
+            var cells = [
+              h('td', { class: 'page-cell' },
+                navLink({ page: page.slug }, { class: 'page-link', title: 'Show only ' + page.path }, page.path),
+                h('span', { class: 'inline-bar', 'aria-hidden': 'true', style: 'width: ' + (max ? (page.views / max) * 100 : 0).toFixed(1) + '%' })),
+              h('td', { class: 'hide-sm' }, numericNode(page.visitors, full, false)),
+              h('td', null, numericNode(page.views, full, true)),
+            ];
+
+            if (showChange) {
+              cells.push(h('td', null, changeCell(page.views, page.previous_views, hasPrevious)));
+            }
+
+            cells.push(h('td', { class: 'hide-sm' }, numericNode(page.avg_engaged_seconds, duration, false)));
+            cells.push(h('td', { class: 'hide-sm' }, numericNode(page.avg_scroll_depth, scrollPercent, false)));
+            if (showLikes) {
+              cells.push(h('td', { class: 'hide-sm' }, numericNode(page.likes, full, false)));
+            }
+
+            return h('tr', null, cells);
+          }));
+
+          if (rows.length > limit) {
+            var button = h('button', { type: 'button', class: 'more', 'aria-expanded': pagesListState.expanded[mode] ? 'true' : 'false' }, pagesListState.expanded[mode] ? 'Show fewer' : 'Show all ' + rows.length + (isEntries ? ' entry pages' : ' pages'));
+            button.addEventListener('click', function () {
+              pagesListState.expanded[mode] = !pagesListState.expanded[mode];
+              drawRows();
+              var replacement = moreContainer.querySelector('button');
+              if (replacement) {
+                replacement.focus();
+              }
+            });
+            moreContainer.replaceChildren(button);
+          } else {
+            moreContainer.replaceChildren();
+          }
+        }
+
+        function sortedHeading(key, label, options) {
+          var heading = h('th', { scope: 'col', class: options && options.class ? options.class : null, title: options && options.title ? options.title : null, 'aria-sort': 'none' });
+          var button = h('button', { type: 'button', class: 'pages-sort', 'aria-label': 'Sort by ' + label });
+          var indicator = h('span', { class: 'pages-sort-indicator', 'aria-hidden': 'true' });
+          button.append(h('span', null, label), indicator);
+          button.addEventListener('click', function () {
+            if (pagesListState.sort[mode] === key) {
+              pagesListState.direction[mode] = pagesListState.direction[mode] === 'asc' ? 'desc' : 'asc';
+            } else {
+              pagesListState.sort[mode] = key;
+              pagesListState.direction[mode] = 'desc';
+            }
+
+            updateHeadings();
+            drawRows();
+          });
+          heading.append(button);
+          heading._pagesSortKey = key;
+          heading._pagesSortIndicator = indicator;
+          headings.push(heading);
+          return heading;
+        }
+
+        var header = h('tr', null, h('th', { scope: 'col' }, 'Page'));
+        header.append(sortedHeading('visitors', 'Visitors', { class: 'hide-sm' }));
+        header.append(sortedHeading('views', 'Views', null));
+        if (showChange) {
+          header.append(sortedHeading('change', 'Change', { title: 'Views compared with the ' + PERIOD_WORDS[state.period].before }));
+        }
+        header.append(sortedHeading('time', 'Time', { class: 'hide-sm', title: 'Average time on page' }));
+        header.append(sortedHeading('scroll', 'Scroll', { class: 'hide-sm', title: 'Average scroll depth' }));
+        if (showLikes) {
+          header.append(sortedHeading('likes', 'Likes', { class: 'hide-sm' }));
+        }
+
+        var table = h('table', { class: 'pages-table' + (pagesListState.columnsExpanded[mode] ? ' show-all-columns' : ''), 'aria-label': isEntries ? 'Entry page metrics' : 'Page metrics' }, h('thead', null, header), h('tbody'));
+        var tbody = table.querySelector('tbody');
+        var moreContainer = h('div', { class: 'pages-more' });
+        if (pages.length > 10 || pagesListState.query[mode]) {
+          searchInput = h('input', { type: 'search', value: pagesListState.query[mode], placeholder: 'Find a page', autocomplete: 'off', 'aria-label': 'Search ' + (isEntries ? 'entry pages' : 'pages') });
+          searchInput.addEventListener('input', function () {
+            pagesListState.query[mode] = searchInput.value;
+            pagesListState.expanded[mode] = false;
+            drawRows();
+          });
+        }
+
+        updateHeadings();
+        drawRows();
+        var description = isEntries
+          ? 'Direct and external views only.'
+          : data.page
+            ? 'This page only.'
+            : pages.length >= 50
+              ? 'Top 50 pages by views.'
+              : 'Every page that received a view.';
+        var columnsToggle = h('button', {
+          type: 'button',
+          class: 'more pages-columns-toggle',
+          'aria-expanded': pagesListState.columnsExpanded[mode] ? 'true' : 'false',
+        }, pagesListState.columnsExpanded[mode] ? 'Fewer columns' : 'More columns');
+        columnsToggle.addEventListener('click', function () {
+          pagesListState.columnsExpanded[mode] = !pagesListState.columnsExpanded[mode];
+          var expanded = pagesListState.columnsExpanded[mode];
+          table.classList.toggle('show-all-columns', expanded);
+          columnsToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+          columnsToggle.textContent = expanded ? 'Fewer columns' : 'More columns';
+        });
+
+        var children = [h('p', { class: 'pages-description' }, description)];
+        if (searchInput) {
+          children.push(h('label', { class: 'pages-search' }, h('span', null, 'Search pages'), searchInput));
+        }
+        children.push(columnsToggle, h('div', { class: 'pages-table-wrap' }, table), moreContainer);
+        return h('div', null, children);
+      }
+
+      allTab.addEventListener('click', function () {
+        showMode('pages', false);
+      });
+      entriesTab.addEventListener('click', function () {
+        showMode('entries', false);
+      });
+      tabs.addEventListener('keydown', function (event) {
+        var next = null;
+        if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+          next = pagesListState.mode === 'pages' ? 'entries' : 'pages';
+        } else if (event.key === 'Home') {
+          next = 'pages';
+        } else if (event.key === 'End') {
+          next = 'entries';
+        }
+
+        if (next) {
+          event.preventDefault();
+          showMode(next, true);
+        }
+      });
+
+      showMode(pagesListState.mode, false);
+      return section('Pages', null, [tabs, panel]);
     }
 
     // Sources
@@ -1686,32 +2134,31 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       var channels = (data.channels || []).filter(function (c) {
         return c.channel !== 'internal';
       });
-      var total = channels.reduce(function (sum, c) {
-        return sum + c.views;
-      }, 0);
-      var hasPrevious = data.previous.views > 0;
+      var total = data.summary.external_views;
+      var hasPrevious = hasComparison() && data.previous.views > 0;
 
       var channelList = listView(channels.map(function (c) {
         return {
-          label: CHANNEL_NAMES[c.channel] || c.channel,
+          label: h('span', { class: 'channel-label' }, CHANNEL_NAMES[c.channel] || c.channel),
           title: CHANNEL_HELP[c.channel] || null,
           value: c.views,
           note: known(c.avg_engaged_seconds) ? duration(c.avg_engaged_seconds) + ' avg.' : null,
+          href: { channel: c.channel },
         };
       }), { total: total, limit: 6, empty: 'No visits yet in the ' + PERIOD_WORDS[state.period].now + '.' });
 
-      var referrerTotal = data.referrers.reduce(function (sum, r) {
-        return sum + r.views;
-      }, 0);
       var referrerList = listView(data.referrers.map(function (r) {
         var isNew = hasPrevious && r.previous_views === 0;
         return {
           label: r.name,
           title: r.name + ' · ' + (CHANNEL_NAMES[r.channel] || r.channel),
           value: r.views,
+          note: CHANNEL_NAMES[r.channel] || r.channel,
+          noteClass: 'item-note source-channel-note',
+          href: r.channel === 'campaign' ? { channel: 'campaign', referrer: r.name } : { referrer: r.name },
           tag: isNew ? h('span', { class: 'tag', title: 'No views from here in the ' + PERIOD_WORDS[state.period].before }, 'NEW') : null,
         };
-      }), { total: referrerTotal, limit: 8, empty: 'No other website sent visitors yet.' });
+      }), { total: total, limit: 8, empty: 'No other website sent visitors yet.' });
 
       var parts = [
         h('p', { class: 'sub' }, 'Where page views came from, with the average time on page. Clicks between your own pages are left out.'),
@@ -1941,11 +2388,11 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     }
 
     function footer(data) {
-      var slow = state.period === '90d' || state.period === '12mo';
+      var slow = state.period === '30d' || state.period === '90d' || state.period === '12mo' || state.period === 'all';
       return h('footer', { class: 'foot' },
         h('span', null, 'Counted without cookies. One visitor is counted once per day.'),
         h('span', null, 'Times in ' + zoneOf(data) + '.'),
-        h('span', null, slow ? 'These numbers refresh every 10 minutes.' : 'These numbers refresh every minute.'));
+        h('span', null, slow ? 'Fresh responses are cached for up to 10 minutes.' : 'Fresh responses are cached for up to a minute.'));
     }
 
     // Empty state and the Sites page
@@ -2006,9 +2453,12 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     }
 
     function emptyState() {
+      var description = state.period === 'all'
+        ? 'No page views have been recorded for ' + state.site + ' yet. If the tracker is not installed, add this tag to the <head> of every page:'
+        : 'Nothing was recorded for ' + state.site + ' in the ' + PERIOD_WORDS[state.period].now + ' or the ' + PERIOD_WORDS[state.period].before + '. If the tracker is not installed yet, add this tag to the <head> of every page:';
       return h('div', { class: 'empty' },
         h('h1', null, 'No page views yet'),
-        h('p', null, 'Nothing was recorded for ' + state.site + ' in the ' + PERIOD_WORDS[state.period].now + ' or the period before. If the tracker is not installed yet, add this tag to the <head> of every page:'),
+        h('p', null, description),
         copyBlock(installSnippet(state.site)),
         h('p', { class: 'muted' }, 'Visits from localhost are skipped on purpose. More options are on the Sites page.'));
     }
@@ -2074,6 +2524,12 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       if (state.page) {
         query.set('page', state.page);
       }
+      if (state.channel) {
+        query.set('channel', state.channel);
+      }
+      if (state.referrer) {
+        query.set('referrer', state.referrer);
+      }
 
       api('/dashboard/api/breakdown?' + query.toString()).then(
         function (data) {
@@ -2086,16 +2542,16 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
           var hasPageData =
             data.page === null ||
             data.summary.views > 0 ||
-            data.previous.views > 0 ||
-            data.summary.likes > 0 ||
-            data.previous.likes > 0;
+            (hasComparison() && data.previous.views > 0) ||
+            (canShowLikes() && data.summary.likes > 0) ||
+            (hasComparison() && canShowLikes() && data.previous.likes > 0);
           if (data.page !== state.page && hasPageData) {
             state.page = data.page;
             history.replaceState(null, '', href({}));
           }
 
           renderHeader(data.summary.live_visitors);
-          if (!data.page && data.summary.views === 0 && data.previous.views === 0) {
+          if (!data.page && !hasFilter() && data.summary.views === 0 && (!hasComparison() || data.previous.views === 0)) {
             state.data = null;
             chartSlot = null;
             chartRedraw = null;
@@ -2144,7 +2600,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
                 return a.domain.localeCompare(b.domain);
               });
               state.site = result.site.id;
-              history.replaceState(null, '', href({ view: 'sites' }));
+              history.replaceState(null, '', href({ page: null, channel: null, referrer: null, view: 'sites' }));
               renderHeader(null);
               renderSites();
             },
@@ -2170,7 +2626,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
               h('td', null, site.name),
               h('td', null, site.domain),
               h('td', null, String(site.created_at).slice(0, 10)),
-              h('td', null, navLink({ site: site.id, page: null, view: null }, null, 'View stats')));
+              h('td', null, navLink({ site: site.id, page: null, channel: null, referrer: null, view: null }, null, 'View stats')));
           })));
       }
 
@@ -2195,6 +2651,8 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       var previousSite = state.site;
       var previousPeriod = state.period;
       var previousPage = state.page;
+      var previousChannel = state.channel;
+      var previousReferrer = state.referrer;
       readLocation();
       var match = state.sites.find(function (site) {
         return site.id === state.site || site.domain === state.site;
@@ -2210,7 +2668,12 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
         return;
       }
 
-      var sameData = state.data && previousSite === state.site && previousPeriod === state.period && previousPage === state.page;
+      var sameData = state.data &&
+        previousSite === state.site &&
+        previousPeriod === state.period &&
+        previousPage === state.page &&
+        previousChannel === state.channel &&
+        previousReferrer === state.referrer;
       if (sameData) {
         renderHeader(state.data.summary.live_visitors);
         if (chartSlot && chartSlot.isConnected) {

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { parseTzOffset, periodWindow } from '../src/utils';
+import { parsePeriod, parseTzOffset, periodWindow } from '../src/utils';
+
+describe('parsePeriod', () => {
+  it('accepts the all-time period', () => {
+    expect(parsePeriod('all')).toBe('all');
+  });
+});
 
 describe('parseTzOffset', () => {
   it('treats a missing value as UTC', () => {
@@ -82,5 +88,24 @@ describe('periodWindow with a time zone', () => {
     expect(window.buckets[11]).toBe('2027-01');
     expect(window.previousBuckets).toHaveLength(12);
     expect(window.previousBuckets[11]).toBe('2026-01');
+  });
+
+  it('uses the epoch through the exact current time for all-time monthly data', () => {
+    const current = new Date('2026-12-20T22:00:00Z');
+    const window = periodWindow('all', current, 420);
+
+    expect(window.granularity).toBe('month');
+    expect(window.from.toISOString()).toBe('1970-01-01T00:00:00.000Z');
+    expect(window.end.toISOString()).toBe(current.toISOString());
+    expect(window.previousFrom.toISOString()).toBe(window.from.toISOString());
+    expect(window.buckets[window.buckets.length - 1]).toBe('2026-12');
+    expect(window.previousBuckets).toEqual([]);
+  });
+
+  it('includes the current month when now is exactly its first local midnight', () => {
+    const window = periodWindow('all', new Date('2027-01-01T00:00:00Z'));
+
+    expect(window.buckets[window.buckets.length - 1]).toBe('2027-01');
+    expect(window.previousBuckets).toEqual([]);
   });
 });

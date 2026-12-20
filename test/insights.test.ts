@@ -13,7 +13,10 @@ const EMPTY_TOTALS: Totals = {
   external_views: 0,
 };
 
-type Point = SeriesPoint & { top_source: TopSource | null };
+type Point = SeriesPoint & {
+  top_source: TopSource | null;
+  top_page: { slug: string; path: string; views: number } | null;
+};
 
 function point(bucket: string, visitors: number, extra: Partial<Point> = {}): Point {
   return {
@@ -25,6 +28,7 @@ function point(bucket: string, visitors: number, extra: Partial<Point> = {}): Po
     avg_engaged_seconds: null,
     views_per_visitor: null,
     top_source: null,
+    top_page: null,
     ...extra,
   };
 }
@@ -44,6 +48,7 @@ function makeData(overrides: Partial<InsightData> = {}): InsightData {
     previous: EMPTY_TOTALS,
     series: { granularity: 'day', points: dayPoints([0, 0, 0, 0, 0, 0, 0]), previous: [] },
     pages: [],
+    entry_pages: [],
     channels: [],
     referrers: [],
     hours: [],
@@ -76,6 +81,8 @@ function pageRow(slug: string, views: number, overrides: Partial<InsightData['pa
     visitors: views,
     avg_engaged_seconds: null,
     avg_scroll_depth: null,
+    timed_views: views,
+    scroll_views: 0,
     likes: 0,
     previous_views: 0,
     ...overrides,
@@ -87,7 +94,7 @@ function channelRow(
   views: number,
   overrides: Partial<InsightData['channels'][number]> = {}
 ): InsightData['channels'][number] {
-  return { channel, views, visitors: views, avg_engaged_seconds: null, previous_views: 0, ...overrides };
+  return { channel, views, visitors: views, avg_engaged_seconds: null, timed_views: views, previous_views: 0, ...overrides };
 }
 
 function referrerRow(
@@ -100,7 +107,7 @@ function referrerRow(
 }
 
 function deviceRow(name: string, views: number, avg: number | null): InsightData['devices'][number] {
-  return { name, views, avg_engaged_seconds: avg };
+  return { name, views, avg_engaged_seconds: avg, timed_views: avg === null ? 0 : views };
 }
 
 function insightOf(kind: Insight['kind'], data: InsightData, previousPages: PreviousPage[] = []): Insight | undefined {
@@ -174,6 +181,34 @@ describe('peak', () => {
     expect(insightOf('peak', data)?.text).toBe('30 views, 6.0× a typical day.');
   });
 
+  it('links the top page from the busiest bucket', () => {
+    const data = peakData([20, 20, 20, 20, 20, 20, 86], {
+      6: { views: 100, top_page: { slug: 'posts/peak', path: '/posts/peak/', views: 60 } },
+    });
+
+    expect(insightOf('peak', data)).toEqual({
+      kind: 'peak',
+      tone: 'good',
+      lead: 'Busiest day: Sun, Dec 20.',
+      text: '86 visitors, 4.3× a typical day. /posts/peak/ led with 60 views.',
+      page: 'posts/peak',
+    });
+  });
+
+  it('names the leading page and source without bucket wording', () => {
+    const data = peakData([20, 20, 20, 20, 20, 20, 86], {
+      6: {
+        views: 100,
+        top_source: topSource,
+        top_page: { slug: 'posts/peak', path: '/posts/peak/', views: 60 },
+      },
+    });
+
+    expect(insightOf('peak', data)?.text).toBe(
+      '86 visitors, 4.3× a typical day. /posts/peak/ led with 60 views. Hacker News sent 62% of all views.'
+    );
+  });
+
   it('names hours and months', () => {
     const hours = Array.from({ length: 24 }, (_, hour) => point(`2026-12-20 ${String(hour).padStart(2, '0')}:00`, hour === 14 ? 30 : 5));
     const hourly = makeData({
@@ -194,6 +229,34 @@ describe('peak', () => {
 
     expect(insightOf('peak', hourly)).toMatchObject({ lead: 'Busiest hour: 14:00.', text: '30 visitors, 6.0× a typical hour.' });
     expect(insightOf('peak', monthly)).toMatchObject({ lead: 'Busiest month: December.', text: '100 visitors, 10.0× a typical month.' });
+  });
+
+  it('includes the year in all-time monthly peaks', () => {
+    const data = makeData({
+      period: 'all',
+      summary: summary({ visitors: 0, views: 100 }),
+      series: {
+        granularity: 'month',
+        points: [point('2026-11', 0), point('2026-12', 0, { views: 100 })],
+        previous: [],
+      },
+    });
+
+    expect(insightOf('peak', data)?.lead).toBe('Busiest month: December 2026.');
+  });
+
+  it('does not report a peak when all-time data has only one bucket', () => {
+    const data = makeData({
+      period: 'all',
+      summary: summary({ visitors: 0, views: 100 }),
+      series: {
+        granularity: 'month',
+        points: [point('2026-12', 0, { views: 100 })],
+        previous: [],
+      },
+    });
+
+    expect(insightOf('peak', data)).toBeUndefined();
   });
 
   it('formats large numbers with a thousands separator', () => {
@@ -327,7 +390,7 @@ describe('ai_assistants', () => {
 });
 
 describe('deep_read', () => {
-  function pagesForDeepRead(avg: number, views: number = 6): InsightData['pages'] {
+  function pagesForDeepRead(avg: number, views: number = 10): InsightData['pages'] {
     return [
       pageRow('a', 100, { avg_engaged_seconds: 80 }),
       pageRow('b', 90, { avg_engaged_seconds: 90 }),
@@ -339,7 +402,7 @@ describe('deep_read', () => {
     ];
   }
 
-  function reading(avg: number, siteAverage: number = 96, views: number = 6): InsightData {
+  function reading(avg: number, siteAverage: number = 96, views: number = 10): InsightData {
     return makeData({
       summary: summary({ views: 456, avg_engaged_seconds: siteAverage }),
       pages: pagesForDeepRead(avg, views),
@@ -382,8 +445,8 @@ describe('deep_read', () => {
   it('needs at least 60 seconds', () => {
     function slow(avg: number): InsightData {
       return makeData({
-        summary: summary({ views: 6, avg_engaged_seconds: 30 }),
-        pages: [pageRow('posts/x', 6, { avg_engaged_seconds: avg })],
+        summary: summary({ views: 10, avg_engaged_seconds: 30 }),
+        pages: [pageRow('posts/x', 10, { avg_engaged_seconds: avg })],
       });
     }
 
@@ -391,11 +454,72 @@ describe('deep_read', () => {
     expect(insightOf('deep_read', slow(59))).toBeUndefined();
   });
 
-  it('needs at least 5 views, a site average and no page filter', () => {
-    expect(insightOf('deep_read', reading(250, 96, 4))).toBeUndefined();
-    expect(insightOf('deep_read', reading(250, 96, 5))).toBeDefined();
+  it('needs at least 10 timed views, a site average and no page filter', () => {
+    expect(insightOf('deep_read', reading(250, 96, 9))).toBeUndefined();
+    expect(insightOf('deep_read', reading(250, 96, 10))).toBeDefined();
+    const fewTimedViews = reading(250, 96, 50);
+    fewTimedViews.pages[fewTimedViews.pages.length - 1].timed_views = 9;
+    expect(insightOf('deep_read', fewTimedViews)).toBeUndefined();
     expect(insightOf('deep_read', { ...reading(250), summary: summary({ views: 456, avg_engaged_seconds: null }) })).toBeUndefined();
     expect(insightOf('deep_read', { ...reading(250), page: 'posts/x' })).toBeUndefined();
+  });
+});
+
+describe('read_to_end', () => {
+  function readingDepth(depth: number, scrollViews: number = 10): InsightData {
+    return makeData({ pages: [pageRow('posts/deep', 20, { avg_scroll_depth: depth, scroll_views: scrollViews })] });
+  }
+
+  it('names the page with the highest qualifying scroll depth and links it', () => {
+    const data = makeData({
+      pages: [
+        pageRow('posts/other', 30, { avg_scroll_depth: 80, scroll_views: 12 }),
+        pageRow('posts/deep', 20, { avg_scroll_depth: 92, scroll_views: 10 }),
+      ],
+    });
+
+    expect(insightOf('read_to_end', data)).toEqual({
+      kind: 'read_to_end',
+      tone: 'good',
+      lead: 'Deep scrolling on /posts/deep/.',
+      text: 'Average depth was 92% across 10 measured page views.',
+      page: 'posts/deep',
+    });
+  });
+
+  it('needs at least 75% average depth and 10 scroll views', () => {
+    expect(insightOf('read_to_end', readingDepth(74.9, 10))).toBeUndefined();
+    expect(insightOf('read_to_end', readingDepth(75, 10))).toBeDefined();
+    expect(insightOf('read_to_end', readingDepth(90, 9))).toBeUndefined();
+  });
+});
+
+describe('early_dropoff', () => {
+  function shallow(depth: number, scrollViews: number = 10): InsightData {
+    return makeData({ pages: [pageRow('posts/early', 20, { avg_scroll_depth: depth, scroll_views: scrollViews })] });
+  }
+
+  it('names the page with the lowest qualifying scroll depth and links it', () => {
+    const data = makeData({
+      pages: [
+        pageRow('posts/other', 30, { avg_scroll_depth: 34, scroll_views: 11 }),
+        pageRow('posts/early', 20, { avg_scroll_depth: 21, scroll_views: 10 }),
+      ],
+    });
+
+    expect(insightOf('early_dropoff', data)).toEqual({
+      kind: 'early_dropoff',
+      tone: 'bad',
+      lead: 'Short scrolls on /posts/early/.',
+      text: 'Average depth was 21% across 10 measured page views.',
+      page: 'posts/early',
+    });
+  });
+
+  it('needs less than 35% average depth and 10 scroll views', () => {
+    expect(insightOf('early_dropoff', shallow(35, 10))).toBeUndefined();
+    expect(insightOf('early_dropoff', shallow(34, 10))).toBeDefined();
+    expect(insightOf('early_dropoff', shallow(20, 9))).toBeUndefined();
   });
 });
 
@@ -530,6 +654,29 @@ describe('fading_page', () => {
   });
 });
 
+describe('all-time comparisons', () => {
+  it('omits previous-period claims when there is no previous all-time window', () => {
+    const data = makeData({
+      period: 'all',
+      summary: summary({ views: 100, external_views: 100 }),
+      previous: totals({ views: 40, external_views: 40 }),
+      pages: [pageRow('posts/x', 40, { previous_views: 10 })],
+      channels: [
+        channelRow('search', 50, { previous_views: 10 }),
+        channelRow('social', 40, { previous_views: 30 }),
+        channelRow('ai', 10, { previous_views: 2 }),
+      ],
+      referrers: [referrerRow('Hacker News', 'social', 10, 0), referrerRow('ChatGPT', 'ai', 10, 2)],
+    });
+
+    expect(insightOf('new_source', data)).toBeUndefined();
+    expect(insightOf('rising_page', data)).toBeUndefined();
+    expect(insightOf('channel_shift', data)).toBeUndefined();
+    expect(insightOf('fading_page', data, [{ slug: 'old', path: '/old/', views: 40 }])).toBeUndefined();
+    expect(insightOf('ai_assistants', data)?.text).not.toContain('Up from');
+  });
+});
+
 describe('device_gap', () => {
   function devices(desktop: number | null, mobile: number | null, mobileViews: number = 60): InsightData {
     return makeData({ devices: [deviceRow('desktop', 100, desktop), deviceRow('mobile', mobileViews, mobile)] });
@@ -553,10 +700,13 @@ describe('device_gap', () => {
     expect(insightOf('device_gap', devices(89, 60))).toBeUndefined();
   });
 
-  it('needs 10 views and an average for both', () => {
+  it('needs 10 timed views and an average for both', () => {
     expect(insightOf('device_gap', devices(130, 48, 9))).toBeUndefined();
     expect(insightOf('device_gap', devices(130, 48, 10))).toBeDefined();
     expect(insightOf('device_gap', devices(130, null))).toBeUndefined();
+    const fewTimedViews = devices(130, 48);
+    fewTimedViews.devices[0].timed_views = 9;
+    expect(insightOf('device_gap', fewTimedViews)).toBeUndefined();
   });
 });
 
@@ -587,10 +737,22 @@ describe('channel_gap', () => {
     expect(insightOf('channel_gap', gap(175))).toBeUndefined();
   });
 
-  it('needs two channels with 10 views and an average', () => {
-    const data = makeData({ channels: [channelRow('search', 40, { avg_engaged_seconds: 300 }), channelRow('social', 9, { avg_engaged_seconds: 20 })] });
+  it('needs two channels with 10 timed views and an average', () => {
+    const data = makeData({
+      channels: [
+        channelRow('search', 40, { avg_engaged_seconds: 300 }),
+        channelRow('social', 9, { avg_engaged_seconds: 20 }),
+      ],
+    });
+    const fewTimedViews = makeData({
+      channels: [
+        channelRow('search', 40, { avg_engaged_seconds: 300 }),
+        channelRow('social', 40, { avg_engaged_seconds: 20, timed_views: 9 }),
+      ],
+    });
 
     expect(insightOf('channel_gap', data)).toBeUndefined();
+    expect(insightOf('channel_gap', fewTimedViews)).toBeUndefined();
   });
 });
 

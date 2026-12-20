@@ -18,7 +18,12 @@ export interface Site {
 export type EventType = 'view' | 'like';
 export type SourceGroup = 'direct' | 'internal' | 'search' | 'social' | 'ai' | 'campaign' | 'other';
 export type DeviceType = 'desktop' | 'mobile' | 'tablet';
-export type Period = '24h' | '7d' | '30d' | '90d' | '12mo';
+export type Period = '24h' | '7d' | '30d' | '90d' | '12mo' | 'all';
+
+export interface BreakdownFilters {
+  channel?: SourceGroup | null;
+  referrer?: string | null;
+}
 
 export interface Totals {
   visitors: number;
@@ -44,6 +49,25 @@ export interface SeriesPoint {
   views_per_visitor: number | null;
 }
 
+export interface TopPage {
+  slug: string;
+  path: string;
+  views: number;
+}
+
+export interface PageBreakdown {
+  slug: string;
+  path: string;
+  views: number;
+  visitors: number;
+  timed_views: number;
+  avg_engaged_seconds: number | null;
+  scroll_views: number;
+  avg_scroll_depth: number | null;
+  likes: number;
+  previous_views: number;
+}
+
 export interface TopSource {
   name: string;
   channel: SourceGroup;
@@ -63,7 +87,9 @@ export interface Insight {
     | 'channel_gap'
     | 'top_page_share'
     | 'quick_exits'
-    | 'best_time';
+    | 'best_time'
+    | 'read_to_end'
+    | 'early_dropoff';
   tone: 'good' | 'bad' | 'neutral';
   // A short opener the page shows in bold; it ends with a period.
   lead: string;
@@ -82,23 +108,16 @@ export interface Breakdown {
   previous: Totals;
   series: {
     granularity: Granularity;
-    points: (SeriesPoint & { top_source: TopSource | null })[];
+    points: (SeriesPoint & { top_source: TopSource | null; top_page: TopPage | null })[];
     previous: SeriesPoint[];
   };
-  pages: {
-    slug: string;
-    path: string;
-    views: number;
-    visitors: number;
-    avg_engaged_seconds: number | null;
-    avg_scroll_depth: number | null;
-    likes: number;
-    previous_views: number;
-  }[];
+  pages: PageBreakdown[];
+  entry_pages: PageBreakdown[];
   channels: {
     channel: SourceGroup;
     views: number;
     visitors: number;
+    timed_views: number;
     avg_engaged_seconds: number | null;
     previous_views: number;
   }[];
@@ -117,6 +136,6 @@ export interface Breakdown {
   cities: { city: string; country: string; views: number }[];
   browsers: { name: string; views: number }[];
   operating_systems: { name: string; views: number }[];
-  devices: { name: string; views: number; avg_engaged_seconds: number | null }[];
+  devices: { name: string; views: number; timed_views: number; avg_engaged_seconds: number | null }[];
   insights: Insight[];
 }

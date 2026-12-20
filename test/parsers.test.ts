@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { classifyReferrer, parsePageParam, parseUserAgent, referrerName } from '../src/utils';
+import {
+  classifyReferrer,
+  knownReferrerGroupMatchers,
+  parseChannelFilter,
+  parsePageParam,
+  parseReferrerFilter,
+  parseUserAgent,
+  referrerHostMatcher,
+  referrerName,
+  referrerSourceGroup,
+} from '../src/utils';
 
 const UA = {
   iphoneSafari:
@@ -113,6 +123,15 @@ describe('classifyReferrer', () => {
     expect(referrerName(chatgpt.host)).toBe('ChatGPT');
   });
 
+  it('groups Grok and DeepSeek as AI assistants', () => {
+    for (const [host, name] of [['grok.com', 'Grok'], ['chat.deepseek.com', 'DeepSeek']]) {
+      const result = classifyReferrer(`https://${host}/`, site);
+
+      expect(result.group).toBe('ai');
+      expect(referrerName(result.host)).toBe(name);
+    }
+  });
+
   it('reads Gmail as other, not search', () => {
     const result = classifyReferrer('https://mail.google.com/', site);
     expect(result.group).toBe('other');
@@ -165,6 +184,22 @@ describe('classifyReferrer', () => {
     expect(classifyReferrer('https://blog.mastodon.example.org/', site).group).toBe('other');
   });
 
+  it('groups ya.ru as Yandex and developer publications as social', () => {
+    expect(classifyReferrer('https://ya.ru/', site)).toEqual({ host: 'ya.ru', group: 'search' });
+    expect(referrerName('ya.ru')).toBe('Yandex');
+
+    for (const [host, name] of [
+      ['daily.dev', 'daily.dev'],
+      ['substack.com', 'Substack'],
+      ['hashnode.dev', 'Hashnode'],
+    ]) {
+      const result = classifyReferrer(`https://${host}/`, site);
+
+      expect(result.group).toBe('social');
+      expect(referrerName(result.host)).toBe(name);
+    }
+  });
+
   it('knows subdomains of listed hosts and Mastodon instances', () => {
     expect(classifyReferrer('https://old.reddit.com/r/x', site).group).toBe('social');
     expect(referrerName('old.reddit.com')).toBe('Reddit');
@@ -172,6 +207,99 @@ describe('classifyReferrer', () => {
     expect(referrerName('mastodon.online')).toBe('Mastodon');
     expect(classifyReferrer('https://duckduckgo.com/', site).group).toBe('search');
     expect(classifyReferrer('https://yandex.ru/', site).group).toBe('search');
+  });
+});
+
+describe('dashboard breakdown filters', () => {
+  it('accepts only known source groups and treats an empty filter as absent', () => {
+    expect(parseChannelFilter(null)).toEqual({ value: null, valid: true });
+    expect(parseChannelFilter('')).toEqual({ value: null, valid: true });
+    expect(parseChannelFilter('social')).toEqual({ value: 'social', valid: true });
+    expect(parseChannelFilter('Social')).toEqual({ value: null, valid: false });
+    expect(parseChannelFilter("social' OR 1=1 --")).toEqual({ value: null, valid: false });
+  });
+
+  it('accepts grouped referrer names, normalized hosts, and bounded campaign labels', () => {
+    expect(parseReferrerFilter(null)).toEqual({ value: null, valid: true });
+    expect(parseReferrerFilter('')).toEqual({ value: null, valid: true });
+    expect(parseReferrerFilter('Hacker News')).toEqual({ value: 'Hacker News', valid: true });
+    expect(parseReferrerFilter('unknown.example')).toEqual({ value: 'unknown.example', valid: true });
+    expect(parseReferrerFilter('Weekly Digest')).toEqual({ value: 'weekly digest', valid: true });
+    expect(parseReferrerFilter('weekly/digest')).toEqual({ value: 'weekly/digest', valid: true });
+    expect(parseReferrerFilter('Müsli Digest')).toEqual({ value: 'müsli digest', valid: true });
+    expect(parseReferrerFilter('https://unknown.example/path')).toEqual({ value: null, valid: false });
+    expect(parseReferrerFilter('unknown.example/path')).toEqual({ value: null, valid: false });
+    expect(parseReferrerFilter('news.ycombinator.com')).toEqual({ value: null, valid: false });
+    expect(parseReferrerFilter('Direct')).toEqual({ value: null, valid: false });
+    expect(parseReferrerFilter('campaign\nsource')).toEqual({ value: null, valid: false });
+    expect(parseReferrerFilter('a'.repeat(254))).toEqual({ value: null, valid: false });
+  });
+
+  it('accepts any bounded stored UTM label in the campaign channel', () => {
+    expect(parseReferrerFilter('https://newsletter.example/weekly', 'campaign')).toEqual({
+      value: 'https://newsletter.example/weekly',
+      valid: true,
+    });
+    expect(parseReferrerFilter('news.ycombinator.com', 'campaign')).toEqual({
+      value: 'news.ycombinator.com',
+      valid: true,
+    });
+    expect(parseReferrerFilter('Weekly/Digest', 'campaign')).toEqual({ value: 'weekly/digest', valid: true });
+    expect(parseReferrerFilter('Müsli Digest', 'campaign')).toEqual({ value: 'müsli digest', valid: true });
+    expect(parseReferrerFilter('Google', 'campaign')).toEqual({ value: 'Google', valid: true });
+    expect(parseReferrerFilter('a'.repeat(65), 'campaign')).toEqual({ value: null, valid: false });
+    expect(parseReferrerFilter('campaign\nsource', 'campaign')).toEqual({ value: null, valid: false });
+  });
+
+  it('returns bounded host aliases for grouped referrer names', () => {
+    expect(referrerHostMatcher('X')).toEqual({
+      exact: [],
+      domains: ['t.co', 'twitter.com', 'x.com'],
+      prefixes: [],
+      countryRoots: [],
+    });
+    expect(referrerHostMatcher('Google')).toEqual({
+      exact: [],
+      domains: [],
+      prefixes: [],
+      countryRoots: ['google'],
+    });
+    expect(referrerHostMatcher('Yandex')).toEqual({
+      exact: ['ya.ru'],
+      domains: [],
+      prefixes: [],
+      countryRoots: ['yandex'],
+    });
+    expect(referrerHostMatcher('unknown.example')).toEqual({
+      exact: ['unknown.example'],
+      domains: [],
+      prefixes: [],
+      countryRoots: [],
+    });
+    expect(referrerHostMatcher('constructor')).toEqual({
+      exact: ['constructor'],
+      domains: [],
+      prefixes: [],
+      countryRoots: [],
+    });
+    expect(referrerHostMatcher('__proto__')).toBeNull();
+    expect(referrerHostMatcher('toString')).toBeNull();
+  });
+
+  it('exposes the new known hosts and groups for historical rows', () => {
+    const added = knownReferrerGroupMatchers(['Yandex', 'Grok', 'DeepSeek', 'daily.dev', 'Substack', 'Hashnode']);
+
+    expect(added.map(({ name, group }) => [name, group])).toEqual([
+      ['Grok', 'ai'],
+      ['DeepSeek', 'ai'],
+      ['Yandex', 'search'],
+      ['daily.dev', 'social'],
+      ['Substack', 'social'],
+      ['Hashnode', 'social'],
+    ]);
+    expect(referrerSourceGroup('ya.ru', 'other')).toBe('search');
+    expect(referrerSourceGroup('chat.deepseek.com', 'other')).toBe('ai');
+    expect(referrerSourceGroup('unknown.example', 'other')).toBe('other');
   });
 });
 

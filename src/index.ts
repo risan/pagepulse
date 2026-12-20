@@ -8,8 +8,10 @@ import {
   isBotOrPrefetch,
   normalizeDomain,
   originMatchesDomain,
+  parseChannelFilter,
   parsePageParam,
   parsePeriod,
+  parseReferrerFilter,
   parseTzOffset,
   parseUserAgent,
   readJsonBody,
@@ -419,6 +421,7 @@ const BREAKDOWN_CACHE_SECONDS: Record<Period, number> = {
   '30d': 600,
   '90d': 600,
   '12mo': 600,
+  all: 600,
 };
 
 function breakdownResponse(body: BodyInit | null): Response {
@@ -441,10 +444,22 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
     return adminJson({ error: 'Unknown time zone' }, 400);
   }
 
+  const channel = parseChannelFilter(url.searchParams.get('channel'));
+  if (!channel.valid) {
+    return adminJson({ error: 'Unknown channel' }, 400);
+  }
+
+  const referrer = parseReferrerFilter(url.searchParams.get('referrer'), channel.value);
+  if (!referrer.valid) {
+    return adminJson({ error: 'Unknown referrer' }, 400);
+  }
+
+  const filters = { channel: channel.value, referrer: referrer.value };
+
   const pageParam = parsePageParam(url.searchParams.get('page'));
   const cachePage = pageParam ? pageParam.path ?? pageParam.slug : null;
   const cache = typeof caches === 'undefined' ? null : caches.default;
-  const cacheKey = breakdownCacheKey(url.origin, siteParam, period, cachePage, tzOffset);
+  const cacheKey = breakdownCacheKey(url.origin, siteParam, period, cachePage, tzOffset, filters);
   const cached = await cache?.match(cacheKey);
   if (cached) {
     return breakdownResponse(cached.body);
@@ -461,7 +476,7 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
     page = (await resolvePageSlug(env.DB, site.id, period, pageParam.path, now, tzOffset)) ?? pageParam.slug;
   }
 
-  const body = JSON.stringify(await getBreakdown(env.DB, site.id, period, page, now, tzOffset));
+  const body = JSON.stringify(await getBreakdown(env.DB, site.id, period, page, now, tzOffset, filters));
   if (cache) {
     const entry = new Response(body, {
       headers: {
