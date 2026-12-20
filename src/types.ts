@@ -2,7 +2,7 @@ export interface Env {
   DB: D1Database;
   EVENT_LIMITER: RateLimit;
   LIKE_LIMITER: RateLimit;
-  ADMIN_TOKEN?: string;
+  // Legacy routes only (/api/views, /api/likes, /api/stats) when the caller sends no site.
   DEFAULT_SITE?: string;
 }
 
@@ -16,6 +16,7 @@ export interface Site {
 export type EventType = 'view' | 'like';
 export type SourceGroup = 'direct' | 'internal' | 'search' | 'social' | 'ai' | 'campaign' | 'other';
 export type DeviceType = 'desktop' | 'mobile' | 'tablet';
+export type Period = '24h' | '7d' | '30d' | '90d' | '12mo';
 
 export interface AnalyticsBreakdown {
   site: string;

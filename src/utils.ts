@@ -1,4 +1,4 @@
-import type { DeviceType, SourceGroup } from './types';
+import type { DeviceType, Period, SourceGroup } from './types';
 
 export const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -255,4 +255,53 @@ export async function hashVisitor(salt: string, site: string, ip: string, userAg
 export function randomHex(bytes: number): string {
   const values = crypto.getRandomValues(new Uint8Array(bytes));
   return Array.from(values, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+const PERIODS: readonly Period[] = ['24h', '7d', '30d', '90d', '12mo'];
+
+/**
+ * Missing → 7d; legacy "1d" → 24h; anything outside the allowlist → null.
+ */
+export function parsePeriod(raw: string | null): Period | null {
+  if (raw === null || raw === '') {
+    return '7d';
+  }
+
+  if (raw === '1d') {
+    return '24h';
+  }
+
+  return PERIODS.find((period) => period === raw) ?? null;
+}
+
+const DOMAIN_PATTERN = /^(?=.{1,253}$)([a-z0-9](-?[a-z0-9])*\.)+[a-z]{2,63}$/;
+
+/**
+ * Lowercases and strips the scheme, path, and leading "www." from a domain the owner typed.
+ */
+export function normalizeDomain(raw: unknown): string | null {
+  if (typeof raw !== 'string') {
+    return null;
+  }
+
+  const domain = raw
+    .trim()
+    .toLowerCase()
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//, '')
+    .split(/[/?#]/)[0]
+    .replace(/^www\./, '');
+  if (!DOMAIN_PATTERN.test(domain)) {
+    return null;
+  }
+
+  return domain;
+}
+
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }

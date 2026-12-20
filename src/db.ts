@@ -18,6 +18,24 @@ export async function getRegisteredSites(db: D1Database): Promise<Site[]> {
   return results;
 }
 
+/**
+ * Returns null when the id or the domain is already taken.
+ */
+export async function insertSite(db: D1Database, domain: string, name: string): Promise<Site | null> {
+  const existing = await findSite(db, domain);
+  if (existing) {
+    return null;
+  }
+
+  return await db
+    .prepare(
+      `INSERT OR IGNORE INTO sites (id, name, domain, created_at) VALUES (?1, ?2, ?1, datetime('now'))
+      RETURNING id, name, domain, created_at`
+    )
+    .bind(domain, name)
+    .first<Site>();
+}
+
 export async function findSite(db: D1Database, site: string): Promise<Site | null> {
   return await db
     .prepare('SELECT id, name, domain, created_at FROM sites WHERE id = ?1 OR domain = ?1 LIMIT 1')

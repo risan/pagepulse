@@ -10,6 +10,13 @@
       "database_id": "df1d6fbe-4a9a-4679-97c2-cd67abf40012"
     }
   ],
+  // Local `wrangler dev` only: simulates Cloudflare Access so ctx.access is set. Production ignores it.
+  "access": {
+    "dev": {
+      "aud": "local-dev",
+      "identity": { "email": "dev@localhost" }
+    }
+  },
   "ratelimits": [
     {
       "name": "EVENT_LIMITER",

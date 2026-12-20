@@ -2,9 +2,12 @@ import type { Env, Site } from './types';
 import {
   CORS_HEADERS,
   classifyReferrer,
+  escapeHtml,
   hashVisitor,
   isBotOrPrefetch,
+  normalizeDomain,
   originMatchesDomain,
+  parsePeriod,
   parseUserAgent,
   readJsonBody,
   sanitizePath,
@@ -21,6 +24,7 @@ import {
   getDailySalt,
   getPageStats,
   getRegisteredSites,
+  insertSite,
   recordEngagement,
   recordLikeEvent,
   recordViewEvent,
@@ -305,38 +309,149 @@ async function handlePublic(request: Request, env: Env, url: URL): Promise<Respo
   }
 }
 
+const ADMIN_HEADERS: Record<string, string> = { 'Cache-Control': 'no-store' };
+
+function adminJson(body: unknown, status: number = 200): Response {
+  return Response.json(body, { status, headers: ADMIN_HEADERS });
+}
+
+function accessRequiredPage(url: URL): Response {
+  const target = escapeHtml(`${url.host}/dashboard`);
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Access required</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 64px auto; padding: 0 20px; line-height: 1.6; color: #1b1c1d; background: #fbf9f5; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #f3efe7; padding: 1px 4px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <h1>Access required</h1>
+  <p>This dashboard is protected by Cloudflare Access.</p>
+  <p>Create a Zero Trust Access application for <code>${target}</code> (free for up to 50 users). See the README.</p>
+</body>
+</html>`;
+
+  return new Response(html, {
+    status: 403,
+    headers: { ...ADMIN_HEADERS, 'Content-Type': 'text/html; charset=utf-8' },
+  });
+}
+
+async function handleAddSite(request: Request, env: Env, url: URL): Promise<Response> {
+  // CSRF guard: only the dashboard page itself may add sites.
+  if (request.headers.get('Origin') !== url.origin) {
+    return adminJson({ error: 'Origin not allowed' }, 403);
+  }
+
+  const body = await readJsonBody(request);
+  if (!body) {
+    return adminJson({ error: 'Invalid JSON body' }, 400);
+  }
+
+  const domain = normalizeDomain(body.domain);
+  if (!domain) {
+    return adminJson({ error: 'Enter a domain like example.com' }, 400);
+  }
+
+  const name = sanitizeString(body.name, 64) || domain;
+  const site = await insertSite(env.DB, domain, name);
+  if (!site) {
+    return adminJson({ error: `${domain} is already added` }, 409);
+  }
+
+  return adminJson({ site }, 201);
+}
+
+async function handleBreakdown(url: URL, env: Env): Promise<Response> {
+  const siteParam = sanitizeString(url.searchParams.get('site'), 253);
+  if (!siteParam) {
+    return adminJson({ error: 'Missing site' }, 400);
+  }
+
+  const period = parsePeriod(url.searchParams.get('period'));
+  if (!period) {
+    return adminJson({ error: 'Unknown period' }, 400);
+  }
+
+  const site = await findSite(env.DB, siteParam);
+  if (!site) {
+    return adminJson({ error: 'Unknown site' }, 404);
+  }
+
+  const breakdown = await getAnalyticsBreakdown(env.DB, site.id, period);
+  return adminJson(breakdown);
+}
+
+async function routeAdmin(request: Request, env: Env, url: URL, access: CloudflareAccessContext): Promise<Response> {
+  const { pathname } = url;
+  const method = request.method;
+
+  if (method === 'GET' && pathname === '/dashboard') {
+    return new Response(renderDashboardHtml('', '7d'), {
+      headers: { ...ADMIN_HEADERS, 'Content-Type': 'text/html; charset=utf-8' },
+    });
+  }
+
+  if (method === 'GET' && pathname === '/dashboard/api/me') {
+    const identity = await access.getIdentity();
+    return adminJson({ email: identity?.email ?? null });
+  }
+
+  if (method === 'GET' && pathname === '/dashboard/api/sites') {
+    return adminJson({ sites: await getRegisteredSites(env.DB) });
+  }
+
+  if (method === 'POST' && pathname === '/dashboard/api/sites') {
+    return handleAddSite(request, env, url);
+  }
+
+  if (method === 'GET' && pathname === '/dashboard/api/breakdown') {
+    return handleBreakdown(url, env);
+  }
+
+  return adminJson({ error: 'Not found' }, 404);
+}
+
+async function handleAdmin(request: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response> {
+  // ctx.access is set only when Cloudflare Access authenticated this request; fail closed otherwise.
+  const access = ctx.access;
+  if (!access) {
+    if (url.pathname.startsWith('/dashboard/api/')) {
+      return adminJson(
+        { error: 'This dashboard is protected by Cloudflare Access. Set up an Access application for /dashboard.' },
+        403
+      );
+    }
+
+    return accessRequiredPage(url);
+  }
+
+  try {
+    return await routeAdmin(request, env, url, access);
+  } catch (err) {
+    console.error(err);
+    return adminJson({ error: 'Internal error' }, 500);
+  }
+}
+
+function isAdminPath(pathname: string): boolean {
+  return pathname === '/dashboard' || pathname.startsWith('/dashboard/');
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
-    const path = url.pathname;
 
-    if (request.method === 'GET' && path === '/api/v1/sites') {
-      const sites = await getRegisteredSites(env.DB);
-      return Response.json({ sites }, { headers: CORS_HEADERS });
+    if (url.pathname === '/') {
+      return new Response(null, { status: 302, headers: { ...ADMIN_HEADERS, Location: '/dashboard' } });
     }
 
-    if (request.method === 'GET' && (path === '/' || path === '/dashboard')) {
-      const site = url.searchParams.get('site') || env.DEFAULT_SITE || 'risanb.com';
-      const period = url.searchParams.get('period') || '7d';
-      return new Response(renderDashboardHtml(site, period), {
-        headers: { 'Content-Type': 'text/html; charset=utf-8' },
-      });
-    }
-
-    if (request.method === 'GET' && path === '/api/v1/analytics/breakdown') {
-      const cfAccessEmail = request.headers.get('Cf-Access-Authenticated-User-Email');
-      if (!cfAccessEmail) {
-        const adminToken = env.ADMIN_TOKEN;
-        const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
-        if (!adminToken || token !== adminToken) {
-          return Response.json({ error: 'Unauthorized' }, { status: 401, headers: CORS_HEADERS });
-        }
-      }
-
-      const site = sanitizeString(url.searchParams.get('site') || env.DEFAULT_SITE || 'risanb.com', 64);
-      const period = url.searchParams.get('period') || '7d';
-      const breakdown = await getAnalyticsBreakdown(env.DB, site, period);
-      return Response.json(breakdown, { headers: CORS_HEADERS });
+    if (isAdminPath(url.pathname)) {
+      return handleAdmin(request, env, ctx, url);
     }
 
     return handlePublic(request, env, url);
