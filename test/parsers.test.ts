@@ -1,0 +1,176 @@
+import { describe, expect, it } from 'vitest';
+import { classifyReferrer, parseUserAgent, referrerName } from '../src/utils';
+
+const UA = {
+  iphoneSafari:
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+  ipad: 'Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+  androidChrome:
+    'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+  androidTablet:
+    'Mozilla/5.0 (Linux; Android 13; SM-X700) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+  fxios:
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/127.0 Mobile/15E148 Safari/605.1.15',
+  edgios:
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 EdgiOS/126.0.2592.56 Mobile/15E148 Safari/605.1.15',
+  edga: 'Mozilla/5.0 (Linux; Android 10; HD1913) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36 EdgA/126.0.2592.56',
+  edgWindows:
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 Edg/126.0.2592.56',
+  samsung:
+    'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0.0.0 Mobile Safari/537.36',
+  opera:
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 OPR/112.0.0.0',
+  windowsChrome:
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+  chromeos:
+    'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+  macSafari:
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15',
+  linuxFirefox: 'Mozilla/5.0 (X11; Linux x86_64; rv:127.0) Gecko/20100101 Firefox/127.0',
+};
+
+describe('parseUserAgent', () => {
+  it('reads iPhone Safari as iOS, mobile, Safari', () => {
+    expect(parseUserAgent(UA.iphoneSafari)).toEqual({ os: 'iOS', device: 'mobile', browser: 'Safari' });
+  });
+
+  it('reads iPad as iOS tablet', () => {
+    expect(parseUserAgent(UA.ipad)).toMatchObject({ os: 'iOS', device: 'tablet' });
+  });
+
+  it('reads an Android phone as Android, mobile, Chrome', () => {
+    expect(parseUserAgent(UA.androidChrome)).toEqual({ os: 'Android', device: 'mobile', browser: 'Chrome' });
+  });
+
+  it('reads an Android device without "Mobile" as a tablet', () => {
+    expect(parseUserAgent(UA.androidTablet)).toMatchObject({ os: 'Android', device: 'tablet' });
+  });
+
+  it('reads FxiOS as Firefox', () => {
+    expect(parseUserAgent(UA.fxios)).toMatchObject({ os: 'iOS', browser: 'Firefox' });
+  });
+
+  it('reads EdgiOS, EdgA and Edg as Edge', () => {
+    expect(parseUserAgent(UA.edgios).browser).toBe('Edge');
+    expect(parseUserAgent(UA.edga).browser).toBe('Edge');
+    expect(parseUserAgent(UA.edgWindows).browser).toBe('Edge');
+  });
+
+  it('reads SamsungBrowser as Samsung Internet', () => {
+    expect(parseUserAgent(UA.samsung)).toMatchObject({ os: 'Android', device: 'mobile', browser: 'Samsung Internet' });
+  });
+
+  it('reads OPR as Opera', () => {
+    expect(parseUserAgent(UA.opera).browser).toBe('Opera');
+  });
+
+  it('reads Windows Chrome as Windows desktop Chrome', () => {
+    expect(parseUserAgent(UA.windowsChrome)).toEqual({ os: 'Windows', device: 'desktop', browser: 'Chrome' });
+  });
+
+  it('reads CrOS as ChromeOS', () => {
+    expect(parseUserAgent(UA.chromeos)).toMatchObject({ os: 'ChromeOS', device: 'desktop', browser: 'Chrome' });
+  });
+
+  it('reads desktop Safari and Linux Firefox', () => {
+    expect(parseUserAgent(UA.macSafari)).toEqual({ os: 'macOS', device: 'desktop', browser: 'Safari' });
+    expect(parseUserAgent(UA.linuxFirefox)).toEqual({ os: 'Linux', device: 'desktop', browser: 'Firefox' });
+  });
+
+  it('handles a missing user agent', () => {
+    expect(parseUserAgent(null)).toEqual({ os: 'Other', device: 'desktop', browser: 'Other' });
+  });
+});
+
+describe('classifyReferrer', () => {
+  const site = 'risanb.com';
+
+  it('does not match substrings of other hosts', () => {
+    expect(classifyReferrer('https://about.com/x', site)).toEqual({ host: 'about.com', group: 'other' });
+    expect(classifyReferrer('https://dropbox.com', site)).toEqual({ host: 'dropbox.com', group: 'other' });
+    expect(referrerName('about.com')).toBe('about.com');
+  });
+
+  it('reads t.co as X', () => {
+    const result = classifyReferrer('https://t.co/abc', site);
+    expect(result.group).toBe('social');
+    expect(referrerName(result.host)).toBe('X');
+  });
+
+  it('reads Google country domains as Google search', () => {
+    const result = classifyReferrer('https://www.google.co.id/', site);
+    expect(result).toEqual({ host: 'google.co.id', group: 'search' });
+    expect(referrerName(result.host)).toBe('Google');
+  });
+
+  it('reads AI assistants as ai', () => {
+    const gemini = classifyReferrer('https://gemini.google.com/', site);
+    expect(gemini.group).toBe('ai');
+    expect(referrerName(gemini.host)).toBe('Gemini');
+
+    const chatgpt = classifyReferrer('https://chatgpt.com/', site);
+    expect(chatgpt.group).toBe('ai');
+    expect(referrerName(chatgpt.host)).toBe('ChatGPT');
+  });
+
+  it('reads Gmail as other, not search', () => {
+    const result = classifyReferrer('https://mail.google.com/', site);
+    expect(result.group).toBe('other');
+    expect(referrerName(result.host)).toBe('Gmail');
+  });
+
+  it('reads the same host as internal, with or without www', () => {
+    expect(classifyReferrer('https://risanb.com/blog', site).group).toBe('internal');
+    expect(classifyReferrer('https://www.risanb.com/blog', site).group).toBe('internal');
+    expect(classifyReferrer('https://risanb.com/', 'www.risanb.com').group).toBe('internal');
+  });
+
+  it('reads a subdomain of the site as another site', () => {
+    expect(classifyReferrer('https://blog.risanb.com', site)).toEqual({ host: 'blog.risanb.com', group: 'other' });
+  });
+
+  it('reads empty as direct and garbage as other', () => {
+    expect(classifyReferrer('', site)).toEqual({ host: 'direct', group: 'direct' });
+    expect(classifyReferrer(undefined, site)).toEqual({ host: 'direct', group: 'direct' });
+    expect(classifyReferrer('not a url', site)).toEqual({ host: 'other', group: 'other' });
+  });
+
+  it('counts only google.<tld> as Google search, not other Google products', () => {
+    for (const host of ['docs.google.com', 'drive.google.com', 'calendar.google.com', 'meet.google.com', 'groups.google.com']) {
+      expect(classifyReferrer(`https://${host}/x`, site), host).toEqual({ host, group: 'other' });
+    }
+
+    const news = classifyReferrer('https://news.google.com/', site);
+    expect(news.group).toBe('other');
+    expect(referrerName(news.host)).toBe('Google News');
+
+    expect(classifyReferrer('https://google.de/', site)).toEqual({ host: 'google.de', group: 'search' });
+    expect(classifyReferrer('https://www.google.com.au/', site)).toEqual({ host: 'google.com.au', group: 'search' });
+  });
+
+  it('keeps Yahoo Mail out of search', () => {
+    expect(classifyReferrer('https://mail.yahoo.com/', site).group).toBe('other');
+    expect(classifyReferrer('https://search.yahoo.com/', site).group).toBe('search');
+    expect(classifyReferrer('https://uk.search.yahoo.com/', site).group).toBe('search');
+    expect(classifyReferrer('https://yahoo.com/', site).group).toBe('search');
+  });
+
+  it('matches Mastodon by known instances or a first label of "mastodon" only', () => {
+    for (const host of ['mastodon.social', 'mastodon.online', 'mstdn.social', 'mastodon.example.org']) {
+      expect(classifyReferrer(`https://${host}/@a`, site).group, host).toBe('social');
+      expect(referrerName(host)).toBe('Mastodon');
+    }
+
+    expect(classifyReferrer('https://notmastodon.example.org/', site).group).toBe('other');
+    expect(classifyReferrer('https://blog.mastodon.example.org/', site).group).toBe('other');
+  });
+
+  it('knows subdomains of listed hosts and Mastodon instances', () => {
+    expect(classifyReferrer('https://old.reddit.com/r/x', site).group).toBe('social');
+    expect(referrerName('old.reddit.com')).toBe('Reddit');
+    expect(classifyReferrer('https://mastodon.online/@a', site).group).toBe('social');
+    expect(referrerName('mastodon.online')).toBe('Mastodon');
+    expect(classifyReferrer('https://duckduckgo.com/', site).group).toBe('search');
+    expect(classifyReferrer('https://yandex.ru/', site).group).toBe('search');
+  });
+});

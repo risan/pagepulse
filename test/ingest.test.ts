@@ -1,0 +1,388 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { env } from 'cloudflare:test';
+import { loadDailySalt } from '../src/db';
+import { call, resetDb } from './helpers';
+
+const BASE = 'https://stats.example.com';
+const CHROME =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+const FIREFOX = 'Mozilla/5.0 (X11; Linux x86_64; rv:127.0) Gecko/20100101 Firefox/127.0';
+
+interface PostOptions {
+  ip?: string;
+  ua?: string;
+  origin?: string | null;
+  raw?: string;
+}
+
+let ipCounter = 0;
+function freshIp(): string {
+  ipCounter += 1;
+  return `203.0.113.${ipCounter}`;
+}
+
+function post(path: string, body: unknown, options: PostOptions = {}): Promise<Response> {
+  const headers = new Headers({ 'Content-Type': 'text/plain;charset=UTF-8' });
+  headers.set('CF-Connecting-IP', options.ip ?? '198.51.100.7');
+  headers.set('User-Agent', options.ua ?? CHROME);
+  if (options.origin !== null) {
+    headers.set('Origin', options.origin ?? 'https://example.com');
+  }
+
+  return call(
+    new Request(`${BASE}${path}`, {
+      method: 'POST',
+      headers,
+      body: options.raw ?? JSON.stringify(body),
+    })
+  );
+}
+
+async function pageStat(slug: string, site: string = 'example.com') {
+  return env.DB.prepare('SELECT views, likes FROM page_stats WHERE site = ?1 AND slug = ?2').bind(site, slug).first();
+}
+
+async function events() {
+  const { results } = await env.DB.prepare('SELECT * FROM events ORDER BY id').all<Record<string, unknown>>();
+  return results;
+}
+
+describe('POST /api/v1/event', () => {
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+  });
+
+  it('records a page view sent as text/plain JSON', async () => {
+    const response = await post('/api/v1/event', { site: 'example.com', path: '/blog/hello/' });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*');
+
+    const body = await response.json<{ ok: boolean; id: number; views: number; likes: number }>();
+    expect(body).toMatchObject({ ok: true, views: 1, likes: 0 });
+    expect(typeof body.id).toBe('number');
+
+    const [row] = await events();
+    expect(row).toMatchObject({
+      id: body.id,
+      site: 'example.com',
+      type: 'view',
+      slug: 'blog/hello',
+      path: '/blog/hello/',
+      value: 1,
+      browser: 'Chrome',
+      os: 'Windows',
+      device: 'desktop',
+      referrer: 'direct',
+      source_group: 'direct',
+    });
+    expect(row.visitor_hash).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it('rejects invalid JSON, a missing site, an unknown site, and a missing path', async () => {
+    expect((await post('/api/v1/event', null, { raw: '{oops' })).status).toBe(400);
+    expect((await post('/api/v1/event', { path: '/a' })).status).toBe(400);
+    expect((await post('/api/v1/event', { site: 'nope.com', path: '/a' })).status).toBe(400);
+    expect((await post('/api/v1/event', { site: 'example.com' })).status).toBe(400);
+    expect((await post('/api/v1/event', { site: 'example.com', path: 'no-slash' })).status).toBe(400);
+    expect(await events()).toHaveLength(0);
+  });
+
+  it('rejects an oversized body with 413', async () => {
+    const response = await post('/api/v1/event', { site: 'example.com', path: '/a', referrer: 'x'.repeat(20_000) });
+    expect(response.status).toBe(413);
+    expect(await events()).toHaveLength(0);
+  });
+
+  it('rejects a declared Content-Length over 8 KB before reading the body', async () => {
+    const request = new Request(`${BASE}/api/v1/event`, {
+      method: 'POST',
+      headers: { 'Content-Length': '9000', Origin: 'https://example.com', 'User-Agent': CHROME },
+      body: JSON.stringify({ site: 'example.com', path: '/a' }),
+    });
+    const response = await call(request);
+
+    expect(response.status).toBe(413);
+    expect(request.bodyUsed).toBe(false);
+  });
+
+  it('stops reading a streamed body without Content-Length once it passes 8 KB', async () => {
+    let pulls = 0;
+    const chunk = new TextEncoder().encode('x'.repeat(1024));
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        if (pulls > 100) {
+          controller.close();
+          return;
+        }
+
+        controller.enqueue(chunk);
+      },
+    });
+    const request = new Request(`${BASE}/api/v1/event`, {
+      method: 'POST',
+      headers: { Origin: 'https://example.com', 'User-Agent': CHROME },
+      body,
+    });
+    const response = await call(request);
+
+    expect(response.status).toBe(413);
+    expect(pulls).toBeLessThan(20);
+  });
+
+  it('answers 400, not 500, when the body stream fails (client hung up)', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(new Error('client hung up'));
+      },
+    });
+    const request = new Request(`${BASE}/api/v1/event`, {
+      method: 'POST',
+      headers: { Origin: 'https://example.com', 'User-Agent': CHROME },
+      body,
+    });
+    const response = await call(request);
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'Invalid JSON body' });
+  });
+
+    it('requires an Origin that matches the site domain (AC8)', async () => {
+    const payload = { site: 'example.com', path: '/a' };
+
+    const missing = await post('/api/v1/event', payload, { origin: null });
+    expect(missing.status).toBe(403);
+    expect(await missing.json()).toEqual({ error: 'Origin not allowed' });
+
+    expect((await post('/api/v1/event', payload, { origin: 'https://evil.com' })).status).toBe(403);
+    expect((await post('/api/v1/event', payload, { origin: 'https://evil-example.com' })).status).toBe(403);
+    expect((await post('/api/v1/event', payload, { origin: 'https://blog.example.com' })).status).toBe(403);
+    expect((await post('/api/v1/likes', { site: 'example.com', slug: 'a' }, { origin: 'https://evil.com' })).status).toBe(403);
+    expect(
+      (await post('/api/v1/engagement', { site: 'example.com', id: 1, engaged_ms: 5 }, { origin: null })).status
+    ).toBe(403);
+    expect(await events()).toHaveLength(0);
+
+    expect((await post('/api/v1/event', payload, { origin: 'https://www.example.com' })).status).toBe(200);
+    expect((await post('/api/v1/event', payload, { origin: 'https://example.com' })).status).toBe(200);
+  });
+
+  it('counts the public view counter once per visitor per day (AC6)', async () => {
+    const payload = { site: 'example.com', path: '/post/' };
+    const first = await post('/api/v1/event', payload);
+    const second = await post('/api/v1/event', payload);
+
+    expect(await first.json()).toMatchObject({ views: 1 });
+    expect(await second.json()).toMatchObject({ views: 1 });
+    const rows = await events();
+    expect(rows).toHaveLength(2);
+    expect(rows[0].visitor_hash).toBe(rows[1].visitor_hash);
+    expect(await pageStat('post')).toEqual({ views: 1, likes: 0 });
+
+    await post('/api/v1/event', payload, { ua: FIREFOX });
+    expect(await pageStat('post')).toEqual({ views: 2, likes: 0 });
+  });
+
+  it('cleans the path and derives the slug', async () => {
+    await post('/api/v1/event', { site: 'example.com', path: '/blog/Post?utm=x#top' });
+    await post('/api/v1/event', { site: 'example.com', path: '/' });
+    await post('/api/v1/event', { site: 'example.com', path: '/x', slug: 'Custom-Slug' });
+    await post('/api/v1/event', { site: 'example.com', path: '/a\u0000b' });
+
+    const rows = await events();
+    expect(rows.map((r) => [r.path, r.slug])).toEqual([
+      ['/blog/Post', 'blog/post'],
+      ['/', 'index'],
+      ['/x', 'custom-slug'],
+      ['/ab', 'ab'],
+    ]);
+  });
+
+  it('writes nothing for bots and prefetches', async () => {
+    const bot = await post('/api/v1/event', { site: 'example.com', path: '/a' }, { ua: 'Mozilla/5.0 (compatible; Googlebot/2.1)' });
+    expect(await bot.json()).toEqual({ ok: true, id: null, views: 0, likes: 0, ignored: 'bot' });
+
+    const lighthouse = await post('/api/v1/event', { site: 'example.com', path: '/a' }, { ua: `${CHROME} Chrome-Lighthouse` });
+    expect(await lighthouse.json()).toMatchObject({ ignored: 'bot' });
+    expect(await events()).toHaveLength(0);
+  });
+
+  it('stores UTM tags and treats a tagged direct visit as a campaign (AC4)', async () => {
+    await post('/api/v1/event', {
+      site: 'example.com',
+      path: '/a',
+      utm_source: ' Newsletter ',
+      utm_medium: 'Email',
+      utm_campaign: 'Launch',
+    });
+    await post('/api/v1/event', { site: 'example.com', path: '/a', ref: 'producthunt' });
+    await post('/api/v1/event', {
+      site: 'example.com',
+      path: '/a',
+      referrer: 'https://www.google.com/',
+      utm_source: 'ads',
+    });
+    await post('/api/v1/event', { site: 'example.com', path: '/b', referrer: 'https://example.com/a', utm_source: '' });
+
+    const rows = await events();
+    expect(rows.map((r) => [r.referrer, r.source_group, r.utm_source, r.utm_medium, r.utm_campaign])).toEqual([
+      ['newsletter', 'campaign', 'newsletter', 'email', 'launch'],
+      ['producthunt', 'campaign', 'producthunt', null, null],
+      ['google.com', 'search', 'ads', null, null],
+      ['internal', 'internal', null, null, null],
+    ]);
+  });
+
+  it('hides internal error messages behind a generic 500', async () => {
+    await env.DB.prepare('DROP TABLE events').run();
+    const response = await post('/api/v1/event', { site: 'example.com', path: '/a' });
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: 'Internal error' });
+  });
+
+  it('answers CORS preflight for public routes', async () => {
+    const response = await call(new Request(`${BASE}/api/v1/event`, { method: 'OPTIONS' }));
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(response.headers.get('Access-Control-Allow-Headers')).toBe('Content-Type');
+  });
+});
+
+describe('POST /api/v1/likes', () => {
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+  });
+
+  it('stores the like count on the event (AC5)', async () => {
+    const response = await post('/api/v1/likes', { site: 'example.com', slug: 'post', count: 5 });
+    expect(await response.json()).toEqual({ ok: true, views: 0, likes: 5 });
+
+    const [row] = await events();
+    expect(row).toMatchObject({ type: 'like', slug: 'post', path: '/post/', value: 5, source_group: 'direct' });
+    expect(row.visitor_hash).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it('clamps the count to 1..10 and derives the slug from the path', async () => {
+    await post('/api/v1/likes', { site: 'example.com', path: '/post/', count: 50 });
+    await post('/api/v1/likes', { site: 'example.com', path: '/post/', count: -3 });
+    expect(await pageStat('post')).toEqual({ views: 0, likes: 11 });
+    expect((await post('/api/v1/likes', { site: 'example.com' })).status).toBe(400);
+  });
+
+  it('rate limits likes per IP', async () => {
+    const ip = freshIp();
+    const statuses: number[] = [];
+    for (let i = 0; i < 31; i++) {
+      const response = await post('/api/v1/likes', { site: 'example.com', slug: 'post' }, { ip });
+      statuses.push(response.status);
+    }
+
+    expect(statuses.slice(0, 30).every((s) => s === 200)).toBe(true);
+    expect(statuses[30]).toBe(429);
+  });
+});
+
+describe('POST /api/v1/engagement', () => {
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+  });
+
+  it('keeps the max engaged time, capped at 30 minutes, for the same visitor only (AC7)', async () => {
+    const view = await post('/api/v1/event', { site: 'example.com', path: '/a' });
+    const { id } = await view.json<{ id: number }>();
+    const engaged = async () => (await env.DB.prepare('SELECT engaged_ms FROM events WHERE id = ?1').bind(id).first())?.engaged_ms;
+
+    const stranger = await post('/api/v1/engagement', { site: 'example.com', id, engaged_ms: 9000 }, { ua: FIREFOX });
+    expect(stranger.status).toBe(204);
+    const otherIp = await post('/api/v1/engagement', { site: 'example.com', id, engaged_ms: 9000 }, { ip: '192.0.2.99' });
+    expect(otherIp.status).toBe(204);
+    expect(await engaged()).toBeNull();
+
+    expect((await post('/api/v1/engagement', { site: 'example.com', id, engaged_ms: 5000 })).status).toBe(204);
+    expect(await engaged()).toBe(5000);
+
+    await post('/api/v1/engagement', { site: 'example.com', id, engaged_ms: 3000 });
+    expect(await engaged()).toBe(5000);
+
+    await post('/api/v1/engagement', { site: 'example.com', id, engaged_ms: 99_999_999 });
+    expect(await engaged()).toBe(1_800_000);
+  });
+
+  it('rejects a body without a numeric id', async () => {
+    expect((await post('/api/v1/engagement', { site: 'example.com', id: 'x', engaged_ms: 5 })).status).toBe(400);
+  });
+});
+
+describe('stats routes', () => {
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+    await env.DB.prepare("INSERT INTO page_stats (site, slug, views, likes) VALUES ('example.com', 'a', 3, 2), ('example.com', 'b', 1, 0)").run();
+  });
+
+  it('returns single and batch stats', async () => {
+    const single = await call(new Request(`${BASE}/api/v1/stats?site=example.com&slug=a`));
+    expect(single.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(await single.json()).toEqual({ site: 'example.com', slug: 'a', views: 3, likes: 2 });
+
+    const batch = await call(new Request(`${BASE}/api/v1/stats/batch?site=example.com&slugs=a,b,zzz`));
+    expect(await batch.json()).toEqual({ site: 'example.com', stats: { a: { views: 3, likes: 2 }, b: { views: 1, likes: 0 } } });
+  });
+
+  it('requires a known site on v1 routes', async () => {
+    expect((await call(new Request(`${BASE}/api/v1/stats?slug=a`))).status).toBe(400);
+    expect((await call(new Request(`${BASE}/api/v1/stats?site=nope.com&slug=a`))).status).toBe(400);
+    expect((await call(new Request(`${BASE}/api/v1/stats/batch?slugs=a`))).status).toBe(400);
+  });
+});
+
+describe('legacy routes (R9)', () => {
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('risanb.com', 'Risan', 'risanb.com')").run();
+  });
+
+  it('fall back to the default site when site is missing', async () => {
+    const origin = 'https://risanb.com';
+    const view = await post('/api/views', { slug: 'hello' }, { origin });
+    expect(view.status).toBe(200);
+    expect(await view.json()).toMatchObject({ ok: true, views: 1, likes: 0 });
+
+    const like = await post('/api/likes', { slug: 'hello', count: 2 }, { origin });
+    expect(await like.json()).toEqual({ ok: true, views: 1, likes: 2 });
+
+    const stats = await call(new Request(`${BASE}/api/stats?slug=hello`));
+    expect(await stats.json()).toEqual({ site: 'risanb.com', slug: 'hello', views: 1, likes: 2 });
+
+    const rows = await events();
+    expect(rows.map((r) => [r.site, r.type, r.path, r.value])).toEqual([
+      ['risanb.com', 'view', '/hello/', 1],
+      ['risanb.com', 'like', '/hello/', 2],
+    ]);
+  });
+
+  it('still check the Origin', async () => {
+    expect((await post('/api/views', { slug: 'hello' }, { origin: 'https://evil.com' })).status).toBe(403);
+  });
+});
+
+describe('daily salt', () => {
+  beforeEach(async () => {
+    await resetDb();
+  });
+
+  it('creates one salt per day and deletes older days', async () => {
+    await env.DB.prepare("INSERT INTO salts (day, salt) VALUES ('2000-01-01', 'old')").run();
+
+    const first = await loadDailySalt(env.DB, '2026-12-20');
+    const second = await loadDailySalt(env.DB, '2026-12-20');
+    expect(first).toMatch(/^[0-9a-f]{32}$/);
+    expect(second).toBe(first);
+
+    const { results } = await env.DB.prepare('SELECT day FROM salts').all();
+    expect(results).toEqual([{ day: '2026-12-20' }]);
+  });
+});
