@@ -30,7 +30,7 @@ import {
   recordViewEvent,
   type EventContext,
 } from './db';
-import { renderDashboardHtml } from './dashboard';
+import { dashboardFontResponse, renderDashboardHtml } from './dashboard';
 import { TRACKER_JS } from './tracker';
 
 const MAX_ENGAGED_MS = 30 * 60 * 1000;
@@ -494,6 +494,11 @@ async function routeAdmin(
 
   if (method === 'GET' && pathname === '/dashboard/api/breakdown') {
     return handleBreakdown(url, env, ctx);
+  }
+
+  const font = method === 'GET' ? dashboardFontResponse(pathname) : null;
+  if (font) {
+    return font;
   }
 
   return adminJson({ error: 'Not found' }, 404);
