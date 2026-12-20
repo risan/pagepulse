@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:test';
 import schemaV1 from './fixtures/schema-v1.sql?raw';
 import migrationV2 from '../migrations/0002_v2.sql?raw';
-import { BREAKDOWN_CACHE_VERSION, breakdownCacheKey } from '../src/index';
+import { getBreakdown } from '../src/db';
+import { BREAKDOWN_CACHE_VERSION, breakdownCacheKey } from '../src/cache';
 import type { Breakdown, Period } from '../src/types';
 import { call, devAccess, resetDb, runSql } from './helpers';
 
@@ -12,7 +13,8 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 interface Seed {
-  ago: number;
+  ago?: number;
+  at?: string;
   type?: 'view' | 'like';
   slug?: string;
   hash?: string | null;
@@ -22,6 +24,7 @@ interface Seed {
   group?: string;
   utm?: [string, string | null, string | null];
   country?: string | null;
+  device?: string;
   site?: string;
 }
 
@@ -36,7 +39,7 @@ async function seed(rows: Seed[]): Promise<void> {
       env.DB.prepare(
         `INSERT INTO events (site, type, slug, path, referrer, source_group, country, browser, os, device,
           visitor_hash, value, engaged_ms, utm_source, utm_medium, utm_campaign, created_at)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'Chrome', 'Windows', 'desktop', ?8, ?9, ?10, ?11, ?12, ?13, ?14)`
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'Chrome', 'Windows', ?15, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`
       ).bind(
         row.site ?? 'example.com',
         row.type ?? 'view',
@@ -51,7 +54,8 @@ async function seed(rows: Seed[]): Promise<void> {
         row.utm?.[0] ?? null,
         row.utm?.[1] ?? null,
         row.utm?.[2] ?? null,
-        sqlTime(new Date(now - row.ago))
+        row.at ?? sqlTime(new Date(now - (row.ago ?? 0))),
+        row.device ?? 'desktop'
       )
     )
   );
@@ -60,7 +64,13 @@ async function seed(rows: Seed[]): Promise<void> {
 // Each test seeds its own data, so drop any breakdown a previous test left in the cache.
 async function purgeCachedBreakdown(query: string): Promise<void> {
   const params = new URLSearchParams(query);
-  const key = breakdownCacheKey(BASE, params.get('site') ?? '', (params.get('period') ?? '7d') as Period, params.get('page'));
+  const key = breakdownCacheKey(
+    BASE,
+    params.get('site') ?? '',
+    (params.get('period') ?? '7d') as Period,
+    params.get('page'),
+    Number(params.get('tz') ?? 0)
+  );
   await caches.default.delete(key);
 }
 
@@ -100,6 +110,7 @@ describe('GET /dashboard/api/breakdown', () => {
       bounce_rate: null,
       avg_engaged_seconds: null,
       views_per_visitor: null,
+      external_views: 0,
       pages: 0,
       live_visitors: 0,
     });
@@ -110,10 +121,17 @@ describe('GET /dashboard/api/breakdown', () => {
       bounce_rate: null,
       avg_engaged_seconds: null,
       views_per_visitor: null,
+      external_views: 0,
     });
     expect(data.series.granularity).toBe('day');
     expect(data.series.points).toHaveLength(7);
-    expect(data.series.points.every((p) => p.views === 0 && p.visitors === 0)).toBe(true);
+    expect(data.series.points.every((p) => p.views === 0 && p.visitors === 0 && p.top_source === null)).toBe(true);
+    expect(data.series.previous).toHaveLength(7);
+    expect(data.tz_offset).toBe(0);
+    expect(data.hours).toEqual([]);
+    expect(data.engagement.total).toBe(0);
+    expect(data.engagement.bins).toHaveLength(6);
+    expect(data.insights).toEqual([]);
     expect(new Date(data.range.from).getTime()).toBeLessThan(new Date(data.range.to).getTime());
     for (const list of [data.pages, data.channels, data.referrers, data.campaigns, data.countries, data.cities, data.browsers, data.operating_systems, data.devices]) {
       expect(list).toEqual([]);
@@ -167,6 +185,7 @@ describe('GET /dashboard/api/breakdown', () => {
       bounce_rate: 0.5,
       avg_engaged_seconds: 4,
       views_per_visitor: 1.5,
+      external_views: 4,
     });
   });
 
@@ -200,8 +219,8 @@ describe('GET /dashboard/api/breakdown', () => {
     const { pages } = await breakdown('site=example.com&period=24h');
 
     expect(pages).toEqual([
-      { slug: 'home', path: '/home/', views: 3, visitors: 2, avg_engaged_seconds: null, likes: 0 },
-      { slug: 'post', path: '/post/', views: 1, visitors: 1, avg_engaged_seconds: 2, likes: 3 },
+      { slug: 'home', path: '/home/', views: 3, visitors: 2, avg_engaged_seconds: null, likes: 0, previous_views: 0 },
+      { slug: 'post', path: '/post/', views: 1, visitors: 1, avg_engaged_seconds: 2, likes: 3, previous_views: 0 },
     ]);
   });
 
@@ -223,12 +242,12 @@ describe('GET /dashboard/api/breakdown', () => {
     const data = await breakdown('site=example.com&period=24h');
 
     expect(data.referrers).toEqual([
-      { name: 'Google', channel: 'search', views: 3 },
-      { name: 'X', channel: 'social', views: 3 },
-      { name: 'ChatGPT', channel: 'ai', views: 1 },
-      { name: 'newsletter', channel: 'campaign', views: 1 },
+      { name: 'Google', channel: 'search', views: 3, previous_views: 0 },
+      { name: 'X', channel: 'social', views: 3, previous_views: 0 },
+      { name: 'ChatGPT', channel: 'ai', views: 1, previous_views: 0 },
+      { name: 'newsletter', channel: 'campaign', views: 1, previous_views: 0 },
     ]);
-    expect(data.channels).toEqual([
+    expect(data.channels.map(({ channel, views }) => ({ channel, views }))).toEqual([
       { channel: 'search', views: 3 },
       { channel: 'social', views: 3 },
       { channel: 'ai', views: 1 },
@@ -252,8 +271,8 @@ describe('GET /dashboard/api/breakdown', () => {
     const week = await breakdown('site=example.com&period=7d');
     const points = week.series.points;
     expect(points).toHaveLength(7);
-    expect(points[6]).toEqual({ bucket: new Date().toISOString().slice(0, 10), views: 3, visitors: 2 });
-    expect(points[3]).toEqual({ bucket: new Date(Date.now() - 3 * DAY).toISOString().slice(0, 10), views: 1, visitors: 1 });
+    expect(points[6]).toMatchObject({ bucket: new Date().toISOString().slice(0, 10), views: 3, visitors: 2 });
+    expect(points[3]).toMatchObject({ bucket: new Date(Date.now() - 3 * DAY).toISOString().slice(0, 10), views: 1, visitors: 1 });
     expect(points.reduce((sum, p) => sum + p.views, 0)).toBe(4);
 
     const day = await breakdown('site=example.com&period=24h');
@@ -285,7 +304,7 @@ describe('GET /dashboard/api/breakdown', () => {
     ]);
     expect(data.browsers).toEqual([{ name: 'Chrome', views: 3 }]);
     expect(data.operating_systems).toEqual([{ name: 'Windows', views: 3 }]);
-    expect(data.devices).toEqual([{ name: 'desktop', views: 3 }]);
+    expect(data.devices).toEqual([{ name: 'desktop', views: 3, avg_engaged_seconds: null }]);
   });
 
   it('sums like counts and counts visitors once (AC5, AC6)', async () => {
@@ -297,6 +316,432 @@ describe('GET /dashboard/api/breakdown', () => {
     expect(summary.likes).toBe(5);
     expect(summary.visitors).toBe(1);
     expect(summary.views).toBe(2);
+  });
+});
+
+describe('series', () => {
+  const now = new Date('2026-12-20T12:00:00Z');
+
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+  });
+
+  it('gives every metric per bucket, with zeros and nulls for an empty bucket', async () => {
+    await seed([
+      { at: '2026-12-20 09:00:00', hash: 'a', engaged: 30_000 },
+      { at: '2026-12-20 09:05:00', hash: 'a', engaged: 0 },
+      { at: '2026-12-20 10:00:00', hash: 'b', engaged: 10_000 },
+      { at: '2026-12-20 10:30:00', hash: null },
+      { at: '2026-12-20 11:00:00', type: 'like', value: 3 },
+      { at: '2026-12-18 08:00:00', hash: 'c' },
+    ]);
+
+    const { series } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(series.points.map((p) => p.bucket)).toEqual([
+      '2026-12-14',
+      '2026-12-15',
+      '2026-12-16',
+      '2026-12-17',
+      '2026-12-18',
+      '2026-12-19',
+      '2026-12-20',
+    ]);
+    expect(series.points[6]).toMatchObject({
+      views: 4,
+      visitors: 2,
+      likes: 3,
+      bounce_rate: 0.5,
+      avg_engaged_seconds: 20,
+      views_per_visitor: 1.5,
+    });
+    expect(series.points[4]).toMatchObject({
+      views: 1,
+      visitors: 1,
+      likes: 0,
+      bounce_rate: 1,
+      avg_engaged_seconds: null,
+      views_per_visitor: 1,
+    });
+    expect(series.points[5]).toMatchObject({
+      views: 0,
+      visitors: 0,
+      likes: 0,
+      bounce_rate: null,
+      avg_engaged_seconds: null,
+      views_per_visitor: null,
+    });
+  });
+
+  it('counts a visitor who returns on another day as a bounce on each day', async () => {
+    await seed([
+      { at: '2026-12-19 09:00:00', hash: 'a' },
+      { at: '2026-12-20 09:00:00', hash: 'a' },
+    ]);
+
+    const { series } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(series.points[5].bounce_rate).toBe(1);
+    expect(series.points[6].bounce_rate).toBe(1);
+  });
+
+  it('with a page filter, gives no bounce rate to a bucket where the page had no views', async () => {
+    await seed([
+      { at: '2026-12-19 09:00:00', hash: 'v', slug: 'b' },
+      { at: '2026-12-20 09:00:00', hash: 'v', slug: 'a' },
+    ]);
+
+    const { series } = await getBreakdown(env.DB, 'example.com', '7d', 'a', now);
+
+    expect(series.points[5]).toMatchObject({ views: 0, visitors: 0, bounce_rate: null });
+  });
+
+  it('counts views from outside the site, leaving out clicks between its own pages', async () => {
+    await seed([
+      { at: '2026-12-20 09:00:00', hash: 'a' },
+      { at: '2026-12-20 09:05:00', hash: 'a', group: 'internal', referrer: 'example.com' },
+      { at: '2026-12-20 10:00:00', hash: 'b', group: 'search', referrer: 'google.com' },
+      { at: '2026-12-13 10:00:00', hash: 'c', group: 'internal', referrer: 'example.com' },
+    ]);
+
+    const data = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(data.summary).toMatchObject({ views: 3, external_views: 2 });
+    expect(data.previous).toMatchObject({ views: 1, external_views: 0 });
+  });
+
+  it('aligns the previous series by index, one window earlier', async () => {
+    await seed([
+      { at: '2026-12-20 09:00:00', hash: 'a' },
+      { at: '2026-12-13 09:00:00', hash: 'b', engaged: 4000 },
+      { at: '2026-12-13 10:00:00', hash: 'c' },
+      { at: '2026-12-13 11:00:00', type: 'like', value: 2 },
+      { at: '2026-12-07 09:00:00', hash: 'd' },
+    ]);
+
+    const { series } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(series.previous).toHaveLength(7);
+    expect(series.previous.map((p) => p.bucket)).toEqual([
+      '2026-12-07',
+      '2026-12-08',
+      '2026-12-09',
+      '2026-12-10',
+      '2026-12-11',
+      '2026-12-12',
+      '2026-12-13',
+    ]);
+    expect(series.previous[6]).toMatchObject({
+      views: 2,
+      visitors: 2,
+      likes: 2,
+      bounce_rate: 1,
+      avg_engaged_seconds: 4,
+      views_per_visitor: 1,
+    });
+    expect(series.previous[0]).toMatchObject({ views: 1, visitors: 1 });
+    expect(series.previous[3]).toMatchObject({ views: 0, bounce_rate: null });
+    expect('top_source' in series.previous[6]).toBe(false);
+  });
+
+  it('names the biggest source of each bucket, merging names and skipping internal traffic', async () => {
+    await seed([
+      { at: '2026-12-17 09:00:00', referrer: 'news.ycombinator.com', group: 'social' },
+      { at: '2026-12-17 09:01:00', referrer: 'news.ycombinator.com', group: 'social' },
+      { at: '2026-12-17 09:02:00', referrer: 't.co', group: 'social' },
+      { at: '2026-12-17 09:03:00', referrer: 'twitter.com', group: 'social' },
+      { at: '2026-12-17 09:04:00', referrer: 'twitter.com', group: 'social' },
+      ...Array.from({ length: 5 }, (_, i) => ({
+        at: `2026-12-17 10:0${i}:00`,
+        referrer: 'internal',
+        group: 'internal',
+      })),
+      { at: '2026-12-16 09:00:00' },
+      { at: '2026-12-16 09:01:00', type: 'like' as const, referrer: 'x.com', group: 'social' },
+      { at: '2026-12-15 09:00:00', referrer: 'internal', group: 'internal' },
+      { at: '2026-12-14 09:00:00', referrer: 'chatgpt.com', group: 'ai' },
+      { at: '2026-12-14 09:01:00', referrer: 'other', group: 'other' },
+      { at: '2026-12-14 09:02:00', referrer: 'other', group: 'other' },
+    ]);
+
+    const { series } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+    const sources = Object.fromEntries(series.points.map((p) => [p.bucket, p.top_source]));
+
+    expect(sources['2026-12-17']).toEqual({ name: 'X', channel: 'social', views: 3 });
+    expect(sources['2026-12-16']).toEqual({ name: 'Direct', channel: 'direct', views: 1 });
+    expect(sources['2026-12-15']).toBeNull();
+    expect(sources['2026-12-14']).toEqual({ name: 'Other websites', channel: 'other', views: 2 });
+    expect(sources['2026-12-18']).toBeNull();
+  });
+});
+
+describe('lists compared with the previous period', () => {
+  const now = new Date('2026-12-20T12:00:00Z');
+
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+  });
+
+  it('adds previous_views to pages and lists at most 50', async () => {
+    await seed([
+      { at: '2026-12-19 09:00:00', hash: 'a', slug: 'home' },
+      { at: '2026-12-19 09:01:00', hash: 'b', slug: 'home' },
+      { at: '2026-12-19 09:02:00', hash: 'b', slug: 'home' },
+      { at: '2026-12-19 09:03:00', hash: 'a', slug: 'post' },
+      { at: '2026-12-10 09:00:00', hash: 'c', slug: 'home' },
+      { at: '2026-12-10 09:01:00', hash: 'c', slug: 'old' },
+      { at: '2026-12-10 09:02:00', type: 'like', slug: 'post', value: 4 },
+    ]);
+
+    const { pages } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(pages.map(({ slug, views, previous_views }) => ({ slug, views, previous_views }))).toEqual([
+      { slug: 'home', views: 3, previous_views: 1 },
+      { slug: 'post', views: 1, previous_views: 0 },
+    ]);
+
+    const filtered = await getBreakdown(env.DB, 'example.com', '7d', 'home', now);
+    expect(filtered.pages.map(({ slug, previous_views }) => ({ slug, previous_views }))).toEqual([
+      { slug: 'home', previous_views: 1 },
+    ]);
+  });
+
+  it('caps the page list at 50', async () => {
+    await seed(Array.from({ length: 55 }, (_, i) => ({ at: '2026-12-19 09:00:00', hash: `h${i}`, slug: `page-${i}` })));
+
+    const { pages } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(pages).toHaveLength(50);
+  });
+
+  it('adds visitors, engaged time and previous_views to channels, without channels seen only before', async () => {
+    await seed([
+      { at: '2026-12-19 09:00:00', hash: 'a', group: 'search', referrer: 'google.com', engaged: 10_000 },
+      { at: '2026-12-19 09:01:00', hash: 'a', group: 'search', referrer: 'google.com', engaged: 20_000 },
+      { at: '2026-12-19 09:02:00', hash: 'b', group: 'search', referrer: 'google.com' },
+      { at: '2026-12-19 09:03:00', hash: 'c' },
+      { at: '2026-12-19 09:04:00', hash: 'c', group: 'internal', referrer: 'internal' },
+      { at: '2026-12-10 09:00:00', hash: 'd', group: 'search', referrer: 'google.com' },
+      { at: '2026-12-10 09:01:00', hash: 'e', group: 'search', referrer: 'google.com' },
+      { at: '2026-12-10 09:02:00', hash: 'f', group: 'social', referrer: 't.co' },
+    ]);
+
+    const { channels } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(channels).toEqual([
+      { channel: 'search', views: 3, visitors: 2, avg_engaged_seconds: 15, previous_views: 2 },
+      { channel: 'direct', views: 1, visitors: 1, avg_engaged_seconds: null, previous_views: 0 },
+    ]);
+  });
+
+  it('adds previous_views to referrers, merged by name, and lists at most 20', async () => {
+    await seed([
+      { at: '2026-12-19 09:00:00', referrer: 't.co', group: 'social' },
+      { at: '2026-12-10 09:00:00', referrer: 'twitter.com', group: 'social' },
+      { at: '2026-12-10 09:01:00', referrer: 'twitter.com', group: 'social' },
+      { at: '2026-12-10 09:02:00', referrer: 'x.com', group: 'social' },
+      { at: '2026-12-10 09:03:00', referrer: 'reddit.com', group: 'social' },
+    ]);
+
+    const { referrers } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(referrers).toEqual([{ name: 'X', channel: 'social', views: 1, previous_views: 3 }]);
+
+    await seed(
+      Array.from({ length: 25 }, (_, i) => ({
+        at: '2026-12-19 10:00:00',
+        referrer: `site-${i}.example.org`,
+        group: 'other',
+      }))
+    );
+    const many = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+    expect(many.referrers).toHaveLength(20);
+  });
+
+  it('adds the average engaged time to devices', async () => {
+    await seed([
+      { at: '2026-12-19 09:00:00', device: 'desktop', engaged: 10_000 },
+      { at: '2026-12-19 09:01:00', device: 'desktop', engaged: 20_000 },
+      { at: '2026-12-19 09:02:00', device: 'desktop' },
+      { at: '2026-12-19 09:03:00', device: 'mobile' },
+    ]);
+
+    const { devices } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(devices).toEqual([
+      { name: 'desktop', views: 3, avg_engaged_seconds: 15 },
+      { name: 'mobile', views: 1, avg_engaged_seconds: null },
+    ]);
+  });
+});
+
+describe('hours and engagement', () => {
+  const now = new Date('2026-12-21T12:00:00Z');
+
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+  });
+
+  it('counts page views by weekday (Monday is 0) and hour, only non-zero cells', async () => {
+    await seed([
+      { at: '2026-12-20 10:00:00' },
+      { at: '2026-12-20 10:59:00' },
+      { at: '2026-12-21 09:00:00' },
+      { at: '2026-12-21 09:30:00', type: 'like' },
+    ]);
+
+    const { hours } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(hours).toEqual([
+      { day: 0, hour: 9, views: 1 },
+      { day: 6, hour: 10, views: 2 },
+    ]);
+  });
+
+  it('shifts weekday and hour to the viewer’s time zone', async () => {
+    await seed([{ at: '2026-12-20 20:00:00' }, { at: '2026-12-20 10:00:00' }]);
+
+    const { hours } = await getBreakdown(env.DB, 'example.com', '7d', null, now, 420);
+
+    expect(hours).toEqual([
+      { day: 0, hour: 3, views: 1 },
+      { day: 6, hour: 17, views: 1 },
+    ]);
+  });
+
+  it('returns no hours for an empty site', async () => {
+    expect((await getBreakdown(env.DB, 'example.com', '7d', null, now)).hours).toEqual([]);
+  });
+
+  it('puts engaged page views in six fixed bins, edges inclusive on the low side', async () => {
+    const engaged = [9999, 10_000, 29_999, 30_000, 59_999, 60_000, 179_999, 180_000, 599_999, 600_000, 0, null];
+    await seed(engaged.map((ms, i) => ({ at: `2026-12-21 08:0${i % 10}:00`, engaged: ms })));
+
+    const { engagement } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(engagement).toEqual({
+      bins: [
+        { label: 'Under 10s', min_seconds: 0, max_seconds: 10, views: 1 },
+        { label: '10–30s', min_seconds: 10, max_seconds: 30, views: 2 },
+        { label: '30s–1m', min_seconds: 30, max_seconds: 60, views: 2 },
+        { label: '1–3m', min_seconds: 60, max_seconds: 180, views: 2 },
+        { label: '3–10m', min_seconds: 180, max_seconds: 600, views: 2 },
+        { label: '10m+', min_seconds: 600, max_seconds: null, views: 1 },
+      ],
+      total: 10,
+    });
+  });
+
+  it('always returns all six bins', async () => {
+    const { engagement } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(engagement.bins.map((bin) => bin.views)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(engagement.total).toBe(0);
+  });
+
+  it('follows the page filter', async () => {
+    await seed([
+      { at: '2026-12-21 08:00:00', slug: 'a', engaged: 5000 },
+      { at: '2026-12-21 09:00:00', slug: 'b', engaged: 5000 },
+    ]);
+
+    const data = await getBreakdown(env.DB, 'example.com', '7d', 'a', now);
+
+    expect(data.engagement.total).toBe(1);
+    expect(data.hours).toEqual([{ day: 0, hour: 8, views: 1 }]);
+  });
+});
+
+describe('insights', () => {
+  const now = new Date('2026-12-20T12:00:00Z');
+
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+  });
+
+  it('is an empty list for a new site', async () => {
+    expect((await getBreakdown(env.DB, 'example.com', '7d', null, now)).insights).toEqual([]);
+  });
+
+  it('finds a fading page from the previous window’s top pages', async () => {
+    await seed([
+      ...Array.from({ length: 25 }, (_, i) => ({ at: '2026-12-10 09:00:00', hash: `p${i}`, slug: 'old-post' })),
+      { at: '2026-12-19 09:00:00', hash: 'a', slug: 'home' },
+    ]);
+
+    const { insights } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(insights).toEqual([
+      {
+        kind: 'fading_page',
+        tone: 'bad',
+        lead: 'Fading: /old-post/.',
+        text: 'Views fell from 25 to 0.',
+        page: 'old-post',
+      },
+    ]);
+  });
+
+  it('is part of the HTTP response', async () => {
+    const data = await breakdown('site=example.com&period=7d');
+
+    expect(data.insights).toEqual([]);
+  });
+});
+
+describe('time zone', () => {
+  const now = new Date('2026-12-20T22:00:00Z');
+
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+    await env.DB.prepare(
+      "INSERT INTO events (site, type, slug, path, referrer, source_group, visitor_hash, created_at) VALUES ('example.com', 'view', 'home', '/home/', 'direct', 'direct', 'a', '2026-12-20 20:00:00')"
+    ).run();
+  });
+
+  it('puts an event in the viewer’s local day', async () => {
+    const utc = await getBreakdown(env.DB, 'example.com', '7d', null, now, 0);
+    const jakarta = await getBreakdown(env.DB, 'example.com', '7d', null, now, 420);
+
+    expect(utc.tz_offset).toBe(0);
+    expect(utc.series.points.filter((p) => p.views > 0).map((p) => p.bucket)).toEqual(['2026-12-20']);
+    expect(jakarta.tz_offset).toBe(420);
+    expect(jakarta.series.points.filter((p) => p.views > 0).map((p) => p.bucket)).toEqual(['2026-12-21']);
+    expect(jakarta.series.points.at(-1)?.bucket).toBe('2026-12-21');
+  });
+
+  it('uses the offset for hour and month buckets', async () => {
+    const hours = await getBreakdown(env.DB, 'example.com', '24h', null, now, 420);
+    expect(hours.series.points.filter((p) => p.views > 0).map((p) => p.bucket)).toEqual(['2026-12-21 03:00']);
+
+    const months = await getBreakdown(env.DB, 'example.com', '12mo', null, new Date('2026-12-31T20:00:00Z'), 420);
+    expect(months.series.points.at(-1)).toMatchObject({ bucket: '2027-01', views: 0 });
+  });
+
+  it('accepts tz from the query and answers 400 for a bad value', async () => {
+    for (const tz of ['841', '-721', '1.5', 'abc']) {
+      const response = await call(new Request(`${BASE}/dashboard/api/breakdown?site=example.com&tz=${tz}`), devAccess());
+
+      expect(response.status, tz).toBe(400);
+      expect(await response.json()).toEqual({ error: 'Unknown time zone' });
+    }
+
+    const data = await breakdown('site=example.com&period=7d&tz=420');
+    expect(data.tz_offset).toBe(420);
+    expect((await breakdown('site=example.com&period=7d')).tz_offset).toBe(0);
+  });
+
+  it('puts tz in the cache key', () => {
+    const utc = breakdownCacheKey(BASE, 'example.com', '7d', null, 0);
+    const jakarta = breakdownCacheKey(BASE, 'example.com', '7d', null, 420);
+
+    expect(utc.url).not.toBe(jakarta.url);
+    expect(new URL(jakarta.url).searchParams.get('tz')).toBe('420');
   });
 });
 
@@ -350,7 +795,7 @@ describe('breakdown cache', () => {
   it('puts a version in the cache key so a new JSON shape never meets an old entry', () => {
     const key = breakdownCacheKey(BASE, 'example.com', '7d', null);
 
-    expect(BREAKDOWN_CACHE_VERSION).toMatch(/^v\d+$/);
+    expect(BREAKDOWN_CACHE_VERSION).toBe('v3');
     expect(new URL(key.url).pathname).toBe(`/dashboard/api/breakdown/cache/${BREAKDOWN_CACHE_VERSION}`);
   });
 

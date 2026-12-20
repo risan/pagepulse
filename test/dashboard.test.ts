@@ -61,14 +61,16 @@ describe('dashboard HTML (AC2, R5)', () => {
     const html = await dashboard();
 
     for (const text of [
-      'Different people. Counted once per day, without cookies.',
+      'Different people, counted without cookies.',
       'Visitors who left after one page.',
-      'Time the page was open and visible.',
-      'Times in UTC',
+      'How long a page stayed open and visible, on average.',
       'Show as table',
-      'online now',
+      ' online',
+      'Worth knowing',
+      'When readers arrive',
+      'How long they stay',
       'Your Access session expired. Reload the page to sign in again.',
-      'Tag links with ?utm_source=newsletter to see them here.',
+      'Add ?utm_source=newsletter to a link to see it as a campaign.',
     ]) {
       expect(html).toContain(text);
     }
@@ -77,5 +79,31 @@ describe('dashboard HTML (AC2, R5)', () => {
   it('is 403 without ctx.access', async () => {
     const response = await call(new Request(`${BASE}/dashboard`));
     expect(response.status).toBe(403);
+  });
+});
+
+describe('dashboard fonts', () => {
+  it('serves both self-hosted fonts the page links to, cacheable for a year', async () => {
+    const html = await dashboard();
+    const urls = [...html.matchAll(/url\('(\/dashboard\/fonts\/[a-z-]+-[0-9a-f]{10}\.woff2)'\)/g)].map((m) => m[1]);
+    expect(new Set(urls).size).toBe(2);
+
+    for (const url of new Set(urls)) {
+      const response = await call(new Request(`${BASE}${url}`), devAccess());
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Content-Type')).toBe('font/woff2');
+      expect(response.headers.get('Cache-Control')).toContain('immutable');
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      // Every WOFF2 file starts with the signature "wOF2".
+      expect(String.fromCharCode(...bytes.slice(0, 4))).toBe('wOF2');
+    }
+  });
+
+  it('answers 404 for an unknown font and 403 without Access', async () => {
+    expect((await call(new Request(`${BASE}/dashboard/fonts/nope.woff2`), devAccess())).status).toBe(404);
+    expect((await call(new Request(`${BASE}/dashboard/fonts/__proto__`), devAccess())).status).toBe(404);
+    const html = await dashboard();
+    const url = /url\('(\/dashboard\/fonts\/[^']+)'\)/.exec(html)?.[1];
+    expect((await call(new Request(`${BASE}${url}`))).status).toBe(403);
   });
 });
