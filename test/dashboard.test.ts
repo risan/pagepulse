@@ -29,7 +29,7 @@ function extractFunction(script: string, name: string): string {
 }
 
 function dashboardLogic(script: string) {
-  const names = ['hasComparison', 'hasPreviousTraffic', 'canCompare', 'visitorsCounted', 'defaultMetric', 'chartMetric', 'normalizeMetricSelection'];
+  const names = ['hasComparison', 'hasPreviousTraffic', 'canCompare', 'visitorsCounted', 'defaultMetric', 'chartMetric', 'normalizeMetricSelection', 'known'];
   const declarations = names.map((name) => extractFunction(script, name)).join('\n');
   return new Function(`
     var state = { period: '90d', metric: null, metricSelectedManually: false };
@@ -184,6 +184,7 @@ describe('dashboard HTML (AC2, R5)', () => {
     expect(logic.canCompare({ previous: lowCoverage }, { key: 'visitors' })).toBe(false);
     expect(logic.canCompare({ previous: covered }, { key: 'visitors' })).toBe(true);
     expect(logic.canCompare({ previous: covered }, { key: 'views_per_visitor' })).toBe(true);
+    expect(logic.canCompare({ previous: { views: 50, avg_engaged_seconds: null } }, { key: 'avg_engaged_seconds' })).toBe(false);
   });
 
   it('filters optional header children and clears source filters from top navigation', async () => {

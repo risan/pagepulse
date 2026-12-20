@@ -667,6 +667,10 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
         return false;
       }
 
+      if (metric && !known(data.previous[metric.key])) {
+        return false;
+      }
+
       if (metric && ['visitors', 'views_per_visitor', 'bounce_rate'].indexOf(metric.key) >= 0) {
         return visitorsCounted(data.previous);
       }
