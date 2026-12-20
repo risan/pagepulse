@@ -410,12 +410,15 @@ const BREAKDOWN_CACHE_SECONDS: Record<Period, number> = {
   '12mo': 600,
 };
 
+// Bump when the breakdown JSON changes shape, so a deploy never serves an old cached shape.
+export const BREAKDOWN_CACHE_VERSION = 'v2';
+
 /**
  * A synthetic GET key under /dashboard, so it can only ever be reached through the Access gate.
  */
 export function breakdownCacheKey(origin: string, site: string, period: Period, page: string | null): Request {
   const query = new URLSearchParams({ site, period, page: page ?? '' });
-  return new Request(`${origin}/dashboard/api/breakdown/cache?${query.toString()}`);
+  return new Request(`${origin}/dashboard/api/breakdown/cache/${BREAKDOWN_CACHE_VERSION}?${query.toString()}`);
 }
 
 function breakdownResponse(body: BodyInit | null): Response {

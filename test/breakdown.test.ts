@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:test';
 import schemaV1 from './fixtures/schema-v1.sql?raw';
 import migrationV2 from '../migrations/0002_v2.sql?raw';
-import { breakdownCacheKey } from '../src/index';
+import { BREAKDOWN_CACHE_VERSION, breakdownCacheKey } from '../src/index';
 import type { Breakdown, Period } from '../src/types';
 import { call, devAccess, resetDb, runSql } from './helpers';
 
@@ -347,7 +347,14 @@ describe('breakdown cache', () => {
     expect((await second.json<Breakdown>()).summary.views).toBe(1);
   });
 
-  it('checks Access before the cache', async () => {
+  it('puts a version in the cache key so a new JSON shape never meets an old entry', () => {
+    const key = breakdownCacheKey(BASE, 'example.com', '7d', null);
+
+    expect(BREAKDOWN_CACHE_VERSION).toMatch(/^v\d+$/);
+    expect(new URL(key.url).pathname).toBe(`/dashboard/api/breakdown/cache/${BREAKDOWN_CACHE_VERSION}`);
+  });
+
+    it('checks Access before the cache', async () => {
     const url = `${BASE}/dashboard/api/breakdown?site=example.com&period=30d`;
     await call(new Request(url), devAccess());
     await new Promise((resolve) => setTimeout(resolve, 20));

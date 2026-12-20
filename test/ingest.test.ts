@@ -131,7 +131,24 @@ describe('POST /api/v1/event', () => {
     expect(pulls).toBeLessThan(20);
   });
 
-  it('requires an Origin that matches the site domain (AC8)', async () => {
+  it('answers 400, not 500, when the body stream fails (client hung up)', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(new Error('client hung up'));
+      },
+    });
+    const request = new Request(`${BASE}/api/v1/event`, {
+      method: 'POST',
+      headers: { Origin: 'https://example.com', 'User-Agent': CHROME },
+      body,
+    });
+    const response = await call(request);
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'Invalid JSON body' });
+  });
+
+    it('requires an Origin that matches the site domain (AC8)', async () => {
     const payload = { site: 'example.com', path: '/a' };
 
     const missing = await post('/api/v1/event', payload, { origin: null });

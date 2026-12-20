@@ -285,7 +285,14 @@ async function readCappedText(request: Request, maxBytes: number): Promise<strin
  * a CORS preflight, and sendBeacon sends a plain string.
  */
 export async function readJsonBody(request: Request): Promise<JsonBody> {
-  const text = await readCappedText(request, MAX_BODY_BYTES);
+  let text: string | null;
+  try {
+    text = await readCappedText(request, MAX_BODY_BYTES);
+  } catch {
+    // The stream failed, usually because the client hung up: treat it as a bad body.
+    return { error: 'invalid' };
+  }
+
   if (text === null) {
     return { error: 'too_large' };
   }
