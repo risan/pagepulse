@@ -110,6 +110,7 @@ describe('GET /dashboard/api/breakdown', () => {
       bounce_rate: null,
       avg_engaged_seconds: null,
       views_per_visitor: null,
+      external_views: 0,
       pages: 0,
       live_visitors: 0,
     });
@@ -120,6 +121,7 @@ describe('GET /dashboard/api/breakdown', () => {
       bounce_rate: null,
       avg_engaged_seconds: null,
       views_per_visitor: null,
+      external_views: 0,
     });
     expect(data.series.granularity).toBe('day');
     expect(data.series.points).toHaveLength(7);
@@ -183,6 +185,7 @@ describe('GET /dashboard/api/breakdown', () => {
       bounce_rate: 0.5,
       avg_engaged_seconds: 4,
       views_per_visitor: 1.5,
+      external_views: 4,
     });
   });
 
@@ -381,6 +384,31 @@ describe('series', () => {
 
     expect(series.points[5].bounce_rate).toBe(1);
     expect(series.points[6].bounce_rate).toBe(1);
+  });
+
+  it('with a page filter, gives no bounce rate to a bucket where the page had no views', async () => {
+    await seed([
+      { at: '2026-12-19 09:00:00', hash: 'v', slug: 'b' },
+      { at: '2026-12-20 09:00:00', hash: 'v', slug: 'a' },
+    ]);
+
+    const { series } = await getBreakdown(env.DB, 'example.com', '7d', 'a', now);
+
+    expect(series.points[5]).toMatchObject({ views: 0, visitors: 0, bounce_rate: null });
+  });
+
+  it('counts views from outside the site, leaving out clicks between its own pages', async () => {
+    await seed([
+      { at: '2026-12-20 09:00:00', hash: 'a' },
+      { at: '2026-12-20 09:05:00', hash: 'a', group: 'internal', referrer: 'example.com' },
+      { at: '2026-12-20 10:00:00', hash: 'b', group: 'search', referrer: 'google.com' },
+      { at: '2026-12-13 10:00:00', hash: 'c', group: 'internal', referrer: 'example.com' },
+    ]);
+
+    const data = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(data.summary).toMatchObject({ views: 3, external_views: 2 });
+    expect(data.previous).toMatchObject({ views: 1, external_views: 0 });
   });
 
   it('aligns the previous series by index, one window earlier', async () => {

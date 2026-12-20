@@ -12,6 +12,9 @@ type Rule = (data: InsightData, previousPages: PreviousPage[]) => Insight | null
 
 const MAX_INSIGHTS = 5;
 
+/** The most rows the breakdown's pages list holds. */
+export const PAGE_LIST_LIMIT = 50;
+
 // Ratios and shares are floats, so "at least" gets a tiny margin: 0.45 - 0.35 must pass 0.10.
 const EPSILON = 1e-9;
 
@@ -216,7 +219,8 @@ function aiAssistants(data: InsightData): Insight | null {
   }
 
   const [topAssistant] = data.referrers.filter((r) => r.channel === 'ai').sort((a, b) => b.views - a.views);
-  let text = `${count(channel.views)} views (${percent(channel.views / data.summary.views)}) came from AI assistants`;
+  const external = Math.max(data.summary.external_views, channel.views);
+  let text = `${count(channel.views)} views (${percent(channel.views / external)}) came from AI assistants`;
   text += topAssistant ? `, most from ${topAssistant.name}.` : '.';
   if (channel.previous_views > 0 && channel.previous_views < channel.views) {
     text += ` Up from ${count(channel.previous_views)}.`;
@@ -250,7 +254,8 @@ function deepRead(data: InsightData): Insight | null {
 }
 
 function channelShift(data: InsightData): Insight | null {
-  if (data.previous.views < 20 || data.summary.views < 20) {
+  // Shares use views from outside the site, the same base as the Sources list and the summary.
+  if (data.previous.external_views < 20 || data.summary.external_views < 20) {
     return null;
   }
 
@@ -260,8 +265,8 @@ function channelShift(data: InsightData): Insight | null {
       continue;
     }
 
-    const now = row.views / data.summary.views;
-    const before = row.previous_views / data.previous.views;
+    const now = row.views / data.summary.external_views;
+    const before = row.previous_views / data.previous.external_views;
     const change = now - before;
     if (best === null || Math.abs(change) > Math.abs(best.change)) {
       best = { channel: row.channel, now, before, change };
@@ -295,9 +300,16 @@ function fadingPage(data: InsightData, previousPages: PreviousPage[]): Insight |
   }
 
   const currentViews = new Map(data.pages.map((p) => [p.slug, p.views]));
+  const listIsComplete = data.pages.length < PAGE_LIST_LIMIT;
   let best: { page: PreviousPage; now: number } | null = null;
   for (const page of previousPages) {
-    const now = currentViews.get(page.slug) ?? 0;
+    const listed = currentViews.get(page.slug);
+    // A page missing from a full list may still have views, so its count is unknown.
+    if (listed === undefined && !listIsComplete) {
+      continue;
+    }
+
+    const now = listed ?? 0;
     if (page.views < 20 || now > 0.5 * page.views) {
       continue;
     }

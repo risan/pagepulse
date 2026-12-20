@@ -9,6 +9,7 @@ const EMPTY_TOTALS: Totals = {
   bounce_rate: null,
   avg_engaged_seconds: null,
   views_per_visitor: null,
+  external_views: 0,
 };
 
 type Point = SeriesPoint & { top_source: TopSource | null };
@@ -56,12 +57,13 @@ function makeData(overrides: Partial<InsightData> = {}): InsightData {
   };
 }
 
+// Unless a test says otherwise, no view is internal, so every view is external.
 function totals(overrides: Partial<Totals>): Totals {
-  return { ...EMPTY_TOTALS, ...overrides };
+  return { ...EMPTY_TOTALS, ...overrides, external_views: overrides.external_views ?? overrides.views ?? 0 };
 }
 
 function summary(overrides: Partial<Totals>): InsightData['summary'] {
-  return { ...EMPTY_TOTALS, pages: 0, live_visitors: 0, ...overrides };
+  return { ...totals(overrides), pages: 0, live_visitors: 0 };
 }
 
 function pageRow(slug: string, views: number, overrides: Partial<InsightData['pages'][number]> = {}): InsightData['pages'][number] {
@@ -305,6 +307,12 @@ describe('ai_assistants', () => {
     expect(insightOf('ai_assistants', ai(14, 20))?.text).toBe('14 views (6%) came from AI assistants, most from ChatGPT.');
   });
 
+  it('takes the share of views from outside the site, like the Sources list', () => {
+    const data = ai(10, 0, { summary: summary({ views: 100, external_views: 70 }), referrers: [] });
+
+    expect(insightOf('ai_assistants', data)?.text).toBe('10 views (14%) came from AI assistants.');
+  });
+
   it('leaves out the top assistant when none is listed', () => {
     expect(insightOf('ai_assistants', ai(14, 0, { referrers: [] }))?.text).toBe('14 views (6%) came from AI assistants.');
   });
@@ -410,6 +418,15 @@ describe('channel_shift', () => {
     });
   });
 
+  it('takes shares of views from outside the site, like the Sources list', () => {
+    const data = shift(45, 28, {
+      summary: summary({ views: 130, external_views: 100 }),
+      previous: totals({ views: 140, external_views: 100 }),
+    });
+
+    expect(insightOf('channel_shift', data)?.text).toBe('Search brought 45% of views, up from 28%.');
+  });
+
   it('reports fewer visits as neutral', () => {
     const data = makeData({
       summary: summary({ views: 100 }),
@@ -487,6 +504,12 @@ describe('fading_page', () => {
 
   it('counts a page that is no longer listed as zero views', () => {
     expect(insightOf('fading_page', makeData(), before)?.text).toBe('Views fell from 40 to 0.');
+  });
+
+  it('skips a page missing from a full list, since its views are unknown', () => {
+    const others = Array.from({ length: 50 }, (_, index) => pageRow(`posts/other-${index}`, 20));
+
+    expect(insightOf('fading_page', makeData({ pages: others }), before)).toBeUndefined();
   });
 
   it('is inclusive at half and at 20 views', () => {

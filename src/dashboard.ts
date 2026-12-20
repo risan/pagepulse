@@ -284,6 +284,8 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     .chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
     .chart .line.partial { stroke-dasharray: 3 4; }
     .chart .line-prev { fill: none; stroke: var(--prev); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+    .chart .lone { fill: var(--accent); }
+    .chart .lone-prev { fill: var(--prev); }
     .chart .area { fill: var(--accent-wash); }
     .chart .cross { stroke: var(--ink-3); stroke-width: 1; shape-rendering: crispEdges; }
     .chart .dot { fill: var(--accent); stroke: var(--paper); stroke-width: 2; }
@@ -538,7 +540,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       var params = new URLSearchParams(location.search);
       var period = params.get('period') === '1d' ? '24h' : params.get('period');
       var metric = params.get('metric');
-      state.site = params.get('site') || state.site;
+      state.site = params.get('site');
       state.period = PERIODS.indexOf(period) >= 0 ? period : '7d';
       state.page = params.get('page');
       state.view = params.get('view');
@@ -987,6 +989,10 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
         }
 
         d += (pen ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1);
+        if (!pen && !known(points[i + 1])) {
+          d += 'l0 0';
+        }
+
         pen = true;
         last = i;
       });
@@ -1177,6 +1183,10 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
             state.metric = metric.key;
             history.replaceState(null, '', href({}));
             renderStatsBody(state.data);
+            var chosen = mainEl.querySelector('.kpi[aria-pressed="true"]');
+            if (chosen) {
+              chosen.focus();
+            }
           },
         },
           h('span', { class: 'kpi-label' }, metric.label),
@@ -1262,6 +1272,17 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       }
 
       return d;
+    }
+
+    // A value with no known neighbour has no line to sit on, so it gets its own dot.
+    function loneDots(values, x, y, className, radius) {
+      return values.map(function (v, i) {
+        if (!known(v) || known(values[i - 1]) || known(values[i + 1])) {
+          return null;
+        }
+
+        return svg('circle', { class: className, cx: x(i), cy: y(v), r: radius });
+      });
     }
 
     function areaFor(values, x, y, base) {
@@ -1390,7 +1411,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
         svg('path', { class: 'line-prev', d: pathFor(before, x, y, 0, lastIndex) }),
         svg('path', { class: 'line', d: pathFor(current, x, y, 0, solidEnd) }),
         count > 1 ? svg('path', { class: 'line partial', d: pathFor(current, x, y, lastIndex - 1, lastIndex) }) : null,
-      ];
+      ].concat(loneDots(before, x, y, 'lone-prev', 2), loneDots(current, x, y, 'lone', 2.5));
 
       var cross = svg('line', { class: 'cross', y1: margin.top, y2: margin.top + plotHeight, visibility: 'hidden' });
       var dotNow = svg('circle', { class: 'dot', r: 4, visibility: 'hidden' });
@@ -2073,6 +2094,9 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       state.site = match ? match.id : state.sites.length > 0 ? state.sites[0].id : null;
 
       if (state.view === 'sites' || !state.site) {
+        // Drop any stats response still on its way, so it cannot replace this page.
+        state.request++;
+        mainEl.classList.remove('is-loading');
         renderHeader(null);
         renderSites();
         return;

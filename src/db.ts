@@ -1,5 +1,5 @@
 import type { Breakdown, Granularity, Period, SeriesPoint, Site, SourceGroup, Totals, TopSource } from './types';
-import { buildInsights, type PreviousPage } from './insights';
+import { buildInsights, PAGE_LIST_LIMIT, type PreviousPage } from './insights';
 import { CHANNEL_LABELS, periodWindow, randomHex, referrerName, sqlDateTime } from './utils';
 
 export async function getRegisteredSites(db: D1Database): Promise<Site[]> {
@@ -248,6 +248,7 @@ interface TotalsRow {
   visitors: number;
   views: number;
   hashed_views: number;
+  external_views: number;
   likes: number;
   avg_engaged_ms: number | null;
   pages: number;
@@ -344,6 +345,7 @@ function toTotals(totals: TotalsRow, bounce: BounceRow): Totals {
     avg_engaged_seconds: seconds(totals.avg_engaged_ms),
     // Rows from before the v1 upgrade have no visitor hash, so only hashed views are divided.
     views_per_visitor: totals.visitors > 0 ? totals.hashed_views / totals.visitors : null,
+    external_views: totals.external_views,
   };
 }
 
@@ -373,6 +375,7 @@ export async function getBreakdown(
       COUNT(DISTINCT CASE WHEN type = 'view' THEN visitor_hash END) AS visitors,
       COALESCE(SUM(CASE WHEN type = 'view' THEN 1 ELSE 0 END), 0) AS views,
       COALESCE(SUM(CASE WHEN type = 'view' AND visitor_hash IS NOT NULL THEN 1 ELSE 0 END), 0) AS hashed_views,
+      COALESCE(SUM(CASE WHEN type = 'view' AND source_group <> 'internal' THEN 1 ELSE 0 END), 0) AS external_views,
       COALESCE(SUM(CASE WHEN type = 'like' THEN value ELSE 0 END), 0) AS likes,
       AVG(CASE WHEN type = 'view' AND engaged_ms > 0 THEN engaged_ms END) AS avg_engaged_ms,
       COUNT(DISTINCT CASE WHEN type = 'view' THEN slug END) AS pages
@@ -402,13 +405,15 @@ export async function getBreakdown(
     FROM events WHERE ${where}
     GROUP BY bucket`;
 
-  // A visitor who returns on another day counts once in each bucket.
+  // A visitor who returns on another day counts once in each bucket. With a page filter, a bucket
+  // counts only the visitors who viewed that page in it.
+  const pageInBucket = page ? ` HAVING SUM(CASE WHEN slug = ?4 THEN 1 ELSE 0 END) > 0` : '';
   const seriesBounceSql = `
     SELECT bucket, COUNT(*) AS visitors, COALESCE(SUM(CASE WHEN n = 1 THEN 1 ELSE 0 END), 0) AS bounced
     FROM (
       SELECT ${bucket} AS bucket, visitor_hash, COUNT(*) AS n FROM events
       WHERE ${inWindow} AND type = 'view' AND visitor_hash IS NOT NULL${pageVisitors}
-      GROUP BY bucket, visitor_hash
+      GROUP BY bucket, visitor_hash${pageInBucket}
     )
     GROUP BY bucket`;
 
@@ -471,7 +476,7 @@ export async function getBreakdown(
           AVG(CASE WHEN type = 'view' AND engaged_ms > 0 THEN engaged_ms END) AS avg_engaged_ms,
           COALESCE(SUM(CASE WHEN type = 'like' THEN value ELSE 0 END), 0) AS likes
         FROM events WHERE ${currentAll}
-        GROUP BY slug ORDER BY views DESC, slug ASC LIMIT 50
+        GROUP BY slug ORDER BY views DESC, slug ASC LIMIT ${PAGE_LIST_LIMIT}
       ) AS cur
       LEFT JOIN (
         SELECT slug, COUNT(*) AS views FROM events WHERE ${previousViews} GROUP BY slug
@@ -500,9 +505,11 @@ export async function getBreakdown(
       SELECT COALESCE(referrer, 'other') AS referrer, COUNT(*) AS views
       FROM events WHERE ${views} AND source_group NOT IN ('internal', 'direct')
       GROUP BY 1 ORDER BY views DESC LIMIT 500`),
+    // Only the fading-page note reads this, and it is off with a page filter. "AND 0" makes SQLite
+    // skip the scan while ?4 stays bound.
     previousTopPages: previousWindow(`
       SELECT slug, MAX(path) AS path, COUNT(*) AS views
-      FROM events WHERE ${views}
+      FROM events WHERE ${views}${page ? ' AND 0' : ''}
       GROUP BY slug ORDER BY views DESC, slug ASC LIMIT 20`),
     hours: current(`
       SELECT CAST(strftime('%w', created_at, ${localTime}) AS INTEGER) AS weekday,

@@ -27,6 +27,8 @@ export interface Totals {
   bounce_rate: number | null;
   avg_engaged_seconds: number | null;
   views_per_visitor: number | null;
+  /** Page views that did not come from another page of the same site; the base for source shares. */
+  external_views: number;
 }
 
 export type Granularity = 'hour' | 'day' | 'month';
