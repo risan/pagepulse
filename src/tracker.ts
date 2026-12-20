@@ -7,7 +7,11 @@
 //   SPA navigation must not set eventId.
 // - onNavigate(): runs on the next task so a router has swapped the <head> (and the slug meta
 //   tag) first, and catches everything so nothing throws into the host page's router.
-// - A prerendered page counts its view only when it is shown (prerenderingchange).
+// - A prerendered page counts its view only when it is shown (prerenderingchange). Until then
+//   cfAnalytics.last stays pending, so a counter that awaits it shows up once the page is shown.
+//   A resolved null is only for pages that never track (localhost, webdriver, data-auto=false).
+// - flush(): sentMs advances only when sendBeacon accepted the beacon, so a refused one is
+//   retried on the next flush.
 export const TRACKER_JS = String.raw`(function () {
   try {
     var script = document.currentScript;
@@ -77,8 +81,10 @@ export const TRACKER_JS = String.raw`(function () {
       }
 
       if (eventId !== null && engagedMs > sentMs && navigator.sendBeacon) {
-        navigator.sendBeacon(api + '/api/v1/engagement', JSON.stringify({ site: site, id: eventId, engaged_ms: engagedMs }));
-        sentMs = engagedMs;
+        var beacon = JSON.stringify({ site: site, id: eventId, engaged_ms: engagedMs });
+        if (navigator.sendBeacon(api + '/api/v1/engagement', beacon)) {
+          sentMs = engagedMs;
+        }
       }
     };
 
@@ -168,7 +174,13 @@ export const TRACKER_JS = String.raw`(function () {
     window.addEventListener('popstate', onNavigate);
 
     if (document.prerendering) {
-      document.addEventListener('prerenderingchange', pageview, { once: true });
+      var resolveFirst;
+      window.cfAnalytics.last = new Promise(function (resolve) {
+        resolveFirst = resolve;
+      });
+      document.addEventListener('prerenderingchange', function () {
+        resolveFirst(pageview());
+      }, { once: true });
     } else {
       pageview();
     }

@@ -20,6 +20,7 @@ interface FakeOptions {
   // Holds back the fetch for a path until the returned promise resolves.
   gate?: (path: string) => Promise<void> | undefined;
   throwOnQuery?: boolean;
+  beaconAccepted?: boolean;
 }
 
 class FakeCustomEvent {
@@ -102,6 +103,10 @@ function runTracker(source: string, options: FakeOptions = {}) {
   const navigator = {
     webdriver: options.webdriver ?? false,
     sendBeacon: (url: string, body: string) => {
+      if (options.beaconAccepted === false) {
+        return false;
+      }
+
       beacons.push({ url, body });
       return true;
     },
@@ -158,7 +163,8 @@ describe('GET /script.js (AC10)', () => {
     const body = await response.text();
     expect(() => new Function(body)).not.toThrow();
     expect(body).not.toContain('http://localhost');
-    expect(body.length).toBeLessThan(5000);
+    // About 1.6 KB gzipped.
+    expect(body.length).toBeLessThan(5500);
   });
 
   it('does nothing outside a browser', async () => {
@@ -288,17 +294,39 @@ describe('tracker behavior (R6)', () => {
     expect(JSON.parse(tracker.beacons[0].body).id).toBe(second.id);
   });
 
-  it('waits for a prerendered page to be shown', async () => {
+  it('waits for a prerendered page to be shown, with last pending until then', async () => {
     const tracker = runTracker(await loadScript(), { prerendering: true });
+    const last = tracker.api.last;
+    let settled = false;
+    last.then(() => {
+      settled = true;
+    });
     await nextTick();
     expect(tracker.requests).toHaveLength(0);
+    expect(settled).toBe(false);
 
     tracker.document.prerendering = false;
     tracker.document.visibilityState = 'visible';
     tracker.fire('document:prerenderingchange');
-    await tracker.api.last;
 
+    expect(await last).toMatchObject({ ok: true, views: 1 });
     expect(tracker.requests).toHaveLength(1);
+  });
+
+  it('retries the engagement beacon when the browser refused it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const options: FakeOptions = { beaconAccepted: false };
+    const tracker = runTracker(await loadScript(), options);
+    await tracker.api.last;
+    vi.setSystemTime(Date.now() + 3000);
+
+    tracker.document.visibilityState = 'hidden';
+    tracker.fire('document:visibilitychange');
+    expect(tracker.beacons).toHaveLength(0);
+
+    options.beaconAccepted = true;
+    tracker.fire('window:pagehide');
+    expect(tracker.beacons.map((b) => JSON.parse(b.body).engaged_ms)).toEqual([3000]);
   });
 
   it('reads the slug after the router swapped the head, and never throws into the router', async () => {
