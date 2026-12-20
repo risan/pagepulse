@@ -16,6 +16,10 @@ interface FakeOptions {
   auto?: string | null;
   webdriver?: boolean;
   slugMeta?: string | null;
+  prerendering?: boolean;
+  // Holds back the fetch for a path until the returned promise resolves.
+  gate?: (path: string) => Promise<void> | undefined;
+  throwOnQuery?: boolean;
 }
 
 class FakeCustomEvent {
@@ -65,8 +69,15 @@ function runTracker(source: string, options: FakeOptions = {}) {
       },
     },
     referrer: 'https://www.google.com/',
-    visibilityState: 'visible',
-    querySelector: () => (options.slugMeta ? { getAttribute: () => options.slugMeta } : null),
+    visibilityState: options.prerendering ? 'hidden' : 'visible',
+    prerendering: options.prerendering ?? false,
+    querySelector: () => {
+      if (options.throwOnQuery) {
+        throw new Error('broken page');
+      }
+
+      return options.slugMeta ? { getAttribute: () => options.slugMeta } : null;
+    },
     addEventListener: (type: string, fn: () => void) => {
       (listeners[`document:${type}`] ??= []).push(fn);
     },
@@ -101,7 +112,13 @@ function runTracker(source: string, options: FakeOptions = {}) {
     headers.set('Origin', `https://${hostname}`);
     headers.set('CF-Connecting-IP', '198.51.100.40');
     headers.set('User-Agent', 'Mozilla/5.0 (Windows NT 10.0) Chrome/126.0.0.0 Safari/537.36');
-    requests.push({ url, body: init?.body ? JSON.parse(String(init.body)) : null });
+    const body = init?.body ? JSON.parse(String(init.body)) : null;
+    requests.push({ url, body });
+    const gate = body?.path ? options.gate?.(body.path) : undefined;
+    if (gate) {
+      await gate;
+    }
+
     return call(new Request(url, { ...init, headers }));
   };
 
@@ -123,6 +140,10 @@ function runTracker(source: string, options: FakeOptions = {}) {
   };
 
   return { api, beacons, requests, dispatched, document, history, location, fire, warn };
+}
+
+function nextTick(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 describe('GET /script.js (AC10)', () => {
@@ -209,15 +230,92 @@ describe('tracker behavior (R6)', () => {
     vi.setSystemTime(Date.now() + 2000);
 
     tracker.history.pushState({}, '', '/blog/first/');
+    await nextTick();
     expect(tracker.requests).toHaveLength(1);
 
     tracker.history.pushState({}, '', '/about/');
+    await nextTick();
     await tracker.api.last;
 
     expect(tracker.requests).toHaveLength(2);
     expect(tracker.requests[1].body).toMatchObject({ path: '/about/', referrer: 'https://example.com/blog/first/' });
     expect(tracker.beacons).toHaveLength(1);
     expect(JSON.parse(tracker.beacons[0].body)).toMatchObject({ engaged_ms: 2000 });
+  });
+
+  it('sends engaged time only when it grew (hidden then pagehide sends once)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const tracker = runTracker(await loadScript());
+    await tracker.api.last;
+    vi.setSystemTime(Date.now() + 3000);
+
+    tracker.document.visibilityState = 'hidden';
+    tracker.fire('document:visibilitychange');
+    tracker.fire('window:pagehide');
+    expect(tracker.beacons).toHaveLength(1);
+
+    tracker.document.visibilityState = 'visible';
+    tracker.fire('document:visibilitychange');
+    vi.setSystemTime(Date.now() + 2000);
+    tracker.document.visibilityState = 'hidden';
+    tracker.fire('document:visibilitychange');
+
+    expect(tracker.beacons.map((b) => JSON.parse(b.body).engaged_ms)).toEqual([3000, 5000]);
+  });
+
+  it('keeps the id of the latest page view when an older response arrives last', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    let releaseFirst: () => void = () => {};
+    const firstHeld = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const tracker = runTracker(await loadScript(), {
+      gate: (path) => (path === '/blog/first/' ? firstHeld : undefined),
+    });
+
+    tracker.history.pushState({}, '', '/about/');
+    await nextTick();
+    const second = (await tracker.api.last) as { id: number };
+    releaseFirst();
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    vi.setSystemTime(Date.now() + 1000);
+    tracker.document.visibilityState = 'hidden';
+    tracker.fire('document:visibilitychange');
+
+    expect(tracker.beacons).toHaveLength(1);
+    expect(JSON.parse(tracker.beacons[0].body).id).toBe(second.id);
+  });
+
+  it('waits for a prerendered page to be shown', async () => {
+    const tracker = runTracker(await loadScript(), { prerendering: true });
+    await nextTick();
+    expect(tracker.requests).toHaveLength(0);
+
+    tracker.document.prerendering = false;
+    tracker.document.visibilityState = 'visible';
+    tracker.fire('document:prerenderingchange');
+    await tracker.api.last;
+
+    expect(tracker.requests).toHaveLength(1);
+  });
+
+  it('reads the slug after the router swapped the head, and never throws into the router', async () => {
+    const options: FakeOptions = { slugMeta: 'first' };
+    const tracker = runTracker(await loadScript(), options);
+    await tracker.api.last;
+
+    tracker.history.pushState({}, '', '/about/');
+    options.slugMeta = 'about-page';
+    await nextTick();
+    await tracker.api.last;
+    expect(tracker.requests[1].body).toMatchObject({ path: '/about/', slug: 'about-page' });
+
+    options.throwOnQuery = true;
+    expect(() => tracker.history.pushState({}, '', '/broken/')).not.toThrow();
+    await nextTick();
+    expect(tracker.requests).toHaveLength(2);
   });
 
   it('exposes like and stats', async () => {
