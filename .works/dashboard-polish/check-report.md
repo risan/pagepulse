@@ -1,7 +1,7 @@
 # Dashboard verification
 
 Status: fixed
-Diff: main...1b7a9702bf0313b362667afdfb3c47faeab1448f
+Diff: main...102c93fe35a96cdd7596a3b2523e66c601f0be31
 Contract: brief.md c86b044560ed9baf20e35ce1a1e8067e50e006f0
 
 Independent SOL review recommended merging after verification. Browser inspection led to tighter spacing, equal metric insets, a full-width chart for sparse notes and removal of the lone legend when there is no comparison.
