@@ -1111,16 +1111,17 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       var subject = data.page ? pagePath(data) : site ? site.domain : state.site;
 
       var first = [subject + ' had ', h('strong', null, full(value)), ' ' + noun + ' in the ' + words.now];
-      var change = changeOf(value, before);
+      // A visitor count compares only with an earlier period that was counted as fully.
+      var comparable = !useVisitors || visitorsCounted(previous);
+      var change = comparable ? changeOf(value, before) : null;
       if (change !== null && Math.abs(change) < 0.03) {
         first.push(', about the same as the ' + words.before + '.');
       } else if (change !== null && change >= 9) {
         first.push(', ', h('strong', null, 'at least 10 times'), ' as many as in the ' + words.before + '.');
       } else if (change !== null) {
         first.push(', ', h('strong', null, Math.round(Math.abs(change) * 100) + '%'), (change > 0 ? ' more' : ' fewer') + ' than the ' + words.before + '.');
-      } else if (before === 0 && value > 0 && useVisitors && previous.views > 0) {
-        // Rows from before visitor counting began have views but no visitor ID.
-        first.push('. The ' + words.before + ' have no visitor count to compare.');
+      } else if (!comparable && value > 0) {
+        first.push('. The ' + words.before + ' have no full visitor count to compare.');
       } else if (before === 0 && value > 0) {
         first.push('. There is no data from the ' + words.before + ' to compare.');
       } else {
@@ -1170,8 +1171,8 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       return h('div', { class: 'kpis', role: 'group', 'aria-label': 'Totals. Choose one to chart it.' }, METRICS.map(function (metric) {
         var current = data.summary[metric.key];
         var before = data.previous[metric.key];
-        if (metric.key === 'visitors' && before === 0 && data.previous.views > 0) {
-          // Rows from before visitor counting began have views but no visitor ID.
+        if (metric.key === 'visitors' && !visitorsCounted(data.previous)) {
+          // Most earlier views have no visitor ID, so that count would make any change look huge.
           before = null;
         }
 
@@ -1964,7 +1965,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       }
 
       // views_per_visitor divides only the views that carry a visitor ID, so this gives their count back.
-      var counted = (totals.views_per_visitor || 0) * totals.visitors;
+      var counted = Math.round((totals.views_per_visitor || 0) * totals.visitors);
       return counted >= totals.views / 2;
     }
 
