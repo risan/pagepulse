@@ -35,9 +35,16 @@ the Cloudflare free plan.
 
 D1 was chosen because view counts and likes must be permanent and exact.
 
-A page view writes about 6 rows: the event and its two index entries, the page counter and its
-key, and the time-on-page update. The free tier's 100,000 row writes a day therefore cover
-roughly 15,000 page views a day.
+**Write cost.** A page view writes about 6 rows: the event and its two index entries, the page
+counter and its key, and the time-on-page update. The free tier's 100,000 row writes a day
+therefore cover roughly 15,000 page views a day.
+
+**Read cost.** One dashboard load reads each event in the chosen period about 12 times (one
+pass per number or panel) and each event in the period before about twice. Example: 10,000
+page views in the last 30 days and 10,000 in the 30 days before cost about 140,000 rows read
+per load, so the free tier's 5 million rows a day allow about 35 such loads a day. The Worker caches each breakdown in the data center for
+60 seconds (24h and 7d) or 10 minutes (30d, 90d, 12mo), so reloads and switching back and
+forth between periods cost nothing within that time.
 
 ---
 
@@ -65,10 +72,16 @@ or run `npm run deploy`.
 - the D1 binding `DB`;
 - two rate limiters per IP address (`EVENT_LIMITER`: 120 requests a minute; `LIKE_LIMITER`:
   30 requests a minute);
-- Workers Logs (`observability`).
+- Workers Logs (`observability`) for errors only. Invocation logs are off on purpose: they
+  would store every request's headers, including the visitor's IP address and user agent.
 
-Optional variable: `DEFAULT_SITE`. Only the old `/api/views`, `/api/likes`, and `/api/stats`
-routes use it, when a request has no `site` (default `risanb.com`).
+Optional variables (Worker → **Settings** → **Variables and Secrets**):
+
+- `ACCESS_AUD`: the audience (AUD) tag of your Access application (step 3). When it is set,
+  the dashboard accepts only that Access application. Without it, any Access application on
+  the same hostname can open the dashboard.
+- `DEFAULT_SITE`: only the old `/api/views`, `/api/likes`, and `/api/stats` routes use it,
+  when a request has no `site` (default `risanb.com`).
 
 If you used v1, delete the old `ADMIN_TOKEN` secret (Worker → **Settings** → **Variables and
 Secrets**). v2 does not read it.
@@ -86,12 +99,18 @@ Access has signed in. Without Access it answers **403**. Access is free for up t
 2. Domain: `stats.example.com`, path: `dashboard`.
 3. Add a policy: Action **Allow**, Include → **Emails** → your email address.
 4. Save, then open `https://stats.example.com/dashboard` and sign in.
-
-Optional: for the `*.workers.dev` URL, turn on Cloudflare Access in Worker → **Settings** →
-**Domains & Routes**.
+5. Optional, recommended: open the application again, copy its **Application Audience (AUD)
+   Tag** (on its overview page), and add it to the Worker as the variable `ACCESS_AUD`.
 
 Keep the Access application on the `dashboard` path only. The tracker and the public API
 (`/script.js`, `/api/...`) must stay reachable without signing in.
+
+> **Warning:** do not turn on the Worker-level "Enable Cloudflare Access" switch for every
+> domain of the Worker. It puts the whole Worker behind a login, including `/script.js` and
+> `/api/...`, and tracking stops. Use the self-hosted application on the `dashboard` path for
+> your custom domain, as above. For the `*.workers.dev` and preview URLs, either turn them off
+> (`"workers_dev": false` and `"preview_urls": false` in `wrangler.jsonc`) or use the
+> one-click Access option only for those URLs (Worker → **Settings** → **Domains & Routes**).
 
 ### 4. Add a site
 
@@ -210,6 +229,14 @@ Dashboard API (Cloudflare Access only): `GET /dashboard/api/breakdown?site=&peri
 - **Public view counter** (`/api/v1/stats`, `cfAnalytics.stats`): counts each visitor once
   per page per day, so reloads do not inflate it.
 - Times are in UTC.
+
+### Limits
+
+- Time on page is lost when the tab stays open past midnight UTC or the visitor's IP address
+  changes (for example, from Wi-Fi to mobile data). The engagement update must come from the
+  same visitor hash as the page view, and that hash changes in both cases.
+- Old salts are deleted on the first request of a new UTC day, not exactly at midnight.
+- Workers Logs keep only errors the code logs; no request logs.
 
 ### What the v1 upgrade cannot backfill
 
