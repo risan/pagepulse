@@ -4,6 +4,8 @@ export interface Env {
   LIKE_LIMITER: RateLimit;
   // Legacy routes only (/api/views, /api/likes, /api/stats) when the caller sends no site.
   DEFAULT_SITE?: string;
+  // Optional: the Access application's audience (AUD) tag; when set, other Access apps are refused.
+  ACCESS_AUD?: string;
 }
 
 export interface Site {

@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:test';
 import schemaSql from '../schema.sql?raw';
 import worker from '../src/index';
+import type { Env } from '../src/types';
 
 export function splitSql(sql: string): string[] {
   const withoutComments = sql
@@ -46,6 +47,10 @@ export function devAccess(email: string = 'owner@example.com'): CloudflareAccess
   };
 }
 
-export async function call(request: Request, access?: CloudflareAccessContext): Promise<Response> {
-  return worker.fetch(request, env, makeCtx(access));
+export async function call(
+  request: Request,
+  access?: CloudflareAccessContext,
+  envOverrides: Partial<Env> = {}
+): Promise<Response> {
+  return worker.fetch(request, { ...env, ...envOverrides }, makeCtx(access));
 }

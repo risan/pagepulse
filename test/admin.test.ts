@@ -69,6 +69,62 @@ describe('Cloudflare Access gate (AC1)', () => {
   });
 });
 
+describe('admin response headers', () => {
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+  });
+
+  it.each([
+    ['dashboard HTML', '/dashboard', true],
+    ['403 page', '/dashboard', false],
+    ['admin JSON', '/dashboard/api/sites', true],
+    ['admin 403 JSON', '/dashboard/api/sites', false],
+  ])('%s cannot be framed', async (_name, path, signedIn) => {
+    const response = await call(get(path), signedIn ? devAccess() : undefined);
+
+    expect(response.headers.get('X-Frame-Options')).toBe('DENY');
+    expect(response.headers.get('Content-Security-Policy')).toContain("frame-ancestors 'none'");
+  });
+
+  it('serves the dashboard with a tight Content-Security-Policy', async () => {
+    const response = await call(get('/dashboard'), devAccess());
+    const policy = response.headers.get('Content-Security-Policy') ?? '';
+
+    for (const directive of [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-inline'",
+      "style-src 'unsafe-inline'",
+      "connect-src 'self'",
+      "base-uri 'none'",
+      "form-action 'self'",
+    ]) {
+      expect(policy).toContain(directive);
+    }
+  });
+});
+
+describe('Access audience pin (ACCESS_AUD)', () => {
+  beforeEach(async () => {
+    await resetDb();
+  });
+
+  it('accepts any Access application when ACCESS_AUD is not set', async () => {
+    expect((await call(get('/dashboard/api/me'), devAccess())).status).toBe(200);
+  });
+
+  it('requires the matching audience when ACCESS_AUD is set', async () => {
+    const wrong = await call(get('/dashboard/api/me'), devAccess(), { ACCESS_AUD: 'another-app' });
+    expect(wrong.status).toBe(403);
+
+    const page = await call(get('/dashboard'), devAccess(), { ACCESS_AUD: 'another-app' });
+    expect(page.status).toBe(403);
+
+    const right = await call(get('/dashboard/api/me'), devAccess(), { ACCESS_AUD: 'test-aud' });
+    expect(right.status).toBe(200);
+  });
+});
+
 describe('admin routes', () => {
   beforeEach(async () => {
     await resetDb();

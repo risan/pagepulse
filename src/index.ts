@@ -324,7 +324,26 @@ async function handlePublic(request: Request, env: Env, url: URL): Promise<Respo
   }
 }
 
-const ADMIN_HEADERS: Record<string, string> = { 'Cache-Control': 'no-store' };
+const ADMIN_HEADERS: Record<string, string> = {
+  'Cache-Control': 'no-store',
+  'X-Frame-Options': 'DENY',
+  'Content-Security-Policy': "frame-ancestors 'none'",
+};
+
+const HTML_HEADERS: Record<string, string> = {
+  ...ADMIN_HEADERS,
+  'Content-Type': 'text/html; charset=utf-8',
+  'Content-Security-Policy': [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'unsafe-inline'",
+    "img-src 'self' data:",
+    "connect-src 'self'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; '),
+};
 
 function adminJson(body: unknown, status: number = 200): Response {
   return Response.json(body, { status, headers: ADMIN_HEADERS });
@@ -350,10 +369,7 @@ function accessRequiredPage(url: URL): Response {
 </body>
 </html>`;
 
-  return new Response(html, {
-    status: 403,
-    headers: { ...ADMIN_HEADERS, 'Content-Type': 'text/html; charset=utf-8' },
-  });
+  return new Response(html, { status: 403, headers: HTML_HEADERS });
 }
 
 async function handleAddSite(request: Request, env: Env, url: URL): Promise<Response> {
@@ -411,9 +427,7 @@ async function routeAdmin(request: Request, env: Env, url: URL, access: Cloudfla
   const method = request.method;
 
   if (method === 'GET' && pathname === '/dashboard') {
-    return new Response(renderDashboardHtml(), {
-      headers: { ...ADMIN_HEADERS, 'Content-Type': 'text/html; charset=utf-8' },
-    });
+    return new Response(renderDashboardHtml(), { headers: HTML_HEADERS });
   }
 
   if (method === 'GET' && pathname === '/dashboard/api/me') {
@@ -439,7 +453,7 @@ async function routeAdmin(request: Request, env: Env, url: URL, access: Cloudfla
 async function handleAdmin(request: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response> {
   // ctx.access is set only when Cloudflare Access authenticated this request; fail closed otherwise.
   const access = ctx.access;
-  if (!access) {
+  if (!access || (env.ACCESS_AUD && access.aud !== env.ACCESS_AUD)) {
     if (url.pathname.startsWith('/dashboard/api/')) {
       return adminJson(
         { error: 'This dashboard is protected by Cloudflare Access. Set up an Access application for /dashboard.' },
