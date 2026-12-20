@@ -210,7 +210,7 @@ Dashboard API (Cloudflare Access only): `GET /dashboard/api/breakdown?site=&peri
 `24h`, `7d`, `30d`, `90d`, `12mo`. `tz` is the viewer's offset in minutes east of UTC (Jakarta is
 `420`, range -720 to 840, default `0`); days, hours and months are counted in that time zone. One
 offset covers the whole period, so where clocks change for summer time, older events can sit one
-hour off in the hour grid. The breakdown JSON includes the previous period as a second series (`series.previous`), a weekday by
+hour off: in the hour grid, and near midnight on the next or previous day. The breakdown JSON includes the previous period as a second series (`series.previous`), a weekday by
 hour grid (`hours`), a time-on-page histogram (`engagement`) and short written notes
 (`insights`).
 
