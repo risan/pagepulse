@@ -1,4 +1,4 @@
-import type { Env, Site } from './types';
+import type { Env, Period, Site } from './types';
 import {
   CORS_HEADERS,
   classifyReferrer,
@@ -401,7 +401,28 @@ async function handleAddSite(request: Request, env: Env, url: URL): Promise<Resp
   return adminJson({ site }, 201);
 }
 
-async function handleBreakdown(url: URL, env: Env): Promise<Response> {
+// Breakdowns are cached per data center to save D1 reads when the dashboard is reloaded.
+const BREAKDOWN_CACHE_SECONDS: Record<Period, number> = {
+  '24h': 60,
+  '7d': 60,
+  '30d': 600,
+  '90d': 600,
+  '12mo': 600,
+};
+
+/**
+ * A synthetic GET key under /dashboard, so it can only ever be reached through the Access gate.
+ */
+export function breakdownCacheKey(origin: string, site: string, period: Period, page: string | null): Request {
+  const query = new URLSearchParams({ site, period, page: page ?? '' });
+  return new Request(`${origin}/dashboard/api/breakdown/cache?${query.toString()}`);
+}
+
+function breakdownResponse(body: BodyInit | null): Response {
+  return new Response(body, { headers: { ...ADMIN_HEADERS, 'Content-Type': 'application/json' } });
+}
+
+async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
   const siteParam = sanitizeString(url.searchParams.get('site'), 253);
   if (!siteParam) {
     return adminJson({ error: 'Missing site' }, 400);
@@ -412,17 +433,40 @@ async function handleBreakdown(url: URL, env: Env): Promise<Response> {
     return adminJson({ error: 'Unknown period' }, 400);
   }
 
+  const page = sanitizeSlug(url.searchParams.get('page')) || null;
+  const cache = typeof caches === 'undefined' ? null : caches.default;
+  const cacheKey = breakdownCacheKey(url.origin, siteParam, period, page);
+  const cached = await cache?.match(cacheKey);
+  if (cached) {
+    return breakdownResponse(cached.body);
+  }
+
   const site = await findSite(env.DB, siteParam);
   if (!site) {
     return adminJson({ error: 'Unknown site' }, 404);
   }
 
-  const page = sanitizeSlug(url.searchParams.get('page')) || null;
-  const breakdown = await getBreakdown(env.DB, site.id, period, page);
-  return adminJson(breakdown);
+  const body = JSON.stringify(await getBreakdown(env.DB, site.id, period, page));
+  if (cache) {
+    const entry = new Response(body, {
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': `public, max-age=${BREAKDOWN_CACHE_SECONDS[period]}`,
+      },
+    });
+    ctx.waitUntil(cache.put(cacheKey, entry));
+  }
+
+  return breakdownResponse(body);
 }
 
-async function routeAdmin(request: Request, env: Env, url: URL, access: CloudflareAccessContext): Promise<Response> {
+async function routeAdmin(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  url: URL,
+  access: CloudflareAccessContext
+): Promise<Response> {
   const { pathname } = url;
   const method = request.method;
 
@@ -444,7 +488,7 @@ async function routeAdmin(request: Request, env: Env, url: URL, access: Cloudfla
   }
 
   if (method === 'GET' && pathname === '/dashboard/api/breakdown') {
-    return handleBreakdown(url, env);
+    return handleBreakdown(url, env, ctx);
   }
 
   return adminJson({ error: 'Not found' }, 404);
@@ -465,7 +509,7 @@ async function handleAdmin(request: Request, env: Env, ctx: ExecutionContext, ur
   }
 
   try {
-    return await routeAdmin(request, env, url, access);
+    return await routeAdmin(request, env, ctx, url, access);
   } catch (err) {
     console.error(err);
     return adminJson({ error: 'Internal error' }, 500);

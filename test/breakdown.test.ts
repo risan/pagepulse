@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:test';
 import schemaV1 from './fixtures/schema-v1.sql?raw';
 import migrationV2 from '../migrations/0002_v2.sql?raw';
-import type { Breakdown } from '../src/types';
+import { breakdownCacheKey } from '../src/index';
+import type { Breakdown, Period } from '../src/types';
 import { call, devAccess, resetDb, runSql } from './helpers';
 
 const BASE = 'https://stats.example.com';
@@ -56,7 +57,15 @@ async function seed(rows: Seed[]): Promise<void> {
   );
 }
 
+// Each test seeds its own data, so drop any breakdown a previous test left in the cache.
+async function purgeCachedBreakdown(query: string): Promise<void> {
+  const params = new URLSearchParams(query);
+  const key = breakdownCacheKey(BASE, params.get('site') ?? '', (params.get('period') ?? '7d') as Period, params.get('page'));
+  await caches.default.delete(key);
+}
+
 async function breakdown(query: string): Promise<Breakdown> {
+  await purgeCachedBreakdown(query);
   const response = await call(new Request(`${BASE}/dashboard/api/breakdown?${query}`), devAccess());
   expect(response.status).toBe(200);
   return response.json<Breakdown>();
@@ -308,8 +317,51 @@ describe('after the v1 upgrade (AC9)', () => {
     );
     expect(response.status).toBe(200);
 
+    await purgeCachedBreakdown('site=risanb.com&period=24h');
     const data = await call(new Request(`${BASE}/dashboard/api/breakdown?site=risanb.com&period=24h`), devAccess());
     const { summary } = await data.json<Breakdown>();
     expect(summary).toMatchObject({ views: 1, visitors: 1, likes: 1 });
+  });
+});
+
+describe('breakdown cache', () => {
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+    await purgeCachedBreakdown('site=example.com&period=30d');
+  });
+
+  it('serves a repeated breakdown from the cache, still no-store for the browser', async () => {
+    const url = `${BASE}/dashboard/api/breakdown?site=example.com&period=30d`;
+    await seed([{ ago: HOUR, hash: 'a' }]);
+
+    const first = await call(new Request(url), devAccess());
+    expect(first.headers.get('Cache-Control')).toBe('no-store');
+    expect((await first.json<Breakdown>()).summary.views).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    await seed([{ ago: HOUR, hash: 'b' }]);
+    const second = await call(new Request(url), devAccess());
+    expect(second.headers.get('Cache-Control')).toBe('no-store');
+    expect(second.headers.get('X-Frame-Options')).toBe('DENY');
+    expect((await second.json<Breakdown>()).summary.views).toBe(1);
+  });
+
+  it('checks Access before the cache', async () => {
+    const url = `${BASE}/dashboard/api/breakdown?site=example.com&period=30d`;
+    await call(new Request(url), devAccess());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect((await call(new Request(url))).status).toBe(403);
+  });
+
+  it('never caches an error', async () => {
+    const url = `${BASE}/dashboard/api/breakdown?site=later.com&period=30d`;
+    await purgeCachedBreakdown('site=later.com&period=30d');
+    expect((await call(new Request(url), devAccess())).status).toBe(404);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('later.com', 'Later', 'later.com')").run();
+    expect((await call(new Request(url), devAccess())).status).toBe(200);
   });
 });
