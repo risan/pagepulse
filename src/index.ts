@@ -1,3 +1,4 @@
+import { breakdownCacheKey } from './cache';
 import type { Env, Period, Site } from './types';
 import {
   CORS_HEADERS,
@@ -8,6 +9,7 @@ import {
   normalizeDomain,
   originMatchesDomain,
   parsePeriod,
+  parseTzOffset,
   parseUserAgent,
   readJsonBody,
   sanitizePath,
@@ -412,17 +414,6 @@ const BREAKDOWN_CACHE_SECONDS: Record<Period, number> = {
   '12mo': 600,
 };
 
-// Bump when the breakdown JSON changes shape, so a deploy never serves an old cached shape.
-export const BREAKDOWN_CACHE_VERSION = 'v2';
-
-/**
- * A synthetic GET key under /dashboard, so it can only ever be reached through the Access gate.
- */
-export function breakdownCacheKey(origin: string, site: string, period: Period, page: string | null): Request {
-  const query = new URLSearchParams({ site, period, page: page ?? '' });
-  return new Request(`${origin}/dashboard/api/breakdown/cache/${BREAKDOWN_CACHE_VERSION}?${query.toString()}`);
-}
-
 function breakdownResponse(body: BodyInit | null): Response {
   return new Response(body, { headers: { ...ADMIN_HEADERS, 'Content-Type': 'application/json' } });
 }
@@ -438,9 +429,14 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
     return adminJson({ error: 'Unknown period' }, 400);
   }
 
+  const tzOffset = parseTzOffset(url.searchParams.get('tz'));
+  if (tzOffset === null) {
+    return adminJson({ error: 'Unknown time zone' }, 400);
+  }
+
   const page = sanitizeSlug(url.searchParams.get('page')) || null;
   const cache = typeof caches === 'undefined' ? null : caches.default;
-  const cacheKey = breakdownCacheKey(url.origin, siteParam, period, page);
+  const cacheKey = breakdownCacheKey(url.origin, siteParam, period, page, tzOffset);
   const cached = await cache?.match(cacheKey);
   if (cached) {
     return breakdownResponse(cached.body);
@@ -451,7 +447,7 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
     return adminJson({ error: 'Unknown site' }, 404);
   }
 
-  const body = JSON.stringify(await getBreakdown(env.DB, site.id, period, page));
+  const body = JSON.stringify(await getBreakdown(env.DB, site.id, period, page, new Date(), tzOffset));
   if (cache) {
     const entry = new Response(body, {
       headers: {

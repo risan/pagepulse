@@ -31,14 +31,57 @@ export interface Totals {
 
 export type Granularity = 'hour' | 'day' | 'month';
 
+export interface SeriesPoint {
+  bucket: string;
+  visitors: number;
+  views: number;
+  likes: number;
+  bounce_rate: number | null;
+  avg_engaged_seconds: number | null;
+  views_per_visitor: number | null;
+}
+
+export interface TopSource {
+  name: string;
+  channel: SourceGroup;
+  views: number;
+}
+
+export interface Insight {
+  kind:
+    | 'peak'
+    | 'new_source'
+    | 'rising_page'
+    | 'ai_assistants'
+    | 'deep_read'
+    | 'channel_shift'
+    | 'fading_page'
+    | 'device_gap'
+    | 'channel_gap'
+    | 'top_page_share'
+    | 'quick_exits'
+    | 'best_time';
+  tone: 'good' | 'bad' | 'neutral';
+  // A short opener the page shows in bold; it ends with a period.
+  lead: string;
+  text: string;
+  // A slug: the page links the note to that page's view.
+  page?: string;
+}
+
 export interface Breakdown {
   site: string;
   period: Period;
   page: string | null;
   range: { from: string; to: string };
+  tz_offset: number;
   summary: Totals & { pages: number; live_visitors: number };
   previous: Totals;
-  series: { granularity: Granularity; points: { bucket: string; views: number; visitors: number }[] };
+  series: {
+    granularity: Granularity;
+    points: (SeriesPoint & { top_source: TopSource | null })[];
+    previous: SeriesPoint[];
+  };
   pages: {
     slug: string;
     path: string;
@@ -46,13 +89,26 @@ export interface Breakdown {
     visitors: number;
     avg_engaged_seconds: number | null;
     likes: number;
+    previous_views: number;
   }[];
-  channels: { channel: string; views: number }[];
-  referrers: { name: string; channel: string; views: number }[];
+  channels: {
+    channel: SourceGroup;
+    views: number;
+    visitors: number;
+    avg_engaged_seconds: number | null;
+    previous_views: number;
+  }[];
+  referrers: { name: string; channel: SourceGroup; views: number; previous_views: number }[];
+  hours: { day: number; hour: number; views: number }[];
+  engagement: {
+    bins: { label: string; min_seconds: number; max_seconds: number | null; views: number }[];
+    total: number;
+  };
   campaigns: { source: string; medium: string | null; campaign: string | null; views: number }[];
   countries: { code: string; views: number }[];
   cities: { city: string; country: string; views: number }[];
   browsers: { name: string; views: number }[];
   operating_systems: { name: string; views: number }[];
-  devices: { name: string; views: number }[];
+  devices: { name: string; views: number; avg_engaged_seconds: number | null }[];
+  insights: Insight[];
 }
