@@ -8,6 +8,7 @@ import {
   isBotOrPrefetch,
   normalizeDomain,
   originMatchesDomain,
+  parsePageParam,
   parsePeriod,
   parseTzOffset,
   parseUserAgent,
@@ -30,6 +31,7 @@ import {
   recordEngagement,
   recordLikeEvent,
   recordViewEvent,
+  resolvePageSlug,
   type EventContext,
 } from './db';
 import { dashboardFontResponse, renderDashboardHtml } from './dashboard';
@@ -434,9 +436,10 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
     return adminJson({ error: 'Unknown time zone' }, 400);
   }
 
-  const page = sanitizeSlug(url.searchParams.get('page')) || null;
+  const pageParam = parsePageParam(url.searchParams.get('page'));
+  const cachePage = pageParam ? pageParam.path ?? pageParam.slug : null;
   const cache = typeof caches === 'undefined' ? null : caches.default;
-  const cacheKey = breakdownCacheKey(url.origin, siteParam, period, page, tzOffset);
+  const cacheKey = breakdownCacheKey(url.origin, siteParam, period, cachePage, tzOffset);
   const cached = await cache?.match(cacheKey);
   if (cached) {
     return breakdownResponse(cached.body);
@@ -447,7 +450,13 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
     return adminJson({ error: 'Unknown site' }, 404);
   }
 
-  const body = JSON.stringify(await getBreakdown(env.DB, site.id, period, page, new Date(), tzOffset));
+  const now = new Date();
+  let page = pageParam?.slug ?? null;
+  if (pageParam?.path) {
+    page = (await resolvePageSlug(env.DB, site.id, period, pageParam.path, now, tzOffset)) ?? pageParam.slug;
+  }
+
+  const body = JSON.stringify(await getBreakdown(env.DB, site.id, period, page, now, tzOffset));
   if (cache) {
     const entry = new Response(body, {
       headers: {

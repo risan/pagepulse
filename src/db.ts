@@ -350,6 +350,31 @@ function toTotals(totals: TotalsRow, bounce: BounceRow): Totals {
 }
 
 /**
+ * Finds the stored slug for a pasted page path within the current and previous windows,
+ * matching with or without a trailing slash.
+ */
+export async function resolvePageSlug(
+  db: D1Database,
+  site: string,
+  period: Period,
+  path: string,
+  now: Date = new Date(),
+  tzOffsetMinutes: number = 0
+): Promise<string | null> {
+  const window = periodWindow(period, now, tzOffsetMinutes);
+  const altPath = path === '/' ? '/' : path.endsWith('/') ? path.slice(0, -1) : `${path}/`;
+  const row = await db
+    .prepare(
+      `SELECT slug FROM events
+      WHERE site = ?1 AND created_at >= ?2 AND created_at < ?3 AND type = 'view' AND path IN (?4, ?5)
+      ORDER BY created_at DESC LIMIT 1`
+    )
+    .bind(site, sqlDateTime(window.previousFrom), sqlDateTime(window.end), path, altPath)
+    .first<{ slug: string }>();
+  return row?.slug ?? null;
+}
+
+/**
  * Every statement filters ?1 site, ?2 window start, ?3 window end and, with a page filter, ?4 slug.
  */
 export async function getBreakdown(
@@ -405,15 +430,16 @@ export async function getBreakdown(
     FROM events WHERE ${where}
     GROUP BY bucket`;
 
-  // A visitor who returns on another day counts once in each bucket. With a page filter, a bucket
-  // counts only the visitors who viewed that page in it.
-  const pageInBucket = page ? ` HAVING SUM(CASE WHEN slug = ?4 THEN 1 ELSE 0 END) > 0` : '';
+  // Each visitor is placed in the bucket of their first view (or first view of the filtered page),
+  // so a multi-page visit spanning buckets does not count as a bounce in each bucket.
+  const firstViewTime = page ? 'MIN(CASE WHEN slug = ?4 THEN created_at END)' : 'MIN(created_at)';
+  const firstBucket = `strftime('${SQL_BUCKET_FORMATS[window.granularity]}', ${firstViewTime}, ${localTime})`;
   const seriesBounceSql = `
     SELECT bucket, COUNT(*) AS visitors, COALESCE(SUM(CASE WHEN n = 1 THEN 1 ELSE 0 END), 0) AS bounced
     FROM (
-      SELECT ${bucket} AS bucket, visitor_hash, COUNT(*) AS n FROM events
+      SELECT ${firstBucket} AS bucket, visitor_hash, COUNT(*) AS n FROM events
       WHERE ${inWindow} AND type = 'view' AND visitor_hash IS NOT NULL${pageVisitors}
-      GROUP BY bucket, visitor_hash${pageInBucket}
+      GROUP BY visitor_hash
     )
     GROUP BY bucket`;
 

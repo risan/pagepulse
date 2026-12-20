@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyReferrer, parseUserAgent, referrerName } from '../src/utils';
+import { classifyReferrer, parsePageParam, parseUserAgent, referrerName } from '../src/utils';
 
 const UA = {
   iphoneSafari:
@@ -172,5 +172,36 @@ describe('classifyReferrer', () => {
     expect(referrerName('mastodon.online')).toBe('Mastodon');
     expect(classifyReferrer('https://duckduckgo.com/', site).group).toBe('search');
     expect(classifyReferrer('https://yandex.ru/', site).group).toBe('search');
+  });
+});
+
+describe('parsePageParam', () => {
+  it('returns null for empty input', () => {
+    expect(parsePageParam(null)).toBeNull();
+    expect(parsePageParam('')).toBeNull();
+    expect(parsePageParam('   ')).toBeNull();
+    expect(parsePageParam('???')).toBeNull();
+    expect(parsePageParam('https://')).toBeNull();
+    expect(parsePageParam('http://[invalid')).toBeNull();
+  });
+
+  it('keeps plain slugs without a path lookup', () => {
+    expect(parsePageParam('sqlite-is-enough')).toEqual({ slug: 'sqlite-is-enough', path: null });
+    expect(parsePageParam('Blog/Post')).toEqual({ slug: 'blog/post', path: null });
+    expect(parsePageParam('my-post/')).toEqual({ slug: 'my-post', path: null });
+  });
+
+  it('normalizes pasted paths and URLs', () => {
+    expect(parsePageParam('/posts/sqlite-is-enough/')).toEqual({
+      slug: 'posts/sqlite-is-enough',
+      path: '/posts/sqlite-is-enough/',
+    });
+    expect(parsePageParam('//posts/x/?a=1#b')).toEqual({ slug: 'posts/x', path: '/posts/x/' });
+    expect(parsePageParam('https://example.com/posts/sqlite-is-enough/?utm=1#top')).toEqual({
+      slug: 'posts/sqlite-is-enough',
+      path: '/posts/sqlite-is-enough/',
+    });
+    expect(parsePageParam('/')).toEqual({ slug: 'index', path: '/' });
+    expect(parsePageParam('https://example.com/')).toEqual({ slug: 'index', path: '/' });
   });
 });

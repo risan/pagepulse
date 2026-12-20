@@ -71,6 +71,7 @@ describe('dashboard HTML (AC2, R5)', () => {
       'How long they stay',
       'Your Access session expired. Reload the page to sign in again.',
       'Add ?utm_source=newsletter to a link to see it as a campaign.',
+      'partial before',
     ]) {
       expect(html).toContain(text);
     }
