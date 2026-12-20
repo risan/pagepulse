@@ -31,6 +31,22 @@ export interface Totals {
 
 export type Granularity = 'hour' | 'day' | 'month';
 
+export interface SeriesPoint {
+  bucket: string;
+  visitors: number;
+  views: number;
+  likes: number;
+  bounce_rate: number | null;
+  avg_engaged_seconds: number | null;
+  views_per_visitor: number | null;
+}
+
+export interface TopSource {
+  name: string;
+  channel: SourceGroup;
+  views: number;
+}
+
 export interface Breakdown {
   site: string;
   period: Period;
@@ -39,7 +55,11 @@ export interface Breakdown {
   tz_offset: number;
   summary: Totals & { pages: number; live_visitors: number };
   previous: Totals;
-  series: { granularity: Granularity; points: { bucket: string; views: number; visitors: number }[] };
+  series: {
+    granularity: Granularity;
+    points: (SeriesPoint & { top_source: TopSource | null })[];
+    previous: SeriesPoint[];
+  };
   pages: {
     slug: string;
     path: string;

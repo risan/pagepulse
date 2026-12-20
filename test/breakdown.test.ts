@@ -13,7 +13,8 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 interface Seed {
-  ago: number;
+  ago?: number;
+  at?: string;
   type?: 'view' | 'like';
   slug?: string;
   hash?: string | null;
@@ -52,7 +53,7 @@ async function seed(rows: Seed[]): Promise<void> {
         row.utm?.[0] ?? null,
         row.utm?.[1] ?? null,
         row.utm?.[2] ?? null,
-        sqlTime(new Date(now - row.ago))
+        row.at ?? sqlTime(new Date(now - (row.ago ?? 0)))
       )
     )
   );
@@ -259,8 +260,8 @@ describe('GET /dashboard/api/breakdown', () => {
     const week = await breakdown('site=example.com&period=7d');
     const points = week.series.points;
     expect(points).toHaveLength(7);
-    expect(points[6]).toEqual({ bucket: new Date().toISOString().slice(0, 10), views: 3, visitors: 2 });
-    expect(points[3]).toEqual({ bucket: new Date(Date.now() - 3 * DAY).toISOString().slice(0, 10), views: 1, visitors: 1 });
+    expect(points[6]).toMatchObject({ bucket: new Date().toISOString().slice(0, 10), views: 3, visitors: 2 });
+    expect(points[3]).toMatchObject({ bucket: new Date(Date.now() - 3 * DAY).toISOString().slice(0, 10), views: 1, visitors: 1 });
     expect(points.reduce((sum, p) => sum + p.views, 0)).toBe(4);
 
     const day = await breakdown('site=example.com&period=24h');
@@ -304,6 +305,138 @@ describe('GET /dashboard/api/breakdown', () => {
     expect(summary.likes).toBe(5);
     expect(summary.visitors).toBe(1);
     expect(summary.views).toBe(2);
+  });
+});
+
+describe('series', () => {
+  const now = new Date('2026-12-20T12:00:00Z');
+
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+  });
+
+  it('gives every metric per bucket, with zeros and nulls for an empty bucket', async () => {
+    await seed([
+      { at: '2026-12-20 09:00:00', hash: 'a', engaged: 30_000 },
+      { at: '2026-12-20 09:05:00', hash: 'a', engaged: 0 },
+      { at: '2026-12-20 10:00:00', hash: 'b', engaged: 10_000 },
+      { at: '2026-12-20 10:30:00', hash: null },
+      { at: '2026-12-20 11:00:00', type: 'like', value: 3 },
+      { at: '2026-12-18 08:00:00', hash: 'c' },
+    ]);
+
+    const { series } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(series.points.map((p) => p.bucket)).toEqual([
+      '2026-12-14',
+      '2026-12-15',
+      '2026-12-16',
+      '2026-12-17',
+      '2026-12-18',
+      '2026-12-19',
+      '2026-12-20',
+    ]);
+    expect(series.points[6]).toMatchObject({
+      views: 4,
+      visitors: 2,
+      likes: 3,
+      bounce_rate: 0.5,
+      avg_engaged_seconds: 20,
+      views_per_visitor: 1.5,
+    });
+    expect(series.points[4]).toMatchObject({
+      views: 1,
+      visitors: 1,
+      likes: 0,
+      bounce_rate: 1,
+      avg_engaged_seconds: null,
+      views_per_visitor: 1,
+    });
+    expect(series.points[5]).toMatchObject({
+      views: 0,
+      visitors: 0,
+      likes: 0,
+      bounce_rate: null,
+      avg_engaged_seconds: null,
+      views_per_visitor: null,
+    });
+  });
+
+  it('counts a visitor who returns on another day as a bounce on each day', async () => {
+    await seed([
+      { at: '2026-12-19 09:00:00', hash: 'a' },
+      { at: '2026-12-20 09:00:00', hash: 'a' },
+    ]);
+
+    const { series } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(series.points[5].bounce_rate).toBe(1);
+    expect(series.points[6].bounce_rate).toBe(1);
+  });
+
+  it('aligns the previous series by index, one window earlier', async () => {
+    await seed([
+      { at: '2026-12-20 09:00:00', hash: 'a' },
+      { at: '2026-12-13 09:00:00', hash: 'b', engaged: 4000 },
+      { at: '2026-12-13 10:00:00', hash: 'c' },
+      { at: '2026-12-13 11:00:00', type: 'like', value: 2 },
+      { at: '2026-12-07 09:00:00', hash: 'd' },
+    ]);
+
+    const { series } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(series.previous).toHaveLength(7);
+    expect(series.previous.map((p) => p.bucket)).toEqual([
+      '2026-12-07',
+      '2026-12-08',
+      '2026-12-09',
+      '2026-12-10',
+      '2026-12-11',
+      '2026-12-12',
+      '2026-12-13',
+    ]);
+    expect(series.previous[6]).toMatchObject({
+      views: 2,
+      visitors: 2,
+      likes: 2,
+      bounce_rate: 1,
+      avg_engaged_seconds: 4,
+      views_per_visitor: 1,
+    });
+    expect(series.previous[0]).toMatchObject({ views: 1, visitors: 1 });
+    expect(series.previous[3]).toMatchObject({ views: 0, bounce_rate: null });
+    expect('top_source' in series.previous[6]).toBe(false);
+  });
+
+  it('names the biggest source of each bucket, merging names and skipping internal traffic', async () => {
+    await seed([
+      { at: '2026-12-17 09:00:00', referrer: 'news.ycombinator.com', group: 'social' },
+      { at: '2026-12-17 09:01:00', referrer: 'news.ycombinator.com', group: 'social' },
+      { at: '2026-12-17 09:02:00', referrer: 't.co', group: 'social' },
+      { at: '2026-12-17 09:03:00', referrer: 'twitter.com', group: 'social' },
+      { at: '2026-12-17 09:04:00', referrer: 'twitter.com', group: 'social' },
+      ...Array.from({ length: 5 }, (_, i) => ({
+        at: `2026-12-17 10:0${i}:00`,
+        referrer: 'internal',
+        group: 'internal',
+      })),
+      { at: '2026-12-16 09:00:00' },
+      { at: '2026-12-16 09:01:00', type: 'like' as const, referrer: 'x.com', group: 'social' },
+      { at: '2026-12-15 09:00:00', referrer: 'internal', group: 'internal' },
+      { at: '2026-12-14 09:00:00', referrer: 'chatgpt.com', group: 'ai' },
+      { at: '2026-12-14 09:01:00', referrer: 'other', group: 'other' },
+      { at: '2026-12-14 09:02:00', referrer: 'other', group: 'other' },
+    ]);
+
+    const { series } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+    const sources = Object.fromEntries(series.points.map((p) => [p.bucket, p.top_source]));
+
+    expect(sources['2026-12-17']).toEqual({ name: 'X', channel: 'social', views: 3 });
+    expect(sources['2026-12-16']).toEqual({ name: 'Direct', channel: 'direct', views: 1 });
+    expect(sources['2026-12-15']).toBeNull();
+    expect(sources['2026-12-14']).toEqual({ name: 'Other websites', channel: 'other', views: 2 });
+    expect(sources['2026-12-18']).toBeNull();
   });
 });
 

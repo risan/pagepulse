@@ -61,6 +61,16 @@ const KNOWN_REFERRERS: KnownReferrer[] = [
   },
 ];
 
+export const CHANNEL_LABELS: Record<SourceGroup, string> = {
+  direct: 'Direct',
+  internal: 'Internal',
+  search: 'Search',
+  social: 'Social',
+  ai: 'AI assistants',
+  campaign: 'Campaigns',
+  other: 'Other websites',
+};
+
 function stripWww(host: string): string {
   return host.toLowerCase().replace(/^www\./, '');
 }
