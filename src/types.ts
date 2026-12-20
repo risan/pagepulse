@@ -47,6 +47,28 @@ export interface TopSource {
   views: number;
 }
 
+export interface Insight {
+  kind:
+    | 'peak'
+    | 'new_source'
+    | 'rising_page'
+    | 'ai_assistants'
+    | 'deep_read'
+    | 'channel_shift'
+    | 'fading_page'
+    | 'device_gap'
+    | 'channel_gap'
+    | 'top_page_share'
+    | 'quick_exits'
+    | 'best_time';
+  tone: 'good' | 'bad' | 'neutral';
+  // A short opener the page shows in bold; it ends with a period.
+  lead: string;
+  text: string;
+  // A slug: the page links the note to that page's view.
+  page?: string;
+}
+
 export interface Breakdown {
   site: string;
   period: Period;
@@ -70,13 +92,13 @@ export interface Breakdown {
     previous_views: number;
   }[];
   channels: {
-    channel: string;
+    channel: SourceGroup;
     views: number;
     visitors: number;
     avg_engaged_seconds: number | null;
     previous_views: number;
   }[];
-  referrers: { name: string; channel: string; views: number; previous_views: number }[];
+  referrers: { name: string; channel: SourceGroup; views: number; previous_views: number }[];
   hours: { day: number; hour: number; views: number }[];
   engagement: {
     bins: { label: string; min_seconds: number; max_seconds: number | null; views: number }[];
@@ -88,4 +110,5 @@ export interface Breakdown {
   browsers: { name: string; views: number }[];
   operating_systems: { name: string; views: number }[];
   devices: { name: string; views: number; avg_engaged_seconds: number | null }[];
+  insights: Insight[];
 }

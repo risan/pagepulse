@@ -621,6 +621,44 @@ describe('hours and engagement', () => {
   });
 });
 
+describe('insights', () => {
+  const now = new Date('2026-12-20T12:00:00Z');
+
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+  });
+
+  it('is an empty list for a new site', async () => {
+    expect((await getBreakdown(env.DB, 'example.com', '7d', null, now)).insights).toEqual([]);
+  });
+
+  it('finds a fading page from the previous window’s top pages', async () => {
+    await seed([
+      ...Array.from({ length: 25 }, (_, i) => ({ at: '2026-12-10 09:00:00', hash: `p${i}`, slug: 'old-post' })),
+      { at: '2026-12-19 09:00:00', hash: 'a', slug: 'home' },
+    ]);
+
+    const { insights } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(insights).toEqual([
+      {
+        kind: 'fading_page',
+        tone: 'bad',
+        lead: 'Fading: /old-post/.',
+        text: 'Views fell from 25 to 0.',
+        page: 'old-post',
+      },
+    ]);
+  });
+
+  it('is part of the HTTP response', async () => {
+    const data = await breakdown('site=example.com&period=7d');
+
+    expect(data.insights).toEqual([]);
+  });
+});
+
 describe('time zone', () => {
   const now = new Date('2026-12-20T22:00:00Z');
 

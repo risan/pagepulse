@@ -1,4 +1,5 @@
 import type { Breakdown, Granularity, Period, SeriesPoint, Site, SourceGroup, Totals, TopSource } from './types';
+import { buildInsights, type PreviousPage } from './insights';
 import { CHANNEL_LABELS, periodWindow, randomHex, referrerName, sqlDateTime } from './utils';
 
 export async function getRegisteredSites(db: D1Database): Promise<Site[]> {
@@ -499,6 +500,10 @@ export async function getBreakdown(
       SELECT COALESCE(referrer, 'other') AS referrer, COUNT(*) AS views
       FROM events WHERE ${views} AND source_group NOT IN ('internal', 'direct')
       GROUP BY 1 ORDER BY views DESC LIMIT 500`),
+    previousTopPages: previousWindow(`
+      SELECT slug, MAX(path) AS path, COUNT(*) AS views
+      FROM events WHERE ${views}
+      GROUP BY slug ORDER BY views DESC, slug ASC LIMIT 20`),
     hours: current(`
       SELECT CAST(strftime('%w', created_at, ${localTime}) AS INTEGER) AS weekday,
         CAST(strftime('%H', created_at, ${localTime}) AS INTEGER) AS hour,
@@ -555,7 +560,7 @@ export async function getBreakdown(
   }>('pages').map(({ avg_engaged_ms, ...rest }) => ({ ...rest, avg_engaged_seconds: seconds(avg_engaged_ms) }));
 
   const channels = rows<{
-    channel: string;
+    channel: SourceGroup;
     views: number;
     visitors: number;
     avg_engaged_ms: number | null;
@@ -568,8 +573,8 @@ export async function getBreakdown(
     previousReferrerViews.set(name, (previousReferrerViews.get(name) ?? 0) + row.views);
   }
 
-  const referrers = new Map<string, { name: string; channel: string; views: number; previous_views: number }>();
-  for (const row of rows<{ referrer: string; source_group: string; views: number }>('referrers')) {
+  const referrers = new Map<string, { name: string; channel: SourceGroup; views: number; previous_views: number }>();
+  for (const row of rows<{ referrer: string; source_group: SourceGroup; views: number }>('referrers')) {
     const name = referrerName(row.referrer);
     const entry = referrers.get(name);
     if (entry) {
@@ -597,7 +602,7 @@ export async function getBreakdown(
 
   const summaryTotals = toTotals(totals, bounce);
 
-  return {
+  const breakdown: Omit<Breakdown, 'insights'> = {
     site,
     period,
     page,
@@ -626,4 +631,6 @@ export async function getBreakdown(
       ({ avg_engaged_ms, ...rest }) => ({ ...rest, avg_engaged_seconds: seconds(avg_engaged_ms) })
     ),
   };
+
+  return { ...breakdown, insights: buildInsights(breakdown, rows<PreviousPage>('previousTopPages')) };
 }
