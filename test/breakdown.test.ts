@@ -140,7 +140,7 @@ describe('GET /dashboard/api/breakdown', () => {
     expect(data.scroll.bins).toHaveLength(4);
     expect(data.insights).toEqual([]);
     expect(new Date(data.range.from).getTime()).toBeLessThan(new Date(data.range.to).getTime());
-    for (const list of [data.pages, data.channels, data.referrers, data.campaigns, data.countries, data.cities, data.browsers, data.operating_systems, data.devices]) {
+    for (const list of [data.pages, data.entry_pages, data.channels, data.referrers, data.campaigns, data.countries, data.cities, data.browsers, data.operating_systems, data.devices]) {
       expect(list).toEqual([]);
     }
   });
@@ -270,8 +270,8 @@ describe('GET /dashboard/api/breakdown', () => {
     const { pages } = await breakdown('site=example.com&period=24h');
 
     expect(pages).toEqual([
-      { slug: 'home', path: '/home/', views: 3, visitors: 2, avg_engaged_seconds: null, avg_scroll_depth: null, likes: 0, previous_views: 0 },
-      { slug: 'post', path: '/post/', views: 1, visitors: 1, avg_engaged_seconds: 2, avg_scroll_depth: null, likes: 3, previous_views: 0 },
+      { slug: 'home', path: '/home/', views: 3, visitors: 2, timed_views: 0, avg_engaged_seconds: null, scroll_views: 0, avg_scroll_depth: null, likes: 0, previous_views: 0 },
+      { slug: 'post', path: '/post/', views: 1, visitors: 1, timed_views: 1, avg_engaged_seconds: 2, scroll_views: 0, avg_scroll_depth: null, likes: 3, previous_views: 0 },
     ]);
   });
 
@@ -355,7 +355,7 @@ describe('GET /dashboard/api/breakdown', () => {
     ]);
     expect(data.browsers).toEqual([{ name: 'Chrome', views: 3 }]);
     expect(data.operating_systems).toEqual([{ name: 'Windows', views: 3 }]);
-    expect(data.devices).toEqual([{ name: 'desktop', views: 3, avg_engaged_seconds: null }]);
+    expect(data.devices).toEqual([{ name: 'desktop', views: 3, timed_views: 0, avg_engaged_seconds: null }]);
   });
 
   it('sums like counts and counts visitors once (AC5, AC6)', async () => {
@@ -604,8 +604,8 @@ describe('lists compared with the previous period', () => {
     const { channels } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
 
     expect(channels).toEqual([
-      { channel: 'search', views: 3, visitors: 2, avg_engaged_seconds: 15, previous_views: 2 },
-      { channel: 'direct', views: 1, visitors: 1, avg_engaged_seconds: null, previous_views: 0 },
+      { channel: 'search', views: 3, visitors: 2, timed_views: 2, avg_engaged_seconds: 15, previous_views: 2 },
+      { channel: 'direct', views: 1, visitors: 1, timed_views: 0, avg_engaged_seconds: null, previous_views: 0 },
     ]);
   });
 
@@ -644,9 +644,213 @@ describe('lists compared with the previous period', () => {
     const { devices } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
 
     expect(devices).toEqual([
-      { name: 'desktop', views: 3, avg_engaged_seconds: 15 },
-      { name: 'mobile', views: 1, avg_engaged_seconds: null },
+      { name: 'desktop', views: 3, timed_views: 2, avg_engaged_seconds: 15 },
+      { name: 'mobile', views: 1, timed_views: 0, avg_engaged_seconds: null },
     ]);
+  });
+});
+
+describe('all-time and source filters', () => {
+  const now = new Date('2026-12-20T12:00:00Z');
+
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+  });
+
+  it('starts all-time months at the first event and has no previous period', async () => {
+    await seed([
+      { at: '2025-03-15 10:00:00', slug: 'old', hash: 'old' },
+      { at: '2026-02-01 10:00:00', slug: 'middle', hash: 'middle' },
+      { at: '2026-12-19 10:00:00', slug: 'current', hash: 'current' },
+    ]);
+
+    const data = await getBreakdown(env.DB, 'example.com', 'all', null, now);
+
+    expect(data.range).toEqual({ from: '1970-01-01T00:00:00.000Z', to: now.toISOString() });
+    expect(data.series.granularity).toBe('month');
+    expect(data.series.points.map(({ bucket }) => bucket)).toHaveLength(22);
+    expect(data.series.points[0].bucket).toBe('2025-03');
+    expect(data.series.points.at(-1)?.bucket).toBe('2026-12');
+    expect(data.series.previous).toEqual([]);
+    expect(data.previous).toMatchObject({ views: 0, likes: 0, visitors: 0, external_views: 0 });
+  });
+
+  it('keeps the current month as the only all-time bucket for an empty site', async () => {
+    const data = await getBreakdown(env.DB, 'example.com', 'all', null, now);
+
+    expect(data.series.points.map(({ bucket, views }) => ({ bucket, views }))).toEqual([{ bucket: '2026-12', views: 0 }]);
+    expect(data.series.previous).toEqual([]);
+  });
+
+  it('applies channel filters to current, previous, live, page, and source breakdowns', async () => {
+    await seed([
+      { at: '2026-12-20 11:59:00', slug: 'landing', hash: 'a', group: 'search', referrer: 'google.com', engaged: 15_000, scroll: 100 },
+      { at: '2026-12-20 11:58:00', slug: 'internal', hash: 'a', group: 'internal', referrer: 'example.com' },
+      { at: '2026-12-19 11:00:00', slug: 'landing', hash: 'a', group: 'search', referrer: 'google.com', scroll: 70 },
+      { at: '2026-12-10 10:00:00', slug: 'landing', hash: 'b', group: 'search', referrer: 'google.com' },
+      { at: '2026-12-20 11:57:00', slug: 'social', hash: 'c', group: 'social', referrer: 't.co' },
+      { at: '2026-12-20 11:56:00', slug: 'direct', hash: 'd', group: 'direct', referrer: 'direct' },
+      { at: '2026-12-20 11:55:00', type: 'like', slug: 'direct', group: 'direct', referrer: 'direct', value: 4 },
+    ]);
+
+    const data = await getBreakdown(env.DB, 'example.com', '7d', null, now, 0, { channel: 'search' });
+    const page = await getBreakdown(env.DB, 'example.com', '7d', 'landing', now, 0, { channel: 'search' });
+
+    expect(data.summary).toMatchObject({ views: 2, likes: 0, visitors: 1, external_views: 2, live_visitors: 1 });
+    expect(data.previous).toMatchObject({ views: 1, likes: 0, visitors: 1 });
+    expect(data.summary.bounce_rate).toBe(0);
+    expect(data.pages).toEqual([
+      {
+        slug: 'landing',
+        path: '/landing/',
+        views: 2,
+        visitors: 1,
+        timed_views: 1,
+        avg_engaged_seconds: 15,
+        scroll_views: 2,
+        avg_scroll_depth: 85,
+        likes: 0,
+        previous_views: 1,
+      },
+    ]);
+    expect(data.channels).toEqual([
+      { channel: 'search', views: 2, visitors: 1, timed_views: 1, avg_engaged_seconds: 15, previous_views: 1 },
+    ]);
+    expect(data.referrers).toEqual([{ name: 'Google', channel: 'search', views: 2, previous_views: 1 }]);
+    expect(data.devices).toEqual([{ name: 'desktop', views: 2, timed_views: 1, avg_engaged_seconds: 15 }]);
+    expect(data.series.points.at(-1)).toMatchObject({
+      bucket: '2026-12-20',
+      views: 1,
+      top_source: { name: 'Google', channel: 'search', views: 1 },
+      top_page: { slug: 'landing', path: '/landing/', views: 1 },
+    });
+    expect(page.summary.views).toBe(2);
+    expect(page.series.points.at(-1)?.top_page).toEqual({ slug: 'landing', path: '/landing/', views: 1 });
+
+    const direct = await getBreakdown(env.DB, 'example.com', '7d', null, now, 0, { channel: 'direct' });
+    expect(direct.summary).toMatchObject({ views: 1, likes: 0 });
+    expect(direct.pages[0].likes).toBe(0);
+  });
+
+  it('keeps entry page metrics to non-internal views and filters grouped referrers exactly', async () => {
+    await seed([
+      { at: '2026-12-20 11:00:00', slug: 'landing', hash: 'a', group: 'search', referrer: 'google.com', engaged: 10_000, scroll: 100 },
+      { at: '2026-12-20 11:01:00', slug: 'landing', hash: 'b', group: 'search', referrer: 'google.com', scroll: 50 },
+      { at: '2026-12-20 11:02:00', slug: 'landing', hash: 'c', group: 'internal', referrer: 'example.com', engaged: 60_000, scroll: 10 },
+      { at: '2026-12-20 11:03:00', slug: 'internal', hash: 'i1', group: 'internal', referrer: 'example.com' },
+      { at: '2026-12-20 11:04:00', slug: 'internal', hash: 'i2', group: 'internal', referrer: 'example.com' },
+      { at: '2026-12-20 11:05:00', slug: 'internal', hash: 'i3', group: 'internal', referrer: 'example.com' },
+      { at: '2026-12-20 11:06:00', slug: 'about', hash: 'd', group: 'direct', referrer: 'direct' },
+      { at: '2026-12-20 11:07:00', type: 'like', slug: 'landing', group: 'direct', referrer: 'direct', value: 5 },
+      { at: '2026-12-20 11:08:00', slug: 'reddit', hash: 'r', group: 'social', referrer: 'reddit.com', utm: ['google', null, 'weekly'] },
+      { at: '2026-12-20 11:09:00', slug: 'digest', hash: 'w', group: 'campaign', referrer: 'Weekly Digest' },
+      { at: '2026-12-20 11:10:00', slug: 'newsletter', hash: 'n', group: 'campaign', referrer: 'newsletter' },
+    ]);
+
+    const data = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+    const google = await getBreakdown(env.DB, 'example.com', '7d', null, now, 0, { referrer: 'Google' });
+    const digest = await getBreakdown(env.DB, 'example.com', '7d', null, now, 0, { referrer: 'Weekly Digest' });
+    const newsletter = await getBreakdown(env.DB, 'example.com', '7d', null, now, 0, { referrer: 'newsletter' });
+
+    expect(data.entry_pages).toEqual([
+      {
+        slug: 'landing',
+        path: '/landing/',
+        views: 2,
+        visitors: 2,
+        timed_views: 1,
+        avg_engaged_seconds: 10,
+        scroll_views: 2,
+        avg_scroll_depth: 75,
+        likes: 0,
+        previous_views: 0,
+      },
+      {
+        slug: 'about',
+        path: '/about/',
+        views: 1,
+        visitors: 1,
+        timed_views: 0,
+        avg_engaged_seconds: null,
+        scroll_views: 0,
+        avg_scroll_depth: null,
+        likes: 0,
+        previous_views: 0,
+      },
+      {
+        slug: 'digest',
+        path: '/digest/',
+        views: 1,
+        visitors: 1,
+        timed_views: 0,
+        avg_engaged_seconds: null,
+        scroll_views: 0,
+        avg_scroll_depth: null,
+        likes: 0,
+        previous_views: 0,
+      },
+      {
+        slug: 'newsletter',
+        path: '/newsletter/',
+        views: 1,
+        visitors: 1,
+        timed_views: 0,
+        avg_engaged_seconds: null,
+        scroll_views: 0,
+        avg_scroll_depth: null,
+        likes: 0,
+        previous_views: 0,
+      },
+      {
+        slug: 'reddit',
+        path: '/reddit/',
+        views: 1,
+        visitors: 1,
+        timed_views: 0,
+        avg_engaged_seconds: null,
+        scroll_views: 0,
+        avg_scroll_depth: null,
+        likes: 0,
+        previous_views: 0,
+      },
+    ]);
+    expect(google.summary.views).toBe(2);
+    expect(google.pages.map(({ slug }) => slug)).toEqual(['landing']);
+    expect(digest.summary.views).toBe(1);
+    expect(digest.pages[0].slug).toBe('digest');
+    expect(newsletter.summary.views).toBe(1);
+    expect(newsletter.pages[0].slug).toBe('newsletter');
+  });
+
+  it('remaps only the newly known historical other hosts to their effective channels', async () => {
+    await seed([
+      { at: '2026-12-20 11:00:00', slug: 'yandex', hash: 'y', group: 'other', referrer: 'ya.ru' },
+      { at: '2026-12-20 11:01:00', slug: 'grok', hash: 'g', group: 'other', referrer: 'grok.com' },
+      { at: '2026-12-20 11:02:00', slug: 'deepseek', hash: 'd', group: 'other', referrer: 'deepseek.com' },
+      { at: '2026-12-20 11:03:00', slug: 'daily', hash: 'a', group: 'other', referrer: 'daily.dev' },
+      { at: '2026-12-20 11:04:00', slug: 'substack', hash: 's', group: 'other', referrer: 'substack.com' },
+      { at: '2026-12-20 11:05:00', slug: 'hashnode', hash: 'h', group: 'other', referrer: 'hashnode.dev' },
+      { at: '2026-12-20 11:06:00', slug: 'other', hash: 'o', group: 'other', referrer: 'unknown.example' },
+    ]);
+
+    const data = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+    const search = await getBreakdown(env.DB, 'example.com', '7d', null, now, 0, { channel: 'search' });
+    const ai = await getBreakdown(env.DB, 'example.com', '7d', null, now, 0, { channel: 'ai' });
+    const social = await getBreakdown(env.DB, 'example.com', '7d', null, now, 0, { channel: 'social' });
+    const other = await getBreakdown(env.DB, 'example.com', '7d', null, now, 0, { channel: 'other' });
+
+    expect(data.channels.map(({ channel, views }) => ({ channel, views }))).toEqual([
+      { channel: 'social', views: 3 },
+      { channel: 'ai', views: 2 },
+      { channel: 'other', views: 1 },
+      { channel: 'search', views: 1 },
+    ]);
+    expect(search.summary.views).toBe(1);
+    expect(search.referrers).toEqual([{ name: 'Yandex', channel: 'search', views: 1, previous_views: 0 }]);
+    expect(ai.summary.views).toBe(2);
+    expect(social.summary.views).toBe(3);
+    expect(other.summary.views).toBe(1);
   });
 });
 
@@ -901,7 +1105,7 @@ describe('breakdown cache', () => {
   it('puts a version in the cache key so a new JSON shape never meets an old entry', () => {
     const key = breakdownCacheKey(BASE, 'example.com', '7d', null);
 
-    expect(BREAKDOWN_CACHE_VERSION).toBe('v4');
+    expect(BREAKDOWN_CACHE_VERSION).toBe('v5');
     expect(new URL(key.url).pathname).toBe(`/dashboard/api/breakdown/cache/${BREAKDOWN_CACHE_VERSION}`);
   });
 

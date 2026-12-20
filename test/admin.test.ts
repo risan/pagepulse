@@ -180,7 +180,35 @@ describe('admin routes', () => {
   it('validates breakdown parameters', async () => {
     expect((await call(get('/dashboard/api/breakdown?site=example.com&period=7d'), devAccess())).status).toBe(200);
     expect((await call(get('/dashboard/api/breakdown?site=example.com&period=1d'), devAccess())).status).toBe(200);
+    expect((await call(get('/dashboard/api/breakdown?site=example.com&period=all'), devAccess())).status).toBe(200);
+    expect((await call(get('/dashboard/api/breakdown?site=example.com&channel=direct'), devAccess())).status).toBe(200);
+    expect((await call(get('/dashboard/api/breakdown?site=example.com&referrer=Weekly%20Digest'), devAccess())).status).toBe(200);
+    const campaignUrl = await call(
+      get('/dashboard/api/breakdown?site=example.com&channel=campaign&referrer=https%3A%2F%2Fnewsletter.example%2Fweekly'),
+      devAccess()
+    );
+    expect(campaignUrl.status).toBe(200);
+
+    const campaignDomain = await call(
+      get('/dashboard/api/breakdown?site=example.com&channel=campaign&referrer=news.ycombinator.com'),
+      devAccess()
+    );
+    expect(campaignDomain.status).toBe(200);
+
+    const combined = await call(
+      get('/dashboard/api/breakdown?site=example.com&period=all&page=post&channel=social&referrer=Hacker%20News'),
+      devAccess()
+    );
+    expect(combined.status).toBe(200);
+    expect(await combined.json()).toMatchObject({
+      period: 'all',
+      page: 'post',
+      previous: { views: 0 },
+      series: { previous: [] },
+    });
     expect((await call(get('/dashboard/api/breakdown?site=example.com&period=2y'), devAccess())).status).toBe(400);
+    expect((await call(get('/dashboard/api/breakdown?site=example.com&channel=direct%20OR%201%3D1'), devAccess())).status).toBe(400);
+    expect((await call(get('/dashboard/api/breakdown?site=example.com&referrer=https%3A%2F%2Fhost.example%2F'), devAccess())).status).toBe(400);
     expect((await call(get('/dashboard/api/breakdown'), devAccess())).status).toBe(400);
     expect((await call(get('/dashboard/api/breakdown?site=nope.com'), devAccess())).status).toBe(404);
   });

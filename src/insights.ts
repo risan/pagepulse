@@ -1,4 +1,4 @@
-import type { Breakdown, Granularity, Insight, Period, SourceGroup } from './types';
+import type { Breakdown, Granularity, Insight, Period, SourceGroup, TopSource } from './types';
 
 export type InsightData = Omit<Breakdown, 'insights'>;
 
@@ -18,7 +18,7 @@ export const PAGE_LIST_LIMIT = 50;
 // Ratios and shares are floats, so "at least" gets a tiny margin: 0.45 - 0.35 must pass 0.10.
 const EPSILON = 1e-9;
 
-const PREVIOUS_PERIOD: Record<Period, string> = {
+const PREVIOUS_PERIOD: Record<Exclude<Period, 'all'>, string> = {
   '24h': 'previous 24 hours',
   '7d': 'previous 7 days',
   '30d': 'previous 30 days',
@@ -99,13 +99,14 @@ function median(values: number[]): number {
   return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
-function bucketName(label: string, granularity: Granularity): string {
+function bucketName(label: string, granularity: Granularity, includeYear: boolean = false): string {
   if (granularity === 'hour') {
     return label.slice(11);
   }
 
   if (granularity === 'month') {
-    return MONTHS_LONG[Number(label.slice(5, 7)) - 1];
+    const month = MONTHS_LONG[Number(label.slice(5, 7)) - 1];
+    return includeYear ? `${month} ${label.slice(0, 4)}` : month;
   }
 
   const [year, month, day] = label.split('-').map(Number);
@@ -133,7 +134,7 @@ function peak(data: InsightData): Insight | null {
   const useVisitors = data.summary.visitors > 0;
   const points = data.series.points;
   const values = points.map((p) => (useVisitors ? p.visitors : p.views));
-  if (values.length === 0) {
+  if (values.length < 2) {
     return null;
   }
 
@@ -153,27 +154,49 @@ function peak(data: InsightData): Insight | null {
 
   const unit = { hour: 'hour', day: 'day', month: 'month' }[data.series.granularity];
   const noun = useVisitors ? 'visitors' : 'views';
-  let text =
+  const text =
     typical === 0
       ? `${count(value)} ${noun}. A typical ${unit} had none.`
       : `${count(value)} ${noun}, ${times(value / base)} a typical ${unit}.`;
 
   const bucket = points[peakIndex];
-  const source = bucket.top_source;
-  if (source && source.channel !== 'direct' && bucket.views > 0 && atLeast(source.views / bucket.views, 0.3)) {
-    text += ` ${source.name} sent ${percent(source.views / bucket.views)} of the views.`;
-  }
 
   return {
     kind: 'peak',
     tone: 'good',
-    lead: `Busiest ${unit}: ${bucketName(bucket.bucket, data.series.granularity)}.`,
-    text,
+    lead: `Busiest ${unit}: ${bucketName(bucket.bucket, data.series.granularity, data.period === 'all')}.`,
+    text: peakText(text, bucket.top_source, bucket.top_page, bucket.views),
+    ...(bucket.top_page && bucket.top_page.views > 0 ? { page: bucket.top_page.slug } : {}),
   };
 }
 
+function peakText(
+  text: string,
+  source: TopSource | null,
+  topPage: InsightData['series']['points'][number]['top_page'],
+  views: number
+): string {
+  const prominentSource =
+    source && source.channel !== 'direct' && views > 0 && atLeast(source.views / views, 0.3) ? source : null;
+  const page = topPage && topPage.views > 0 ? topPage : null;
+
+  if (prominentSource && page) {
+    return `${text} ${page.path} led with ${count(page.views)} views. ${prominentSource.name} sent ${percent(prominentSource.views / views)} of all views.`;
+  }
+
+  if (prominentSource) {
+    return `${text} ${prominentSource.name} sent ${percent(prominentSource.views / views)} of the views.`;
+  }
+
+  if (page) {
+    return `${text} ${page.path} led with ${count(page.views)} views.`;
+  }
+
+  return text;
+}
+
 function newSource(data: InsightData): Insight | null {
-  if (data.previous.views <= 0) {
+  if (data.period === 'all' || data.previous.views <= 0) {
     return null;
   }
 
@@ -192,7 +215,7 @@ function newSource(data: InsightData): Insight | null {
 }
 
 function risingPage(data: InsightData): Insight | null {
-  if (data.page !== null || data.previous.views <= 0) {
+  if (data.period === 'all' || data.page !== null || data.previous.views <= 0) {
     return null;
   }
 
@@ -222,7 +245,7 @@ function aiAssistants(data: InsightData): Insight | null {
   const external = Math.max(data.summary.external_views, channel.views);
   let text = `${count(channel.views)} views (${percent(channel.views / external)}) came from AI assistants`;
   text += topAssistant ? `, most from ${topAssistant.name}.` : '.';
-  if (channel.previous_views > 0 && channel.previous_views < channel.views) {
+  if (data.period !== 'all' && channel.previous_views > 0 && channel.previous_views < channel.views) {
     text += ` Up from ${count(channel.previous_views)}.`;
   }
 
@@ -237,7 +260,7 @@ function deepRead(data: InsightData): Insight | null {
 
   const threshold = Math.max(60, 1.5 * siteAverage);
   const candidates = data.pages.filter(
-    (p) => p.views >= 5 && p.avg_engaged_seconds !== null && atLeast(p.avg_engaged_seconds, threshold)
+    (p) => p.timed_views >= 10 && p.avg_engaged_seconds !== null && atLeast(p.avg_engaged_seconds, threshold)
   );
   const [best] = [...candidates].sort((a, b) => (b.avg_engaged_seconds ?? 0) - (a.avg_engaged_seconds ?? 0));
   if (!best || best.avg_engaged_seconds === null) {
@@ -253,9 +276,27 @@ function deepRead(data: InsightData): Insight | null {
   return { kind: 'deep_read', tone: 'good', lead: `Read closely: ${best.path}.`, text, page: best.slug };
 }
 
+function readToEnd(data: InsightData): Insight | null {
+  const candidates = data.pages.filter(
+    (page) => page.scroll_views >= 10 && page.avg_scroll_depth !== null && atLeast(page.avg_scroll_depth, 75)
+  );
+  const [best] = [...candidates].sort((a, b) => (b.avg_scroll_depth ?? 0) - (a.avg_scroll_depth ?? 0));
+  if (!best || best.avg_scroll_depth === null) {
+    return null;
+  }
+
+  return {
+    kind: 'read_to_end',
+    tone: 'good',
+    lead: `Deep scrolling on ${best.path}.`,
+    text: `Average depth was ${percent(best.avg_scroll_depth / 100)} across ${count(best.scroll_views)} measured page views.`,
+    page: best.slug,
+  };
+}
+
 function channelShift(data: InsightData): Insight | null {
   // Shares use views from outside the site, the same base as the Sources list and the summary.
-  if (data.previous.external_views < 20 || data.summary.external_views < 20) {
+  if (data.period === 'all' || data.previous.external_views < 20 || data.summary.external_views < 20) {
     return null;
   }
 
@@ -295,7 +336,7 @@ function channelShift(data: InsightData): Insight | null {
 }
 
 function fadingPage(data: InsightData, previousPages: PreviousPage[]): Insight | null {
-  if (data.page !== null) {
+  if (data.period === 'all' || data.page !== null) {
     return null;
   }
 
@@ -341,7 +382,7 @@ function deviceGap(data: InsightData): Insight | null {
 
   const desktopAverage = desktop.avg_engaged_seconds;
   const mobileAverage = mobile.avg_engaged_seconds;
-  if (desktopAverage === null || mobileAverage === null || desktop.views < 10 || mobile.views < 10) {
+  if (desktopAverage === null || mobileAverage === null || desktop.timed_views < 10 || mobile.timed_views < 10) {
     return null;
   }
 
@@ -366,7 +407,7 @@ function deviceGap(data: InsightData): Insight | null {
 
 function channelGap(data: InsightData): Insight | null {
   const timed = data.channels.filter(
-    (c) => c.channel !== 'internal' && c.channel !== 'direct' && c.views >= 10 && c.avg_engaged_seconds !== null
+    (c) => c.channel !== 'internal' && c.channel !== 'direct' && c.timed_views >= 10 && c.avg_engaged_seconds !== null
   );
   if (timed.length < 2) {
     return null;
@@ -386,6 +427,24 @@ function channelGap(data: InsightData): Insight | null {
     tone: 'neutral',
     lead: `Visitors from ${channelName(longest.channel)} read longest.`,
     text: `They stay ${duration(longestAverage)}, ${times(longestAverage / shortestAverage)} longer than visitors from ${channelName(shortest.channel)} (${duration(shortestAverage)}).`,
+  };
+}
+
+function earlyDropoff(data: InsightData): Insight | null {
+  const candidates = data.pages.filter(
+    (page) => page.scroll_views >= 10 && page.avg_scroll_depth !== null && page.avg_scroll_depth < 35
+  );
+  const [worst] = [...candidates].sort((a, b) => (a.avg_scroll_depth ?? 0) - (b.avg_scroll_depth ?? 0));
+  if (!worst || worst.avg_scroll_depth === null) {
+    return null;
+  }
+
+  return {
+    kind: 'early_dropoff',
+    tone: 'bad',
+    lead: `Short scrolls on ${worst.path}.`,
+    text: `Average depth was ${percent(worst.avg_scroll_depth / 100)} across ${count(worst.scroll_views)} measured page views.`,
+    page: worst.slug,
   };
 }
 
@@ -483,12 +542,14 @@ const RULES: Rule[] = [
   risingPage,
   aiAssistants,
   deepRead,
+  readToEnd,
   channelShift,
   fadingPage,
   deviceGap,
   channelGap,
   topPageShare,
   quickExits,
+  earlyDropoff,
   bestTime,
 ];
 

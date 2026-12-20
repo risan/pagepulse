@@ -6,14 +6,31 @@ export const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Headers': 'Content-Type',
 };
 
-interface KnownReferrer {
+export interface KnownReferrer {
   name: string;
   group: SourceGroup;
-  test: (host: string) => boolean;
+  matcher: ReferrerHostMatcher;
 }
 
-function domains(...list: string[]): (host: string) => boolean {
-  return (host) => list.some((d) => host === d || host.endsWith(`.${d}`));
+export interface ReferrerHostMatcher {
+  exact: string[];
+  domains: string[];
+  prefixes: string[];
+  countryRoots: string[];
+}
+
+interface FilterParseResult<T> {
+  value: T | null;
+  valid: boolean;
+}
+
+function hostMatcher(matcher: Partial<ReferrerHostMatcher> = {}): ReferrerHostMatcher {
+  return {
+    exact: matcher.exact ?? [],
+    domains: matcher.domains ?? [],
+    prefixes: matcher.prefixes ?? [],
+    countryRoots: matcher.countryRoots ?? [],
+  };
 }
 
 // Search engines match only their bare host (google.de, not docs.google.com), so other
@@ -22,44 +39,47 @@ const MASTODON_INSTANCES = ['mastodon.social', 'mastodon.online', 'mstdn.social'
 
 // Order matters: an entry above wins over a broader one below.
 const KNOWN_REFERRERS: KnownReferrer[] = [
-  { name: 'ChatGPT', group: 'ai', test: domains('chatgpt.com', 'chat.openai.com') },
-  { name: 'Perplexity', group: 'ai', test: domains('perplexity.ai') },
-  { name: 'Claude', group: 'ai', test: domains('claude.ai') },
-  { name: 'Gemini', group: 'ai', test: domains('gemini.google.com') },
-  { name: 'Copilot', group: 'ai', test: domains('copilot.microsoft.com') },
-  { name: 'Gmail', group: 'other', test: domains('mail.google.com') },
-  { name: 'Google News', group: 'other', test: domains('news.google.com') },
-  { name: 'Yahoo Mail', group: 'other', test: domains('mail.yahoo.com') },
-  { name: 'Google', group: 'search', test: (host) => /^google\.[a-z.]{2,8}$/.test(host) },
-  { name: 'Bing', group: 'search', test: domains('bing.com') },
-  { name: 'DuckDuckGo', group: 'search', test: domains('duckduckgo.com') },
-  { name: 'Yahoo', group: 'search', test: (host) => host === 'yahoo.com' || domains('search.yahoo.com')(host) },
-  { name: 'Baidu', group: 'search', test: domains('baidu.com') },
-  { name: 'Yandex', group: 'search', test: (host) => /^yandex\.[a-z.]{2,8}$/.test(host) },
-  { name: 'Ecosia', group: 'search', test: domains('ecosia.org') },
-  { name: 'Qwant', group: 'search', test: domains('qwant.com') },
-  { name: 'Kagi', group: 'search', test: domains('kagi.com') },
-  { name: 'Brave Search', group: 'search', test: domains('search.brave.com') },
-  { name: 'Startpage', group: 'search', test: domains('startpage.com') },
-  { name: 'X', group: 'social', test: domains('t.co', 'twitter.com', 'x.com') },
-  { name: 'GitHub', group: 'social', test: domains('github.com') },
-  { name: 'Reddit', group: 'social', test: domains('reddit.com', 'redd.it') },
-  { name: 'Hacker News', group: 'social', test: domains('news.ycombinator.com') },
-  { name: 'Lobsters', group: 'social', test: domains('lobste.rs') },
-  { name: 'LinkedIn', group: 'social', test: domains('linkedin.com', 'lnkd.in') },
-  { name: 'Facebook', group: 'social', test: domains('facebook.com', 'fb.me') },
-  { name: 'Instagram', group: 'social', test: domains('instagram.com') },
-  { name: 'Threads', group: 'social', test: domains('threads.net') },
-  { name: 'Bluesky', group: 'social', test: domains('bsky.app') },
-  { name: 'YouTube', group: 'social', test: domains('youtube.com', 'youtu.be') },
-  { name: 'DEV', group: 'social', test: domains('dev.to') },
-  { name: 'Medium', group: 'social', test: domains('medium.com') },
-  {
-    name: 'Mastodon',
-    group: 'social',
-    test: (host) => MASTODON_INSTANCES.includes(host) || host.split('.')[0] === 'mastodon',
-  },
+  { name: 'ChatGPT', group: 'ai', matcher: hostMatcher({ domains: ['chatgpt.com', 'chat.openai.com'] }) },
+  { name: 'Perplexity', group: 'ai', matcher: hostMatcher({ domains: ['perplexity.ai'] }) },
+  { name: 'Claude', group: 'ai', matcher: hostMatcher({ domains: ['claude.ai'] }) },
+  { name: 'Gemini', group: 'ai', matcher: hostMatcher({ domains: ['gemini.google.com'] }) },
+  { name: 'Copilot', group: 'ai', matcher: hostMatcher({ domains: ['copilot.microsoft.com'] }) },
+  { name: 'Grok', group: 'ai', matcher: hostMatcher({ domains: ['grok.com'] }) },
+  { name: 'DeepSeek', group: 'ai', matcher: hostMatcher({ domains: ['deepseek.com'] }) },
+  { name: 'Gmail', group: 'other', matcher: hostMatcher({ domains: ['mail.google.com'] }) },
+  { name: 'Google News', group: 'other', matcher: hostMatcher({ domains: ['news.google.com'] }) },
+  { name: 'Yahoo Mail', group: 'other', matcher: hostMatcher({ domains: ['mail.yahoo.com'] }) },
+  { name: 'Google', group: 'search', matcher: hostMatcher({ countryRoots: ['google'] }) },
+  { name: 'Bing', group: 'search', matcher: hostMatcher({ domains: ['bing.com'] }) },
+  { name: 'DuckDuckGo', group: 'search', matcher: hostMatcher({ domains: ['duckduckgo.com'] }) },
+  { name: 'Yahoo', group: 'search', matcher: hostMatcher({ exact: ['yahoo.com'], domains: ['search.yahoo.com'] }) },
+  { name: 'Baidu', group: 'search', matcher: hostMatcher({ domains: ['baidu.com'] }) },
+  { name: 'Yandex', group: 'search', matcher: hostMatcher({ exact: ['ya.ru'], countryRoots: ['yandex'] }) },
+  { name: 'Ecosia', group: 'search', matcher: hostMatcher({ domains: ['ecosia.org'] }) },
+  { name: 'Qwant', group: 'search', matcher: hostMatcher({ domains: ['qwant.com'] }) },
+  { name: 'Kagi', group: 'search', matcher: hostMatcher({ domains: ['kagi.com'] }) },
+  { name: 'Brave Search', group: 'search', matcher: hostMatcher({ domains: ['search.brave.com'] }) },
+  { name: 'Startpage', group: 'search', matcher: hostMatcher({ domains: ['startpage.com'] }) },
+  { name: 'X', group: 'social', matcher: hostMatcher({ domains: ['t.co', 'twitter.com', 'x.com'] }) },
+  { name: 'GitHub', group: 'social', matcher: hostMatcher({ domains: ['github.com'] }) },
+  { name: 'Reddit', group: 'social', matcher: hostMatcher({ domains: ['reddit.com', 'redd.it'] }) },
+  { name: 'Hacker News', group: 'social', matcher: hostMatcher({ domains: ['news.ycombinator.com'] }) },
+  { name: 'Lobsters', group: 'social', matcher: hostMatcher({ domains: ['lobste.rs'] }) },
+  { name: 'LinkedIn', group: 'social', matcher: hostMatcher({ domains: ['linkedin.com', 'lnkd.in'] }) },
+  { name: 'Facebook', group: 'social', matcher: hostMatcher({ domains: ['facebook.com', 'fb.me'] }) },
+  { name: 'Instagram', group: 'social', matcher: hostMatcher({ domains: ['instagram.com'] }) },
+  { name: 'Threads', group: 'social', matcher: hostMatcher({ domains: ['threads.net'] }) },
+  { name: 'Bluesky', group: 'social', matcher: hostMatcher({ domains: ['bsky.app'] }) },
+  { name: 'YouTube', group: 'social', matcher: hostMatcher({ domains: ['youtube.com', 'youtu.be'] }) },
+  { name: 'DEV', group: 'social', matcher: hostMatcher({ domains: ['dev.to'] }) },
+  { name: 'Medium', group: 'social', matcher: hostMatcher({ domains: ['medium.com'] }) },
+  { name: 'daily.dev', group: 'social', matcher: hostMatcher({ domains: ['daily.dev'] }) },
+  { name: 'Substack', group: 'social', matcher: hostMatcher({ domains: ['substack.com'] }) },
+  { name: 'Hashnode', group: 'social', matcher: hostMatcher({ domains: ['hashnode.dev'] }) },
+  { name: 'Mastodon', group: 'social', matcher: hostMatcher({ exact: MASTODON_INSTANCES, prefixes: ['mastodon'] }) },
 ];
+
+const SOURCE_GROUPS: readonly SourceGroup[] = ['direct', 'internal', 'search', 'social', 'ai', 'campaign', 'other'];
 
 export const CHANNEL_LABELS: Record<SourceGroup, string> = {
   direct: 'Direct',
@@ -76,7 +96,33 @@ function stripWww(host: string): string {
 }
 
 function findKnownReferrer(host: string): KnownReferrer | undefined {
-  return KNOWN_REFERRERS.find((entry) => entry.test(host));
+  return KNOWN_REFERRERS.find((entry) => matchesReferrerHost(host, entry.matcher));
+}
+
+function matchesReferrerHost(host: string, matcher: ReferrerHostMatcher): boolean {
+  return (
+    matcher.exact.includes(host) ||
+    matcher.domains.some((domain) => host === domain || host.endsWith(`.${domain}`)) ||
+    matcher.prefixes.some((prefix) => host === prefix || host.startsWith(`${prefix}.`)) ||
+    matcher.countryRoots.some((root) => new RegExp(`^${root}\\.[a-z.]{2,8}$`).test(host))
+  );
+}
+
+function copyReferrerHostMatcher(matcher: ReferrerHostMatcher): ReferrerHostMatcher {
+  return {
+    exact: [...matcher.exact],
+    domains: [...matcher.domains],
+    prefixes: [...matcher.prefixes],
+    countryRoots: [...matcher.countryRoots],
+  };
+}
+
+export function knownReferrerGroupMatchers(names?: readonly string[]): KnownReferrer[] {
+  return KNOWN_REFERRERS.filter((entry) => names === undefined || names.includes(entry.name)).map((entry) => ({
+    name: entry.name,
+    group: entry.group,
+    matcher: copyReferrerHostMatcher(entry.matcher),
+  }));
 }
 
 /**
@@ -123,6 +169,112 @@ export function referrerName(host: string): string {
   }
 
   return host;
+}
+
+export function referrerSourceGroup(host: string, fallback: SourceGroup): SourceGroup {
+  return findKnownReferrer(stripWww(host))?.group ?? fallback;
+}
+
+function isNormalizedReferrerHost(host: string): boolean {
+  if (host.length === 0 || host.length > 253 || host !== host.toLowerCase() || host.startsWith('www.')) {
+    return false;
+  }
+
+  if (/^\[[0-9a-f:.]+\]$/.test(host)) {
+    return true;
+  }
+
+  return host.split('.').every((label) => {
+    return (
+      label.length > 0 &&
+      label.length <= 63 &&
+      /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label)
+    );
+  });
+}
+
+function normalizeCampaignReferrer(name: string, allowUrl: boolean): string | null {
+  if (name.length > 64 || /[\u0000-\u001f\u007f-\u009f]/.test(name)) {
+    return null;
+  }
+
+  const looksLikeUrl =
+    /^[a-z][a-z0-9+.-]*:\/\//i.test(name) ||
+    name.startsWith('//') ||
+    /^www\./i.test(name) ||
+    /^(?:[a-z0-9-]+\.)+[a-z0-9-]+\//i.test(name);
+  if (!allowUrl && looksLikeUrl) {
+    return null;
+  }
+
+  return sanitizeUtm(name);
+}
+
+export function parseChannelFilter(raw: string | null): FilterParseResult<SourceGroup> {
+  if (raw === null || raw === '') {
+    return { value: null, valid: true };
+  }
+
+  if (!SOURCE_GROUPS.includes(raw as SourceGroup)) {
+    return { value: null, valid: false };
+  }
+
+  return { value: raw as SourceGroup, valid: true };
+}
+
+export function parseReferrerFilter(
+  raw: string | null,
+  channel: SourceGroup | null = null
+): FilterParseResult<string> {
+  if (raw === null || raw === '') {
+    return { value: null, valid: true };
+  }
+
+  const name = raw.trim();
+  if (name.length === 0 || /[\u0000-\u001f\u007f-\u009f]/.test(name)) {
+    return { value: null, valid: false };
+  }
+
+  if (referrerHostMatcher(name)) {
+    return { value: name, valid: true };
+  }
+
+  if (channel === 'campaign') {
+    const campaignSource = normalizeCampaignReferrer(name, true);
+    if (campaignSource === null) {
+      return { value: null, valid: false };
+    }
+
+    return { value: campaignSource, valid: true };
+  }
+
+  if (name === 'Direct') {
+    return { value: null, valid: false };
+  }
+
+  if (isNormalizedReferrerHost(name) && referrerName(name) !== name) {
+    return { value: null, valid: false };
+  }
+
+  const campaignSource = normalizeCampaignReferrer(name, false);
+  if (campaignSource !== null) {
+    return { value: campaignSource, valid: true };
+  }
+
+  return { value: null, valid: false };
+}
+
+export function referrerHostMatcher(name: string): ReferrerHostMatcher | null {
+  const known = KNOWN_REFERRERS.find((entry) => entry.name === name);
+  if (known) {
+    return copyReferrerHostMatcher(known.matcher);
+  }
+
+  if (!isNormalizedReferrerHost(name) || referrerName(name) !== name) {
+    return null;
+  }
+
+  return { exact: [name], domains: [], prefixes: [], countryRoots: [] };
 }
 
 export function parseUserAgent(uaString: string | null): {
@@ -380,7 +532,7 @@ export function randomHex(bytes: number): string {
   return Array.from(values, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-const PERIODS: readonly Period[] = ['24h', '7d', '30d', '90d', '12mo'];
+const PERIODS: readonly Period[] = ['24h', '7d', '30d', '90d', '12mo', 'all'];
 
 /**
  * Missing → 7d; legacy "1d" → 24h; anything outside the allowlist → null.
@@ -496,7 +648,13 @@ export function periodWindow(period: Period, now: Date, tzOffsetMinutes: number 
   let previousFrom: Date;
   let next: (date: Date) => Date;
 
-  if (period === '24h') {
+  if (period === 'all') {
+    granularity = 'month';
+    from = new Date(offsetMs);
+    end = local;
+    previousFrom = from;
+    next = (date) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1));
+  } else if (period === '24h') {
     granularity = 'hour';
     end = new Date(Date.UTC(y, m, d, local.getUTCHours() + 1));
     from = new Date(end.getTime() - 24 * HOUR_MS);
@@ -527,13 +685,20 @@ export function periodWindow(period: Period, now: Date, tzOffsetMinutes: number 
   };
 
   const toUtc = (date: Date) => new Date(date.getTime() - offsetMs);
+  const buckets = labels(from, end);
+  if (period === 'all') {
+    const currentMonth = bucketLabel(local, 'month');
+    if (buckets[buckets.length - 1] !== currentMonth) {
+      buckets.push(currentMonth);
+    }
+  }
 
   return {
     granularity,
     from: toUtc(from),
     end: toUtc(end),
     previousFrom: toUtc(previousFrom),
-    buckets: labels(from, end),
+    buckets,
     previousBuckets: labels(previousFrom, from),
   };
 }

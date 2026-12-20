@@ -14,9 +14,8 @@ the Cloudflare free plan.
   tracked automatically.
 - **No cookies**: visitors are counted with a hash that changes every day (see
   [Metrics and privacy](#metrics-and-privacy)).
-- **Dashboard**: visitors, page views, views per visitor, bounce rate, time on page, scroll depth, likes,
-  each compared with the period before; a chart; top pages (click one to filter); channels
-  (search, social, AI assistants, campaigns); referrers; countries; cities; devices; browsers.
+- **Dashboard**: monthly all-time and recent-period views; page, channel and referrer filters; entry pages;
+  searchable and sortable page tables; previous-period comparisons; channels, referrers, geography and devices.
 - **Likes and counters**: exact, permanent view and like counts for your pages.
 - **Many sites** on one Worker and one database. Add them from the dashboard.
 - **Protected by Cloudflare Access**: no passwords or tokens to manage.
@@ -39,13 +38,12 @@ D1 was chosen because view counts and likes must be permanent and exact.
 counter and its key, and the time-on-page / scroll-depth update. The free tier's 100,000 row writes a day
 therefore cover roughly 14,000 page views a day.
 
-**Read cost.** One dashboard load reads each event in the chosen period about 12 times (one
-pass per number or panel) and each event in the period before about twice. Single-page views use
-`idx_events_site_slug_time` to read only that page's rows instead of scanning the whole site window.
-Example: 10,000 page views in the last 30 days and 10,000 in the 30 days before cost about 140,000 rows read
-per load, so the free tier's 5 million rows a day allow about 35 such loads a day. The Worker caches each breakdown in the data center for
-60 seconds (24h and 7d) or 10 minutes (30d, 90d, 12mo), so reloads and switching back and
-forth between periods cost nothing within that time.
+**Read cost.** An uncached breakdown uses several indexed queries over the selected site's time
+window and, for comparisons, the period before it. Cost depends on traffic volume, selected period
+and filters. The monthly all-time view scans all retained event history for that site and can use
+substantially more reads than a recent period. The Worker caches each breakdown in each data center
+for 60 seconds (24h and 7d) or 10 minutes (30d, 90d, 12mo and all). Reloading or pressing Refresh
+within that time may return the cached snapshot; `range.to` in the response is its data timestamp.
 
 ---
 
@@ -210,15 +208,40 @@ routes. They will be removed once every site uses `/script.js`. `POST /api/v1/ev
 still works, but ad blockers block that name (it looks like other trackers' `/api/event`),
 so send browser page views to `/api/v1/views`.
 
-Dashboard API (Cloudflare Access only): `GET /dashboard/api/breakdown?site=&period=&page=&tz=`,
-`GET /dashboard/api/sites`, `POST /dashboard/api/sites`, `GET /dashboard/api/me`. Periods:
-`24h`, `7d`, `30d`, `90d`, `12mo`. `tz` is the viewer's offset in minutes east of UTC (Jakarta is
-`420`, range -720 to 840, default `0`); days, hours and months are counted in that time zone. One
-offset covers the whole period, so where clocks change for summer time, older events can sit one
-hour off: in the hour grid, and near midnight on the next or previous day. The breakdown JSON includes the previous period as a second series (`series.previous`), a weekday by
-hour grid (`hours`), a time-on-page histogram (`engagement`), a scroll-depth histogram (`scroll`),
-average scroll depth (`avg_scroll_depth` on `summary`, `previous`, and each page), and short written notes
-(`insights`).
+Dashboard API (Cloudflare Access only): `GET /dashboard/api/breakdown?site=&period=&page=&channel=&referrer=&tz=`,
+`GET /dashboard/api/sites`, `POST /dashboard/api/sites`, `GET /dashboard/api/me`. Periods are
+`24h`, `7d`, `30d`, `90d`, `12mo` and `all`. Recent periods compare with the period of the same
+length before them. `all` returns monthly buckets from the first retained event through the current
+month, with no comparison (`previous` totals are zero and `series.previous` is empty).
+
+`page` accepts a page slug, path or URL. `channel` accepts a `SourceGroup`: `direct`, `internal`,
+`search`, `social`, `ai`, `campaign` or `other`. `referrer` accepts the grouped display name shown
+in the referrers list, including lowercased campaign source strings. These filters can be combined
+with each other and with `page`. Referrer values are grouped across known aliases such as `t.co`
+and `twitter.com`. `channel=direct` selects direct traffic. `channel` and `referrer` are validated
+and kept separate in the response cache. Likes have no source information. The dashboard hides
+them when a channel or referrer filter is active.
+
+The `entry_pages` list counts non-internal page-view events that arrived directly or from another
+site. It counts events, not unique sessions or visitors. Internal navigation is excluded. Channel
+and referrer shares use the same non-internal view base. Page rows include `timed_views` (views
+with measured time on page) and `scroll_views` (views with a recorded scroll depth). Averages are
+based only on those measured views. Time comparisons require at least ten timed views in each
+group, and scroll notes appear after ten measured scroll views. The dashboard marks partial
+measurement coverage and mutes unavailable page metrics. Search appears when more than ten page
+rows are returned, up to the top 50 pages. Numeric columns can be sorted. Chart controls can show
+or hide the previous series, rescale the chart and show secondary metrics in tooltips. Referrer
+rows include their channel label.
+
+`tz` is the viewer's offset in minutes east of UTC (Jakarta is `420`, range -720 to 840, default
+`0`); days, hours and months are counted in that time zone. One offset covers the whole period, so
+where clocks change for summer time, older events can sit one hour off in the hour grid and near
+midnight on the next or previous day. The response includes `range.to`, the data timestamp used by
+the dashboard's refresh control. Cached responses retain their original timestamp until the cache
+expires. The breakdown JSON also includes the previous period as a second series (`series.previous`),
+a weekday by hour grid (`hours`), a time-on-page histogram (`engagement`), a scroll-depth histogram
+(`scroll`), average scroll depth (`avg_scroll_depth` on `summary`, `previous`, and each page), and
+short written notes (`insights`).
 
 ---
 

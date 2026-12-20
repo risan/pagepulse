@@ -78,6 +78,52 @@ describe('dashboard HTML (AC2, R5)', () => {
     }
   });
 
+  it('supports source filters, all-time reporting, and explicit refresh controls', async () => {
+    const html = await dashboard();
+    const [script] = inlineScripts(html);
+
+    for (const text of [
+      "params.get('channel')",
+      "params.get('referrer')",
+      "query.set('channel'",
+      "query.set('referrer'",
+      'chips.forEach(function (chip)',
+      "'12mo', 'all'",
+      "period === 'all' ? 'All' : period",
+      'Refresh',
+      'Updated ',
+      'aria-pressed',
+    ]) {
+      expect(script).toContain(text);
+    }
+
+    expect(html).toContain('.source-channel-note');
+  });
+
+  it('explains partial coverage and uses external views for source shares', async () => {
+    const [script] = inlineScripts(await dashboard());
+
+    for (const text of [
+      'of views have visitor IDs',
+      'of views include time data',
+      'data.summary.external_views',
+      'previous period',
+      'showPrevious',
+      "state.period !== 'all'",
+      "state.metric === 'likes' && !canShowLikes()",
+    ]) {
+      expect(script).toContain(text);
+    }
+  });
+
+  it('filters optional header children and clears source filters from top navigation', async () => {
+    const [script] = inlineScripts(await dashboard());
+
+    expect(script).toContain('headerEl.replaceChildren(...headerChildren.filter(Boolean))');
+    expect(script).toContain("navLink({ view: null, page: null, channel: null, referrer: null }, { class: 'brand' }");
+    expect(script).toContain("navLink({ view: 'sites', page: null, channel: null, referrer: null }, null, 'Sites')");
+  });
+
   it('is 403 without ctx.access', async () => {
     const response = await call(new Request(`${BASE}/dashboard`));
     expect(response.status).toBe(403);
