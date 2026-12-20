@@ -403,7 +403,7 @@ async function routeAdmin(request: Request, env: Env, url: URL, access: Cloudfla
   const method = request.method;
 
   if (method === 'GET' && pathname === '/dashboard') {
-    return new Response(renderDashboardHtml('', '7d'), {
+    return new Response(renderDashboardHtml(), {
       headers: { ...ADMIN_HEADERS, 'Content-Type': 'text/html; charset=utf-8' },
     });
   }
