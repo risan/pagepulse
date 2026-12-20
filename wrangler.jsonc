@@ -9,5 +9,17 @@
       "database_name": "cf-analytics",
       "database_id": "df1d6fbe-4a9a-4679-97c2-cd67abf40012"
     }
+  ],
+  "ratelimits": [
+    {
+      "name": "EVENT_LIMITER",
+      "namespace_id": "1001",
+      "simple": { "limit": 120, "period": 60 }
+    },
+    {
+      "name": "LIKE_LIMITER",
+      "namespace_id": "1002",
+      "simple": { "limit": 30, "period": 60 }
+    }
   ]
 }

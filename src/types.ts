@@ -1,28 +1,21 @@
 export interface Env {
   DB: D1Database;
+  EVENT_LIMITER: RateLimit;
+  LIKE_LIMITER: RateLimit;
   ADMIN_TOKEN?: string;
   DEFAULT_SITE?: string;
+}
+
+export interface Site {
+  id: string;
+  name: string;
+  domain: string;
+  created_at: string;
 }
 
 export type EventType = 'view' | 'like';
 export type SourceGroup = 'direct' | 'internal' | 'search' | 'social' | 'ai' | 'campaign' | 'other';
 export type DeviceType = 'desktop' | 'mobile' | 'tablet';
-
-export interface IngestPayload {
-  site?: string;
-  slug?: string;
-  path?: string;
-  referrer?: string;
-  count?: number; // for likes
-}
-
-export interface PageStat {
-  site: string;
-  slug: string;
-  views: number;
-  likes: number;
-  updated_at: string;
-}
 
 export interface AnalyticsBreakdown {
   site: string;

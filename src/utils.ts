@@ -3,7 +3,7 @@ import type { DeviceType, SourceGroup } from './types';
 export const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Allow-Headers': 'Content-Type',
 };
 
 interface KnownReferrer {
@@ -63,7 +63,7 @@ function findKnownReferrer(host: string): KnownReferrer | undefined {
  * Classifies a client-provided document.referrer by its exact host. Only the host is kept.
  */
 export function classifyReferrer(
-  rawReferrer: string | undefined | null,
+  rawReferrer: unknown,
   siteDomain: string
 ): { host: string; group: SourceGroup } {
   if (!rawReferrer || typeof rawReferrer !== 'string' || rawReferrer.trim() === '') {
@@ -158,54 +158,101 @@ export function parseUserAgent(uaString: string | null): {
 export function isBotOrPrefetch(request: Request): boolean {
   const ua = request.headers.get('User-Agent') || '';
   const purpose = request.headers.get('Purpose') || request.headers.get('Sec-Purpose') || '';
-  if (purpose.toLowerCase() === 'prefetch') return true;
+  if (purpose.toLowerCase().includes('prefetch')) {
+    return true;
+  }
 
   const botRegex =
-    /bot|crawler|spider|crawling|facebookexternalhit|slurp|bingbot|googlebot|duckduckbot|baiduspider|yandex|semrush|ahrefs|sogou|bytespider|exabot|ia_archiver|mj12bot|petalbot|headlesschrome|python-requests|curl|wget|go-http-client/i;
+    /bot|crawler|spider|crawling|facebookexternalhit|slurp|bingbot|googlebot|duckduckbot|baiduspider|yandex|semrush|ahrefs|sogou|bytespider|exabot|ia_archiver|mj12bot|petalbot|headless|lighthouse|pingdom|uptimerobot|vercel-screenshot|preview|python-requests|curl|wget|go-http-client/i;
 
   return botRegex.test(ua);
 }
 
-/**
- * In-memory IP rate limiter to protect public write endpoints against billable write abuse.
- */
-const ipLimits = new Map<string, { count: number; resetAt: number }>();
-
-export function checkRateLimit(ip: string, maxRequestsPerMinute: number = 60): boolean {
-  const now = Date.now();
-
-  // Opportunistically clean up expired entries when map grows
-  if (ipLimits.size > 500) {
-    for (const [key, item] of ipLimits.entries()) {
-      if (now > item.resetAt) {
-        ipLimits.delete(key);
-      }
-    }
-  }
-
-  const entry = ipLimits.get(ip);
-
-  if (!entry || now > entry.resetAt) {
-    ipLimits.set(ip, { count: 1, resetAt: now + 60_000 });
-    return true;
-  }
-
-  if (entry.count >= maxRequestsPerMinute) {
-    return false;
-  }
-
-  entry.count++;
-  return true;
-}
-/**
- * Sanitize and enforce safe input bounds on client strings.
- */
 export function sanitizeString(val: unknown, maxLen: number = 256): string {
-  if (typeof val !== 'string') return '';
+  if (typeof val !== 'string') {
+    return '';
+  }
+
   return val.trim().slice(0, maxLen);
 }
 
 export function sanitizeSlug(val: unknown): string {
   const str = sanitizeString(val, 128);
   return str.replace(/[^a-zA-Z0-9_\-\/]/g, '').toLowerCase();
+}
+
+/**
+ * A page path: must start with "/", loses its query and fragment, control characters, and is cut to 256.
+ */
+export function sanitizePath(val: unknown): string | null {
+  if (typeof val !== 'string') {
+    return null;
+  }
+
+  const path = val
+    .trim()
+    .split(/[?#]/)[0]
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .slice(0, 256);
+  if (!path.startsWith('/')) {
+    return null;
+  }
+
+  return path;
+}
+
+export function slugFromPath(path: string): string {
+  const trimmed = path.replace(/^\/+|\/+$/g, '');
+  return sanitizeSlug(trimmed === '' ? 'index' : trimmed);
+}
+
+export function sanitizeUtm(val: unknown): string | null {
+  const str = sanitizeString(val, 64).toLowerCase();
+  return str === '' ? null : str;
+}
+
+export function originMatchesDomain(origin: string | null, domain: string): boolean {
+  if (!origin) {
+    return false;
+  }
+
+  try {
+    return stripWww(new URL(origin).hostname) === stripWww(domain);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Reads a POST body as JSON whatever its Content-Type: the tracker sends text/plain to avoid
+ * a CORS preflight, and sendBeacon sends a plain string.
+ */
+export async function readJsonBody(request: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const parsed: unknown = JSON.parse(await request.text());
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function utcDay(date: Date = new Date()): string {
+  return date.toISOString().slice(0, 10);
+}
+
+export async function hashVisitor(salt: string, site: string, ip: string, userAgent: string): Promise<string> {
+  const data = new TextEncoder().encode(`${salt}|${site}|${ip}|${userAgent}`);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0'))
+    .join('')
+    .slice(0, 16);
+}
+
+export function randomHex(bytes: number): string {
+  const values = crypto.getRandomValues(new Uint8Array(bytes));
+  return Array.from(values, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
