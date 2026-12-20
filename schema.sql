@@ -1,4 +1,4 @@
--- Fresh install. Upgrading an existing v1 database? Run migrations/0002_v2.sql instead.
+-- Fresh install. Upgrading an existing database? Run migrations/0002_v2.sql (v1 -> v2) and migrations/0003_scroll_and_slug_index.sql instead.
 
 CREATE TABLE IF NOT EXISTS sites (
   id TEXT PRIMARY KEY,
@@ -38,10 +38,12 @@ CREATE TABLE IF NOT EXISTS events (
   engaged_ms INTEGER,
   utm_source TEXT,
   utm_medium TEXT,
-  utm_campaign TEXT
+  utm_campaign TEXT,
+  scroll_depth INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_site_time ON events(site, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_events_site_slug_time ON events(site, slug, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_events_visitor ON events(visitor_hash, slug);
 
 -- One random salt per UTC day for the cookieless visitor hash; old days are deleted.

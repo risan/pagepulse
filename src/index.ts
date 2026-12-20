@@ -209,9 +209,14 @@ async function handleEngagement(request: Request, env: Env): Promise<Response> {
   }
 
   const engagedMs = Math.min(Math.max(0, Math.round(Number(ingest.body.engaged_ms)) || 0), MAX_ENGAGED_MS);
+  let scrollDepth: number | null = null;
+  if (typeof ingest.body.scroll_depth === 'number' && Number.isFinite(ingest.body.scroll_depth)) {
+    scrollDepth = Math.min(100, Math.max(0, Math.round(ingest.body.scroll_depth)));
+  }
+
   const salt = await getDailySalt(env.DB, utcDay());
   const visitorHash = await hashVisitor(salt, ingest.site.id, ingest.ip, ingest.userAgent);
-  await recordEngagement(env.DB, { site: ingest.site.id, id, visitorHash, engagedMs });
+  await recordEngagement(env.DB, { site: ingest.site.id, id, visitorHash, engagedMs, scrollDepth });
 
   // Always 204: the caller must not learn whether the id belonged to them.
   return new Response(null, { status: 204, headers: CORS_HEADERS });

@@ -10,11 +10,11 @@ the Cloudflare free plan.
 
 ## Features
 
-- **One script tag**: page views, single-page-app navigation, time on page, and UTM tags are
+- **One script tag**: page views, single-page-app navigation, time on page, scroll depth, and UTM tags are
   tracked automatically.
 - **No cookies**: visitors are counted with a hash that changes every day (see
   [Metrics and privacy](#metrics-and-privacy)).
-- **Dashboard**: visitors, page views, views per visitor, bounce rate, time on page, likes,
+- **Dashboard**: visitors, page views, views per visitor, bounce rate, time on page, scroll depth, likes,
   each compared with the period before; a chart; top pages (click one to filter); channels
   (search, social, AI assistants, campaigns); referrers; countries; cities; devices; browsers.
 - **Likes and counters**: exact, permanent view and like counts for your pages.
@@ -35,13 +35,14 @@ the Cloudflare free plan.
 
 D1 was chosen because view counts and likes must be permanent and exact.
 
-**Write cost.** A page view writes about 6 rows: the event and its two index entries, the page
-counter and its key, and the time-on-page update. The free tier's 100,000 row writes a day
-therefore cover roughly 15,000 page views a day.
+**Write cost.** A page view writes about 7 rows: the event and its three index entries, the page
+counter and its key, and the time-on-page / scroll-depth update. The free tier's 100,000 row writes a day
+therefore cover roughly 14,000 page views a day.
 
 **Read cost.** One dashboard load reads each event in the chosen period about 12 times (one
-pass per number or panel) and each event in the period before about twice. Example: 10,000
-page views in the last 30 days and 10,000 in the 30 days before cost about 140,000 rows read
+pass per number or panel) and each event in the period before about twice. Single-page views use
+`idx_events_site_slug_time` to read only that page's rows instead of scanning the whole site window.
+Example: 10,000 page views in the last 30 days and 10,000 in the 30 days before cost about 140,000 rows read
 per load, so the free tier's 5 million rows a day allow about 35 such loads a day. The Worker caches each breakdown in the data center for
 60 seconds (24h and 7d) or 10 minutes (30d, 90d, 12mo), so reloads and switching back and
 forth between periods cost nothing within that time.
@@ -56,9 +57,13 @@ forth between periods cost nothing within that time.
 2. Name it `cf-analytics`. Pick the location closest to most of your visitors.
 3. Open the database's **Console** tab and run the SQL:
    - **New install**: paste [`schema.sql`](./schema.sql) and click **Execute**.
-   - **Upgrading from v1**: paste [`migrations/0002_v2.sql`](./migrations/0002_v2.sql) and
-     click **Execute**. Do this **once**, **before** you deploy v2. A second run fails with
+   - **Upgrading from v1**: paste [`migrations/0002_v2.sql`](./migrations/0002_v2.sql), then
+     [`migrations/0003_scroll_and_slug_index.sql`](./migrations/0003_scroll_and_slug_index.sql), and
+     click **Execute**. Run each **once**, **before** deploying. A second run fails with
      "duplicate column name", because SQLite cannot skip a column that already exists.
+   - **Upgrading from v2**: paste [`migrations/0003_scroll_and_slug_index.sql`](./migrations/0003_scroll_and_slug_index.sql)
+     and click **Execute** **once**, **before** deploying. It adds the `scroll_depth` column and
+     the `idx_events_site_slug_time` index for single-page breakdowns.
 
 Put the database ID in `wrangler.jsonc` (`d1_databases[0].database_id`).
 
@@ -133,7 +138,7 @@ Add this to the `<head>` of every page:
 ```
 
 It records a page view on load and on single-page-app navigation (`history.pushState` and the
-back button), measures how long the page is visible, and reads `utm_source`, `utm_medium`,
+back button), measures how long the page is visible and how far readers scroll, and reads `utm_source`, `utm_medium`,
 `utm_campaign`, and `ref` from the URL. It does nothing on `localhost`, `127.0.0.1`, `*.local`
 hosts, or in automated browsers.
 
@@ -194,7 +199,7 @@ Write requests must send an `Origin` header from the site's domain. Bodies are J
 | Route | Body or query | Response |
 | :--- | :--- | :--- |
 | `POST /api/v1/views` | `{site, path, slug?, referrer?, utm_source?, utm_medium?, utm_campaign?, ref?}` | `{ok, id, views, likes}` |
-| `POST /api/v1/engagement` | `{site, id, engaged_ms}` | `204` |
+| `POST /api/v1/engagement` | `{site, id, engaged_ms, scroll_depth?}` | `204` |
 | `POST /api/v1/likes` | `{site, slug?, path?, count?}` | `{ok, views, likes}` |
 | `GET /api/v1/stats` | `?site=&slug=` | `{site, slug, views, likes}` |
 | `GET /api/v1/stats/batch` | `?site=&slugs=a,b,c` (max 50) | `{site, stats: {slug: {views, likes}}}` |
@@ -211,7 +216,8 @@ Dashboard API (Cloudflare Access only): `GET /dashboard/api/breakdown?site=&peri
 `420`, range -720 to 840, default `0`); days, hours and months are counted in that time zone. One
 offset covers the whole period, so where clocks change for summer time, older events can sit one
 hour off: in the hour grid, and near midnight on the next or previous day. The breakdown JSON includes the previous period as a second series (`series.previous`), a weekday by
-hour grid (`hours`), a time-on-page histogram (`engagement`) and short written notes
+hour grid (`hours`), a time-on-page histogram (`engagement`), a scroll-depth histogram (`scroll`),
+average scroll depth (`avg_scroll_depth` on `summary`, `previous`, and each page), and short written notes
 (`insights`).
 
 ---
@@ -230,6 +236,9 @@ hour grid (`hours`), a time-on-page histogram (`engagement`) and short written n
   the visitors who opened that page, the share who opened no other page.
 - **Avg. time on page**: how long the page was open and visible (the tab in front), averaged
   over the page views that reported it. Capped at 30 minutes per view.
+- **Scroll depth**: the farthest percentage down the page (0–100%) a reader reached while the
+  page was open, keeping the maximum across flushes. Older rows before `0003_scroll_and_slug_index.sql`
+  have no scroll depth.
 - **Likes**: the sum of all likes given.
 - **Online now**: visitors with a page view in the last 5 minutes.
 - **Deltas** compare with the period of the same length just before.

@@ -8,6 +8,7 @@ const EMPTY_TOTALS: Totals = {
   likes: 0,
   bounce_rate: null,
   avg_engaged_seconds: null,
+  avg_scroll_depth: null,
   views_per_visitor: null,
   external_views: 0,
 };
@@ -47,6 +48,7 @@ function makeData(overrides: Partial<InsightData> = {}): InsightData {
     referrers: [],
     hours: [],
     engagement: { bins: [], total: 0 },
+    scroll: { bins: [], total: 0 },
     campaigns: [],
     countries: [],
     cities: [],
@@ -73,6 +75,7 @@ function pageRow(slug: string, views: number, overrides: Partial<InsightData['pa
     views,
     visitors: views,
     avg_engaged_seconds: null,
+    avg_scroll_depth: null,
     likes: 0,
     previous_views: 0,
     ...overrides,

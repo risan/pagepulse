@@ -69,6 +69,7 @@ describe('dashboard HTML (AC2, R5)', () => {
       'Worth knowing',
       'When readers arrive',
       'How long they stay',
+      'How far they scroll',
       'Your Access session expired. Reload the page to sign in again.',
       'Add ?utm_source=newsletter to a link to see it as a campaign.',
       'partial before',
