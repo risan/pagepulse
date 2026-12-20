@@ -67,13 +67,20 @@ export interface Breakdown {
     visitors: number;
     avg_engaged_seconds: number | null;
     likes: number;
+    previous_views: number;
   }[];
-  channels: { channel: string; views: number }[];
-  referrers: { name: string; channel: string; views: number }[];
+  channels: {
+    channel: string;
+    views: number;
+    visitors: number;
+    avg_engaged_seconds: number | null;
+    previous_views: number;
+  }[];
+  referrers: { name: string; channel: string; views: number; previous_views: number }[];
   campaigns: { source: string; medium: string | null; campaign: string | null; views: number }[];
   countries: { code: string; views: number }[];
   cities: { city: string; country: string; views: number }[];
   browsers: { name: string; views: number }[];
   operating_systems: { name: string; views: number }[];
-  devices: { name: string; views: number }[];
+  devices: { name: string; views: number; avg_engaged_seconds: number | null }[];
 }

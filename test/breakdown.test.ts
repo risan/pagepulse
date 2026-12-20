@@ -24,6 +24,7 @@ interface Seed {
   group?: string;
   utm?: [string, string | null, string | null];
   country?: string | null;
+  device?: string;
   site?: string;
 }
 
@@ -38,7 +39,7 @@ async function seed(rows: Seed[]): Promise<void> {
       env.DB.prepare(
         `INSERT INTO events (site, type, slug, path, referrer, source_group, country, browser, os, device,
           visitor_hash, value, engaged_ms, utm_source, utm_medium, utm_campaign, created_at)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'Chrome', 'Windows', 'desktop', ?8, ?9, ?10, ?11, ?12, ?13, ?14)`
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'Chrome', 'Windows', ?15, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`
       ).bind(
         row.site ?? 'example.com',
         row.type ?? 'view',
@@ -53,7 +54,8 @@ async function seed(rows: Seed[]): Promise<void> {
         row.utm?.[0] ?? null,
         row.utm?.[1] ?? null,
         row.utm?.[2] ?? null,
-        row.at ?? sqlTime(new Date(now - (row.ago ?? 0)))
+        row.at ?? sqlTime(new Date(now - (row.ago ?? 0))),
+        row.device ?? 'desktop'
       )
     )
   );
@@ -208,8 +210,8 @@ describe('GET /dashboard/api/breakdown', () => {
     const { pages } = await breakdown('site=example.com&period=24h');
 
     expect(pages).toEqual([
-      { slug: 'home', path: '/home/', views: 3, visitors: 2, avg_engaged_seconds: null, likes: 0 },
-      { slug: 'post', path: '/post/', views: 1, visitors: 1, avg_engaged_seconds: 2, likes: 3 },
+      { slug: 'home', path: '/home/', views: 3, visitors: 2, avg_engaged_seconds: null, likes: 0, previous_views: 0 },
+      { slug: 'post', path: '/post/', views: 1, visitors: 1, avg_engaged_seconds: 2, likes: 3, previous_views: 0 },
     ]);
   });
 
@@ -231,12 +233,12 @@ describe('GET /dashboard/api/breakdown', () => {
     const data = await breakdown('site=example.com&period=24h');
 
     expect(data.referrers).toEqual([
-      { name: 'Google', channel: 'search', views: 3 },
-      { name: 'X', channel: 'social', views: 3 },
-      { name: 'ChatGPT', channel: 'ai', views: 1 },
-      { name: 'newsletter', channel: 'campaign', views: 1 },
+      { name: 'Google', channel: 'search', views: 3, previous_views: 0 },
+      { name: 'X', channel: 'social', views: 3, previous_views: 0 },
+      { name: 'ChatGPT', channel: 'ai', views: 1, previous_views: 0 },
+      { name: 'newsletter', channel: 'campaign', views: 1, previous_views: 0 },
     ]);
-    expect(data.channels).toEqual([
+    expect(data.channels.map(({ channel, views }) => ({ channel, views }))).toEqual([
       { channel: 'search', views: 3 },
       { channel: 'social', views: 3 },
       { channel: 'ai', views: 1 },
@@ -293,7 +295,7 @@ describe('GET /dashboard/api/breakdown', () => {
     ]);
     expect(data.browsers).toEqual([{ name: 'Chrome', views: 3 }]);
     expect(data.operating_systems).toEqual([{ name: 'Windows', views: 3 }]);
-    expect(data.devices).toEqual([{ name: 'desktop', views: 3 }]);
+    expect(data.devices).toEqual([{ name: 'desktop', views: 3, avg_engaged_seconds: null }]);
   });
 
   it('sums like counts and counts visitors once (AC5, AC6)', async () => {
@@ -437,6 +439,107 @@ describe('series', () => {
     expect(sources['2026-12-15']).toBeNull();
     expect(sources['2026-12-14']).toEqual({ name: 'Other websites', channel: 'other', views: 2 });
     expect(sources['2026-12-18']).toBeNull();
+  });
+});
+
+describe('lists compared with the previous period', () => {
+  const now = new Date('2026-12-20T12:00:00Z');
+
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+  });
+
+  it('adds previous_views to pages and lists at most 50', async () => {
+    await seed([
+      { at: '2026-12-19 09:00:00', hash: 'a', slug: 'home' },
+      { at: '2026-12-19 09:01:00', hash: 'b', slug: 'home' },
+      { at: '2026-12-19 09:02:00', hash: 'b', slug: 'home' },
+      { at: '2026-12-19 09:03:00', hash: 'a', slug: 'post' },
+      { at: '2026-12-10 09:00:00', hash: 'c', slug: 'home' },
+      { at: '2026-12-10 09:01:00', hash: 'c', slug: 'old' },
+      { at: '2026-12-10 09:02:00', type: 'like', slug: 'post', value: 4 },
+    ]);
+
+    const { pages } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(pages.map(({ slug, views, previous_views }) => ({ slug, views, previous_views }))).toEqual([
+      { slug: 'home', views: 3, previous_views: 1 },
+      { slug: 'post', views: 1, previous_views: 0 },
+    ]);
+
+    const filtered = await getBreakdown(env.DB, 'example.com', '7d', 'home', now);
+    expect(filtered.pages.map(({ slug, previous_views }) => ({ slug, previous_views }))).toEqual([
+      { slug: 'home', previous_views: 1 },
+    ]);
+  });
+
+  it('caps the page list at 50', async () => {
+    await seed(Array.from({ length: 55 }, (_, i) => ({ at: '2026-12-19 09:00:00', hash: `h${i}`, slug: `page-${i}` })));
+
+    const { pages } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(pages).toHaveLength(50);
+  });
+
+  it('adds visitors, engaged time and previous_views to channels, without channels seen only before', async () => {
+    await seed([
+      { at: '2026-12-19 09:00:00', hash: 'a', group: 'search', referrer: 'google.com', engaged: 10_000 },
+      { at: '2026-12-19 09:01:00', hash: 'a', group: 'search', referrer: 'google.com', engaged: 20_000 },
+      { at: '2026-12-19 09:02:00', hash: 'b', group: 'search', referrer: 'google.com' },
+      { at: '2026-12-19 09:03:00', hash: 'c' },
+      { at: '2026-12-19 09:04:00', hash: 'c', group: 'internal', referrer: 'internal' },
+      { at: '2026-12-10 09:00:00', hash: 'd', group: 'search', referrer: 'google.com' },
+      { at: '2026-12-10 09:01:00', hash: 'e', group: 'search', referrer: 'google.com' },
+      { at: '2026-12-10 09:02:00', hash: 'f', group: 'social', referrer: 't.co' },
+    ]);
+
+    const { channels } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(channels).toEqual([
+      { channel: 'search', views: 3, visitors: 2, avg_engaged_seconds: 15, previous_views: 2 },
+      { channel: 'direct', views: 1, visitors: 1, avg_engaged_seconds: null, previous_views: 0 },
+    ]);
+  });
+
+  it('adds previous_views to referrers, merged by name, and lists at most 20', async () => {
+    await seed([
+      { at: '2026-12-19 09:00:00', referrer: 't.co', group: 'social' },
+      { at: '2026-12-10 09:00:00', referrer: 'twitter.com', group: 'social' },
+      { at: '2026-12-10 09:01:00', referrer: 'twitter.com', group: 'social' },
+      { at: '2026-12-10 09:02:00', referrer: 'x.com', group: 'social' },
+      { at: '2026-12-10 09:03:00', referrer: 'reddit.com', group: 'social' },
+    ]);
+
+    const { referrers } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(referrers).toEqual([{ name: 'X', channel: 'social', views: 1, previous_views: 3 }]);
+
+    await seed(
+      Array.from({ length: 25 }, (_, i) => ({
+        at: '2026-12-19 10:00:00',
+        referrer: `site-${i}.example.org`,
+        group: 'other',
+      }))
+    );
+    const many = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+    expect(many.referrers).toHaveLength(20);
+  });
+
+  it('adds the average engaged time to devices', async () => {
+    await seed([
+      { at: '2026-12-19 09:00:00', device: 'desktop', engaged: 10_000 },
+      { at: '2026-12-19 09:01:00', device: 'desktop', engaged: 20_000 },
+      { at: '2026-12-19 09:02:00', device: 'desktop' },
+      { at: '2026-12-19 09:03:00', device: 'mobile' },
+    ]);
+
+    const { devices } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(devices).toEqual([
+      { name: 'desktop', views: 3, avg_engaged_seconds: 15 },
+      { name: 'mobile', views: 1, avg_engaged_seconds: null },
+    ]);
   });
 });
 
