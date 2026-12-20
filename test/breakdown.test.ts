@@ -733,6 +733,76 @@ describe('all-time and source filters', () => {
     expect(direct.pages[0].likes).toBe(0);
   });
 
+  it('classifies historical Gemini rows as AI while keeping Google, campaigns, and internal traffic separate', async () => {
+    await seed([
+      { at: '2026-12-20 11:00:00', hash: 'google-1', referrer: 'google.com', group: 'search' },
+      { at: '2026-12-20 11:01:00', hash: 'google-2', referrer: 'google.co.id', group: 'search' },
+      { at: '2026-12-20 11:02:00', hash: 'gemini-search', referrer: 'gemini.google.com', group: 'search' },
+      { at: '2026-12-20 11:03:00', hash: 'gemini-other-1', referrer: 'labs.gemini.google.com', group: 'other' },
+      { at: '2026-12-20 11:04:00', hash: 'gemini-other-2', referrer: 'labs.gemini.google.com', group: 'other' },
+      {
+        at: '2026-12-20 11:05:00',
+        hash: 'gemini-campaign',
+        referrer: 'gemini.google.com',
+        group: 'campaign',
+        utm: ['gemini-campaign', 'referral', 'launch'],
+      },
+      { at: '2026-12-20 11:06:00', hash: 'gemini-internal', referrer: 'gemini.google.com', group: 'internal' },
+      { at: '2026-12-10 11:00:00', hash: 'previous-google', referrer: 'google.co.id', group: 'search' },
+      { at: '2026-12-10 11:01:00', hash: 'previous-gemini-search', referrer: 'gemini.google.com', group: 'search' },
+      { at: '2026-12-10 11:02:00', hash: 'previous-gemini-other', referrer: 'labs.gemini.google.com', group: 'other' },
+      {
+        at: '2026-12-10 11:03:00',
+        hash: 'previous-gemini-campaign-1',
+        referrer: 'gemini.google.com',
+        group: 'campaign',
+        utm: ['gemini-campaign', 'referral', 'launch'],
+      },
+      {
+        at: '2026-12-10 11:04:00',
+        hash: 'previous-gemini-campaign-2',
+        referrer: 'gemini.google.com',
+        group: 'campaign',
+        utm: ['gemini-campaign', 'referral', 'launch'],
+      },
+      { at: '2026-12-10 11:05:00', hash: 'previous-gemini-internal', referrer: 'gemini.google.com', group: 'internal' },
+    ]);
+
+    const data = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+    const ai = await getBreakdown(env.DB, 'example.com', '7d', null, now, 0, { channel: 'ai' });
+    const search = await getBreakdown(env.DB, 'example.com', '7d', null, now, 0, { channel: 'search' });
+    const campaign = await getBreakdown(env.DB, 'example.com', '7d', null, now, 0, { channel: 'campaign' });
+    const internal = await getBreakdown(env.DB, 'example.com', '7d', null, now, 0, { channel: 'internal' });
+
+    expect(data.channels).toContainEqual({
+      channel: 'ai',
+      views: 3,
+      visitors: 3,
+      timed_views: 0,
+      avg_engaged_seconds: null,
+      previous_views: 2,
+    });
+    expect(data.channels).not.toContainEqual(expect.objectContaining({ channel: 'internal' }));
+    expect(data.referrers).toContainEqual({ name: 'Gemini', channel: 'ai', views: 3, previous_views: 2 });
+    expect(data.referrers).toContainEqual({ name: 'Gemini', channel: 'campaign', views: 1, previous_views: 2 });
+    expect(data.referrers).toContainEqual({ name: 'Google', channel: 'search', views: 2, previous_views: 1 });
+    expect(data.series.points.at(-1)?.top_source).toEqual({ name: 'Gemini', channel: 'ai', views: 3 });
+
+    expect(ai.summary).toMatchObject({ views: 3 });
+    expect(ai.previous).toMatchObject({ views: 2 });
+    expect(ai.channels.map(({ channel }) => channel)).toEqual(['ai']);
+    expect(ai.referrers).toEqual([{ name: 'Gemini', channel: 'ai', views: 3, previous_views: 2 }]);
+    expect(search.summary).toMatchObject({ views: 2 });
+    expect(search.previous).toMatchObject({ views: 1 });
+    expect(search.referrers).toEqual([{ name: 'Google', channel: 'search', views: 2, previous_views: 1 }]);
+    expect(campaign.summary).toMatchObject({ views: 1 });
+    expect(campaign.previous).toMatchObject({ views: 2 });
+    expect(campaign.channels.map(({ channel }) => channel)).toEqual(['campaign']);
+    expect(internal.summary).toMatchObject({ views: 1 });
+    expect(internal.previous).toMatchObject({ views: 1 });
+    expect(internal.channels.map(({ channel }) => channel)).toEqual(['internal']);
+  });
+
   it('keeps entry page metrics to non-internal views and filters grouped referrers exactly', async () => {
     await seed([
       { at: '2026-12-20 11:00:00', slug: 'landing', hash: 'a', group: 'search', referrer: 'google.com', engaged: 10_000, scroll: 100 },
@@ -1105,7 +1175,7 @@ describe('breakdown cache', () => {
   it('puts a version in the cache key so a new JSON shape never meets an old entry', () => {
     const key = breakdownCacheKey(BASE, 'example.com', '7d', null);
 
-    expect(BREAKDOWN_CACHE_VERSION).toBe('v5');
+    expect(BREAKDOWN_CACHE_VERSION).toBe('v6');
     expect(new URL(key.url).pathname).toBe(`/dashboard/api/breakdown/cache/${BREAKDOWN_CACHE_VERSION}`);
   });
 

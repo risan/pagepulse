@@ -14,6 +14,33 @@ function inlineScripts(html: string): string[] {
   return [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
 }
 
+function extractFunction(script: string, name: string): string {
+  const start = script.indexOf(`    function ${name}(`);
+  if (start < 0) {
+    throw new Error(`Could not find ${name} in dashboard script`);
+  }
+
+  const close = script.indexOf('\n    }', start);
+  if (close < 0) {
+    throw new Error(`Could not parse ${name} in dashboard script`);
+  }
+
+  return script.slice(start, close + '\n    }'.length);
+}
+
+function dashboardLogic(script: string) {
+  const names = ['hasComparison', 'hasPreviousTraffic', 'canCompare', 'visitorsCounted', 'defaultMetric', 'chartMetric', 'normalizeMetricSelection', 'known'];
+  const declarations = names.map((name) => extractFunction(script, name)).join('\n');
+  return new Function(`
+    var state = { period: '90d', metric: null, metricSelectedManually: false };
+    var historyUpdates = [];
+    var history = { replaceState: function (stateValue, title, url) { historyUpdates.push(url); } };
+    function href(changes) { return JSON.stringify(changes); }
+    ${declarations}
+    return { state: state, historyUpdates: historyUpdates, canCompare: canCompare, chartMetric: chartMetric, defaultMetric: defaultMetric, normalizeMetricSelection: normalizeMetricSelection };
+  `)();
+}
+
 describe('dashboard HTML (AC2, R5)', () => {
   it('never reflects request input', async () => {
     const attack = '?site=<script>alert(1)</script>&period="><img src=x onerror=alert(2)>&page=<b>x</b>&view=sites';
@@ -72,7 +99,6 @@ describe('dashboard HTML (AC2, R5)', () => {
       'How far they scroll',
       'Your Access session expired. Reload the page to sign in again.',
       'Add ?utm_source=newsletter to a link to see it as a campaign.',
-      'partial before',
     ]) {
       expect(html).toContain(text);
     }
@@ -87,6 +113,7 @@ describe('dashboard HTML (AC2, R5)', () => {
       "params.get('referrer')",
       "query.set('channel'",
       "query.set('referrer'",
+      'href: { channel: r.channel, referrer: r.name }',
       'chips.forEach(function (chip)',
       "'12mo', 'all'",
       "period === 'all' ? 'All' : period",
@@ -104,8 +131,8 @@ describe('dashboard HTML (AC2, R5)', () => {
     const [script] = inlineScripts(await dashboard());
 
     for (const text of [
-      'of views have visitor IDs',
-      'of views include time data',
+      'Visitor IDs on ',
+      'Time data on ',
       'data.summary.external_views',
       'previous period',
       'showPrevious',
@@ -114,6 +141,50 @@ describe('dashboard HTML (AC2, R5)', () => {
     ]) {
       expect(script).toContain(text);
     }
+
+    expect(script).toContain("class: 'coverage-strip'");
+    expect(script).not.toContain("class: 'kpi-hint'");
+  });
+
+  it('falls back from carried visitor charts on low coverage and keeps manual choices', async () => {
+    const [script] = inlineScripts(await dashboard());
+    const logic = dashboardLogic(script);
+    const lowCoverage = { views: 968, visitors: 9, views_per_visitor: 1 };
+    const covered = { views: 100, visitors: 25, views_per_visitor: 2 };
+
+    expect(logic.defaultMetric({ summary: lowCoverage })).toBe('views');
+    expect(logic.chartMetric({ summary: lowCoverage })).toBe('views');
+
+    logic.state.metric = 'visitors';
+    logic.normalizeMetricSelection({ summary: lowCoverage });
+    expect(logic.state.metric).toBeNull();
+    expect(logic.historyUpdates).toEqual(['{"metric":null}']);
+
+    logic.state.metric = 'visitors';
+    logic.state.metricSelectedManually = true;
+    logic.normalizeMetricSelection({ summary: lowCoverage });
+    expect(logic.state.metric).toBe('visitors');
+    expect(logic.historyUpdates).toEqual(['{"metric":null}']);
+
+    logic.state.metric = 'visitors';
+    logic.state.metricSelectedManually = false;
+    logic.normalizeMetricSelection({ summary: covered });
+    expect(logic.state.metric).toBe('visitors');
+    expect(logic.historyUpdates).toEqual(['{"metric":null}']);
+  });
+
+  it('hides prior-period UI and new-source labels when the previous period has no traffic', async () => {
+    const [script] = inlineScripts(await dashboard());
+    const logic = dashboardLogic(script);
+    const lowCoverage = { views: 968, visitors: 9, views_per_visitor: 1 };
+    const covered = { views: 100, visitors: 25, views_per_visitor: 2 };
+
+    expect(logic.canCompare({ previous: { views: 0 } })).toBe(false);
+    expect(logic.canCompare({ previous: lowCoverage }, { key: 'views' })).toBe(true);
+    expect(logic.canCompare({ previous: lowCoverage }, { key: 'visitors' })).toBe(false);
+    expect(logic.canCompare({ previous: covered }, { key: 'visitors' })).toBe(true);
+    expect(logic.canCompare({ previous: covered }, { key: 'views_per_visitor' })).toBe(true);
+    expect(logic.canCompare({ previous: { views: 50, avg_engaged_seconds: null } }, { key: 'avg_engaged_seconds' })).toBe(false);
   });
 
   it('filters optional header children and clears source filters from top navigation', async () => {
@@ -131,10 +202,11 @@ describe('dashboard HTML (AC2, R5)', () => {
 });
 
 describe('dashboard fonts', () => {
-  it('serves both self-hosted fonts the page links to, cacheable for a year', async () => {
+  it('serves the self-hosted Inter variable font the page links to, cacheable for a year', async () => {
     const html = await dashboard();
     const urls = [...html.matchAll(/url\('(\/dashboard\/fonts\/[a-z-]+-[0-9a-f]{10}\.woff2)'\)/g)].map((m) => m[1]);
-    expect(new Set(urls).size).toBe(2);
+    expect(new Set(urls).size).toBe(1);
+    expect(urls[0]).toMatch(/\/inter-[0-9a-f]{10}\.woff2$/);
 
     for (const url of new Set(urls)) {
       const response = await call(new Request(`${BASE}${url}`), devAccess());

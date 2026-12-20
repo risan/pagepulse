@@ -1,7 +1,7 @@
 import type { BreakdownFilters, Period } from './types';
 
 // Bump when the breakdown JSON changes shape, so a deploy never serves an old cached shape.
-export const BREAKDOWN_CACHE_VERSION = 'v5';
+export const BREAKDOWN_CACHE_VERSION = 'v6';
 
 /**
  * A synthetic GET key under /dashboard, so it can only ever be reached through the Access gate.

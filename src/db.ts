@@ -327,15 +327,23 @@ interface SqlFilter {
 }
 
 const HISTORICAL_OTHER_NAMES = ['Yandex', 'Grok', 'DeepSeek', 'daily.dev', 'Substack', 'Hashnode'] as const;
-const HISTORICAL_OTHER_HOSTS = knownReferrerGroupMatchers(HISTORICAL_OTHER_NAMES).flatMap(({ group, matcher }) => [
-  ...matcher.exact.map((host) => ({ host, subdomains: false, group })),
-  ...matcher.domains.map((host) => ({ host, subdomains: true, group })),
-]);
+
+function historicalSourceHosts(names: readonly string[], sourceGroups: readonly SourceGroup[]) {
+  return knownReferrerGroupMatchers(names).flatMap(({ group, matcher }) => [
+    ...matcher.exact.map((host) => ({ host, subdomains: false, group, sourceGroups })),
+    ...matcher.domains.map((host) => ({ host, subdomains: true, group, sourceGroups })),
+  ]);
+}
+
+const HISTORICAL_SOURCE_HOSTS = [
+  ...historicalSourceHosts(HISTORICAL_OTHER_NAMES, ['other']),
+  ...historicalSourceHosts(['Gemini'], ['other', 'search']),
+];
 
 const NORMALIZED_REFERRER_SQL =
   "lower(CASE WHEN lower(COALESCE(referrer, 'other')) LIKE 'www.%' THEN substr(referrer, 5) ELSE COALESCE(referrer, 'other') END)";
 
-function historicalHostCondition(hosts: typeof HISTORICAL_OTHER_HOSTS): string {
+function historicalHostCondition(hosts: typeof HISTORICAL_SOURCE_HOSTS): string {
   const matches = hosts.map(({ host, subdomains }) => {
     return subdomains
       ? `(${NORMALIZED_REFERRER_SQL} = '${host}' OR ${NORMALIZED_REFERRER_SQL} LIKE '%.${host}')`
@@ -346,24 +354,13 @@ function historicalHostCondition(hosts: typeof HISTORICAL_OTHER_HOSTS): string {
 }
 
 function effectiveSourceGroupSql(): string {
-  const cases = HISTORICAL_OTHER_HOSTS.map(({ host, subdomains, group }) => {
-    const hostCondition = historicalHostCondition([{ host, subdomains, group }]);
-    return `WHEN source_group = 'other' AND ${hostCondition} THEN '${group}'`;
+  const cases = HISTORICAL_SOURCE_HOSTS.map(({ host, subdomains, group, sourceGroups }) => {
+    const hostCondition = historicalHostCondition([{ host, subdomains, group, sourceGroups }]);
+    const sourceGroupCondition = sourceGroups.map((sourceGroup) => `'${sourceGroup}'`).join(', ');
+    return `WHEN source_group IN (${sourceGroupCondition}) AND ${hostCondition} THEN '${group}'`;
   });
 
   return `CASE ${cases.join(' ')} ELSE source_group END`;
-}
-
-function effectiveSourceGroup(referrer: string | null, sourceGroup: SourceGroup): SourceGroup {
-  if (sourceGroup !== 'other' || !referrer) {
-    return sourceGroup;
-  }
-
-  const host = referrer.toLowerCase().replace(/^www\./, '');
-  return (
-    HISTORICAL_OTHER_HOSTS.find(({ host: domain, subdomains }) => host === domain || (subdomains && host.endsWith(`.${domain}`)))?.group ??
-    sourceGroup
-  );
 }
 
 function sourceFilter(filters: BreakdownFilters, firstParameter: number): SqlFilter {
@@ -372,16 +369,7 @@ function sourceFilter(filters: BreakdownFilters, firstParameter: number): SqlFil
   let parameter = firstParameter;
 
   if (filters.channel) {
-    const matchingHosts = HISTORICAL_OTHER_HOSTS.filter((entry) => entry.group === filters.channel);
-    if (filters.channel === 'other') {
-      const remappedHosts = historicalHostCondition(HISTORICAL_OTHER_HOSTS);
-      clauses.push(`(source_group = ?${parameter} AND NOT ${remappedHosts})`);
-    } else if (matchingHosts.length > 0) {
-      clauses.push(`(source_group = ?${parameter} OR (source_group = 'other' AND ${historicalHostCondition(matchingHosts)}))`);
-    } else {
-      clauses.push(`source_group = ?${parameter}`);
-    }
-
+    clauses.push(`${effectiveSourceGroupSql()} = ?${parameter}`);
     params.push(filters.channel);
     parameter += 1;
   }
@@ -464,13 +452,14 @@ function topSourceByBucket(rows: SeriesSourceRow[]): Map<string, TopSource> {
   const merged = new Map<string, Map<string, TopSource>>();
   for (const row of rows) {
     const name = sourceName(row);
-    const channel = effectiveSourceGroup(row.referrer, row.source_group);
+    const channel = row.source_group;
     const sources = merged.get(row.bucket) ?? new Map<string, TopSource>();
-    const existing = sources.get(name);
+    const key = `${channel}\u0000${name}`;
+    const existing = sources.get(key);
     if (existing) {
       existing.views += row.views;
     } else {
-      sources.set(name, { name, channel, views: row.views });
+      sources.set(key, { name, channel, views: row.views });
     }
 
     merged.set(row.bucket, sources);
@@ -620,9 +609,9 @@ export async function getBreakdown(
       SELECT bucket, referrer, source_group, views,
         ROW_NUMBER() OVER (PARTITION BY bucket ORDER BY views DESC, referrer ASC) AS source_rank
       FROM (
-        SELECT ${bucket} AS bucket, referrer, source_group, COUNT(*) AS views
+        SELECT ${bucket} AS bucket, referrer, ${effectiveSourceGroupSql()} AS source_group, COUNT(*) AS views
         FROM events WHERE ${views}${breakdownFilters.channel === 'internal' ? '' : " AND source_group <> 'internal'"}
-        GROUP BY bucket, referrer, source_group
+        GROUP BY 1, 2, 3
       )
     ) WHERE source_rank <= 3`;
 
@@ -740,13 +729,13 @@ export async function getBreakdown(
       ) AS prev ON prev.channel = cur.channel
       ORDER BY cur.views DESC, cur.channel ASC`),
     referrers: current(`
-      SELECT COALESCE(referrer, 'other') AS referrer, source_group, COUNT(*) AS views
+      SELECT COALESCE(referrer, 'other') AS referrer, ${effectiveSourceGroupSql()} AS channel, COUNT(*) AS views
       FROM events WHERE ${views} AND source_group NOT IN ('internal', 'direct')
-      GROUP BY 1, source_group ORDER BY views DESC LIMIT 100`),
+      GROUP BY 1, 2 ORDER BY views DESC LIMIT 100`),
     previousReferrers: previousWindow(`
-      SELECT COALESCE(referrer, 'other') AS referrer, COUNT(*) AS views
+      SELECT COALESCE(referrer, 'other') AS referrer, ${effectiveSourceGroupSql()} AS channel, COUNT(*) AS views
       FROM events WHERE ${views} AND source_group NOT IN ('internal', 'direct')
-      GROUP BY 1 ORDER BY views DESC LIMIT 500`),
+      GROUP BY 1, 2 ORDER BY views DESC LIMIT 500`),
     // Only the fading-page note reads this, and it is off with a page filter. "AND 0" makes SQLite
     // skip the scan while ?4 stays bound.
     previousTopPages: previousWindow(`
@@ -846,24 +835,26 @@ export async function getBreakdown(
   }>('channels').map(({ avg_engaged_ms, ...rest }) => ({ ...rest, avg_engaged_seconds: seconds(avg_engaged_ms) }));
 
   const previousReferrerViews = new Map<string, number>();
-  for (const row of rows<{ referrer: string; views: number }>('previousReferrers')) {
+  for (const row of rows<{ referrer: string; channel: SourceGroup; views: number }>('previousReferrers')) {
     const name = referrerName(row.referrer);
-    previousReferrerViews.set(name, (previousReferrerViews.get(name) ?? 0) + row.views);
+    const key = `${row.channel}\u0000${name}`;
+    previousReferrerViews.set(key, (previousReferrerViews.get(key) ?? 0) + row.views);
   }
 
   const referrers = new Map<string, { name: string; channel: SourceGroup; views: number; previous_views: number }>();
-  for (const row of rows<{ referrer: string; source_group: SourceGroup; views: number }>('referrers')) {
+  for (const row of rows<{ referrer: string; channel: SourceGroup; views: number }>('referrers')) {
     const name = referrerName(row.referrer);
-    const channel = effectiveSourceGroup(row.referrer, row.source_group);
-    const entry = referrers.get(name);
+    const channel = row.channel;
+    const key = `${channel}\u0000${name}`;
+    const entry = referrers.get(key);
     if (entry) {
       entry.views += row.views;
     } else {
-      referrers.set(name, {
+      referrers.set(key, {
         name,
         channel,
         views: row.views,
-        previous_views: previousReferrerViews.get(name) ?? 0,
+        previous_views: previousReferrerViews.get(key) ?? 0,
       });
     }
   }
@@ -899,7 +890,7 @@ export async function getBreakdown(
     entry_pages: entryPages,
     channels,
     referrers: [...referrers.values()]
-      .sort((a, b) => b.views - a.views || a.name.localeCompare(b.name))
+      .sort((a, b) => b.views - a.views || a.name.localeCompare(b.name) || a.channel.localeCompare(b.channel))
       .slice(0, 20),
     hours,
     engagement: { bins: engagementBins, total: engagementBins.reduce((sum, bin) => sum + bin.views, 0) },

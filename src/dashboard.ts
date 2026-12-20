@@ -1,4 +1,4 @@
-import { FONT_FILES, SANS_FONT_URL, SERIF_FONT_URL } from './fonts.generated';
+import { FONT_FILES, INTER_FONT_URL } from './fonts.generated';
 
 // The dashboard is a static shell: the page reads site, period, page, metric and view from
 // location.search and builds every element with DOM APIs (text goes in as text nodes), so no
@@ -13,26 +13,19 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
   <meta name="robots" content="noindex">
   <meta name="color-scheme" content="light dark">
   <title>Analytics</title>
-  <link rel="preload" href="__SERIF_FONT_URL__" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="__SANS_FONT_URL__" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="__INTER_FONT_URL__" as="font" type="font/woff2" crossorigin>
   <style>
     @font-face {
-      font-family: 'Newsreader';
-      src: url('__SERIF_FONT_URL__') format('woff2');
-      font-weight: 200 800;
-      font-style: normal;
-      font-display: swap;
-    }
-    @font-face {
-      font-family: 'Plus Jakarta Sans';
-      src: url('__SANS_FONT_URL__') format('woff2');
-      font-weight: 200 800;
+      font-family: 'Inter';
+      src: url('__INTER_FONT_URL__') format('woff2');
+      font-weight: 100 900;
       font-style: normal;
       font-display: swap;
     }
     :root {
       --paper: #fbf9f5;
       --paper-2: #f3efe7;
+      --panel: #fffdf9;
       --raised: #ffffff;
       --ink: #1d1b18;
       --ink-2: #5d574e;
@@ -55,14 +48,14 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       --h4: #d77755;
       --h5: #98370c;
       --shadow: 0 1px 2px rgba(29, 27, 24, 0.06), 0 8px 24px rgba(29, 27, 24, 0.1);
-      --serif: 'Newsreader', 'Iowan Old Style', Georgia, serif;
-      --sans: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      --font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
       --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
     }
     @media (prefers-color-scheme: dark) {
       :root {
         --paper: #161513;
         --paper-2: #1e1c1a;
+        --panel: #1e1c1a;
         --raised: #24221f;
         --ink: #ece7df;
         --ink-2: #a9a195;
@@ -92,7 +85,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     body {
       background: var(--paper);
       color: var(--ink);
-      font-family: var(--sans);
+      font-family: var(--font);
       font-size: 14px;
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
@@ -101,13 +94,13 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     a:hover { text-decoration-color: currentColor; }
     button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
-    .wrap { max-width: 1180px; margin: 0 auto; padding: 0 28px; }
+    .wrap { max-width: 1440px; margin: 0 auto; padding: 0 28px; }
     @media (max-width: 640px) { .wrap { padding: 0 16px; } }
 
     /* Header */
     .top { border-bottom: 1px solid var(--rule); background: var(--paper); position: sticky; top: 0; z-index: 10; }
     .top-inner { display: flex; align-items: center; gap: 20px; min-height: 56px; flex-wrap: wrap; padding-top: 8px; padding-bottom: 8px; }
-    .brand { display: inline-flex; align-items: center; gap: 8px; font-family: var(--serif); font-size: 18px; font-weight: 500; text-decoration: none; letter-spacing: -0.01em; }
+    .brand { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font); font-size: 17px; font-weight: 600; text-decoration: none; letter-spacing: -0.01em; }
     .brand-mark { width: 14px; height: 14px; display: inline-block; }
     .site-select {
       appearance: none;
@@ -165,23 +158,30 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       .top-meta { margin-left: auto; }
       .email { display: none; }
     }
+    @media (max-width: 560px) {
+      .top-inner { column-gap: 10px; row-gap: 6px; }
+      .site-select { max-width: calc(100vw - 150px); }
+      .top-meta { gap: 12px; }
+      .periods a { padding-right: 8px; padding-left: 8px; }
+    }
     @media (prefers-reduced-motion: reduce) {
       .live-dot::after { animation: none; }
       .main { transition: none; }
     }
 
     /* Page */
-    .main { padding-bottom: 64px; transition: opacity 0.15s; }
+    .main { padding-bottom: 32px; transition: opacity 0.15s; }
     .main.is-loading { opacity: 0.45; pointer-events: none; }
     .message { padding: 80px 0; color: var(--ink-2); text-align: center; }
     .error-box { margin-top: 32px; border-left: 3px solid var(--bad); padding: 12px 16px; background: var(--paper-2); }
 
-    .intro { padding-top: 36px; padding-bottom: 26px; max-width: 860px; }
-    .eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--ink-2); font-size: 13px; margin-bottom: 10px; }
+    .intro { padding-top: 24px; padding-bottom: 0; }
+    .report-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 10px; }
+    .eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--ink-2); font-size: 13px; }
     .eyebrow .sep { color: var(--rule-2); }
-    .update-line { display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-height: 28px; margin: -4px 0 12px; color: var(--ink-2); font-size: 12px; }
+    .update-line { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-height: 28px; color: var(--ink-2); font-size: 13px; }
     .updated-at { font-variant-numeric: tabular-nums; }
-    .refresh { border: 1px solid var(--rule-2); border-radius: 5px; padding: 3px 9px; color: var(--ink-2); font-size: 12px; }
+    .refresh { border: 1px solid var(--rule-2); border-radius: 5px; padding: 3px 9px; color: var(--ink-2); font-size: 13px; }
     .refresh:hover { color: var(--ink); border-color: var(--ink-3); background: var(--paper-2); }
     .chip {
       display: inline-flex;
@@ -198,16 +198,20 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     .chip a { text-decoration: none; color: var(--ink-2); padding: 0 6px; border-radius: 999px; }
     .chip a:hover { color: var(--ink); background: var(--rule); }
     .lede {
-      font-family: var(--serif);
-      font-size: 30px;
-      line-height: 1.22;
-      font-weight: 400;
-      letter-spacing: -0.012em;
+      font-family: var(--font);
+      font-size: 18px;
+      line-height: 1.45;
+      font-weight: 500;
+      letter-spacing: -0.01em;
       text-wrap: pretty;
     }
-    .lede strong { font-weight: 600; }
-    .lede .soft { color: var(--ink-2); }
-    @media (max-width: 640px) { .lede { font-size: 23px; } .intro { padding-top: 24px; } .update-line { justify-content: space-between; } }
+    .lede strong { font-weight: 650; }
+    .coverage-strip { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--rule); color: var(--ink-2); font-size: 13px; }
+    @media (max-width: 640px) {
+      .report-toolbar { align-items: flex-start; }
+      .update-line { justify-content: space-between; width: 100%; }
+      .lede { font-size: 16px; }
+    }
 
     /* KPI strip */
     .kpis {
@@ -215,7 +219,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       grid-template-columns: repeat(6, minmax(0, 1fr));
       gap: 1px;
       background: var(--rule);
-      border-top: 1px solid var(--rule-head);
+      border-top: 1px solid var(--rule-2);
       border-bottom: 1px solid var(--rule);
     }
     .kpis.no-likes { grid-template-columns: repeat(5, minmax(0, 1fr)); }
@@ -225,7 +229,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       position: relative;
       display: grid;
       grid-template-columns: 1fr auto;
-      grid-template-areas: 'label label' 'value spark' 'hint hint' 'foot foot';
+      grid-template-areas: 'label label' 'value spark' 'foot foot';
       align-items: end;
       gap: 2px 8px;
       text-align: left;
@@ -233,9 +237,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       padding: 14px 16px 13px;
       min-width: 0;
     }
-    .kpi:first-child { padding-left: 0; }
-    @media (max-width: 1000px) { .kpi:first-child { padding-left: 16px; } }
-    .kpi:hover { background: var(--paper-2); }
+    .kpi:hover { background: var(--raised); }
     .kpi[aria-pressed='true']::before {
       content: '';
       position: absolute;
@@ -245,12 +247,11 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       height: 3px;
       background: var(--accent);
     }
-    .kpi-label { grid-area: label; color: var(--ink-2); font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .kpi-label { grid-area: label; color: var(--ink-2); font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .kpi[aria-pressed='true'] .kpi-label { color: var(--ink); }
-    .kpi-value { grid-area: value; font-size: 27px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.15; white-space: nowrap; }
+    .kpi-value { grid-area: value; font-size: 25px; font-weight: 650; letter-spacing: -0.025em; line-height: 1.15; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .kpi-spark { grid-area: spark; display: block; margin-bottom: 5px; }
-    .kpi-hint { grid-area: hint; color: var(--ink-2); font-size: 10.5px; line-height: 1.25; }
-    .kpi-foot { grid-area: foot; display: flex; gap: 6px; align-items: baseline; font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; }
+    .kpi-foot { grid-area: foot; display: flex; gap: 6px; align-items: baseline; font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; }
     .spark-line { fill: none; stroke: var(--ink-3); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
     .kpi[aria-pressed='true'] .spark-line { stroke: var(--accent); }
     .spark-end { fill: var(--accent); }
@@ -260,20 +261,67 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     .delta.flat { color: var(--ink-2); font-weight: 500; }
 
     /* Layout */
-    .row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 36px 44px; margin-top: 40px; }
+    .report-group {
+      margin-top: 18px;
+      padding: 13px 16px 16px;
+      background: var(--panel);
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+    }
+    .group-title {
+      color: var(--ink-2);
+      font-size: 13px;
+      font-weight: 650;
+      letter-spacing: 0.055em;
+      line-height: 1.4;
+      text-transform: uppercase;
+      margin-bottom: 9px;
+    }
+    .overview-group .kpis {
+      margin-top: 2px;
+    }
+    .row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px 24px; margin-top: 14px; align-items: start; }
     @media (min-width: 980px) {
       .row-main { grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr); }
       .row-split { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); }
       .row-even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     }
-    .section { border-top: 1px solid var(--rule-head); padding-top: 11px; min-width: 0; }
+    .row-main.sparse-notes {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .row-main.sparse-notes > .section {
+      display: grid;
+      grid-template-columns: minmax(110px, 150px) minmax(0, 1fr);
+      column-gap: 16px;
+      align-items: start;
+    }
+    .row-main.sparse-notes > .section > .section-head {
+      margin-bottom: 0;
+    }
+    .row-main.sparse-notes > .section > .notes,
+    .row-main.sparse-notes > .section > .notes-empty {
+      grid-column: 2;
+    }
+    .row-main.sparse-notes > .section .note {
+      padding: 0;
+      border-bottom: 0;
+    }
+    @media (max-width: 979px) {
+      .row-main.sparse-notes > .section {
+        display: block;
+      }
+      .row-main.sparse-notes > .section > .section-head {
+        margin-bottom: 4px;
+      }
+    }
+    .section { border-top: 1px solid var(--rule); padding-top: 9px; min-width: 0; }
     .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 4px; }
-    .section h2 { font-family: var(--serif); font-size: 20px; font-weight: 500; letter-spacing: -0.008em; line-height: 1.3; }
-    .section h3 { font-size: 12.5px; font-weight: 600; color: var(--ink-2); margin: 22px 0 4px; }
-    .sub { color: var(--ink-2); font-size: 12.5px; margin-bottom: 14px; }
+    .section h2 { font-family: var(--font); font-size: 16px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.35; }
+    .section h3 { font-size: 13px; font-weight: 600; color: var(--ink-2); margin: 16px 0 4px; }
+    .sub { color: var(--ink-2); font-size: 13px; margin-bottom: 10px; }
     .muted { color: var(--ink-2); }
-    .small { font-size: 12.5px; }
-    .legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--ink-2); }
+    .small { font-size: 13px; }
+    .legend { display: flex; gap: 16px; font-size: 13px; color: var(--ink-2); }
     .legend span { display: inline-flex; align-items: center; gap: 6px; }
     .legend-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); padding: 0; font-size: inherit; }
     .legend-toggle:hover { color: var(--ink); }
@@ -281,7 +329,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     .channel-label { color: var(--ink-2); }
     .key { display: inline-block; width: 14px; height: 0; border-top: 2px solid var(--accent); }
     .key.prev { border-top: 1.5px solid var(--prev); }
-    .tabs { display: inline-flex; gap: 12px; font-size: 12.5px; }
+    .tabs { display: inline-flex; gap: 12px; font-size: 13px; }
     .tabs button { color: var(--ink-2); padding: 2px 0; border-bottom: 1.5px solid transparent; }
     .tabs button[aria-pressed='true'] { color: var(--ink); border-bottom-color: var(--ink); }
 
@@ -317,7 +365,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       border-radius: 8px;
       box-shadow: var(--shadow);
       padding: 9px 12px 10px;
-      font-size: 12.5px;
+      font-size: 13px;
       min-width: 168px;
       white-space: nowrap;
     }
@@ -327,7 +375,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     .tip-row + .tip-row { margin-top: 2px; color: var(--ink-2); }
     .tip-extra { border-top: 1px solid var(--rule); margin-top: 7px; padding-top: 6px; color: var(--ink-2); }
     .float-tip { position: fixed; top: 0; left: 0; }
-    details.table-view { margin-top: 10px; font-size: 12.5px; }
+    details.table-view { margin-top: 10px; font-size: 13px; }
     details.table-view summary { cursor: pointer; color: var(--ink-2); width: max-content; }
     details.table-view summary:hover { color: var(--ink); }
     details.table-view .scroll { max-height: 320px; overflow: auto; margin-top: 8px; }
@@ -339,29 +387,29 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     .note-mark { font-size: 10px; line-height: 23px; color: var(--ink-3); text-align: center; }
     .note.good .note-mark { color: var(--good); }
     .note.bad .note-mark { color: var(--bad); }
-    .note p { font-family: var(--serif); font-size: 16.5px; line-height: 1.42; text-wrap: pretty; }
+    .note p { font-family: var(--font); font-size: 14px; line-height: 1.5; text-wrap: pretty; }
     .note strong { font-weight: 600; }
-    .note a { font-family: var(--sans); font-size: 12.5px; color: var(--accent-ink); text-decoration: none; white-space: nowrap; margin-left: 4px; }
+    .note a { font-family: var(--font); font-size: 13px; color: var(--accent-ink); text-decoration: none; white-space: nowrap; margin-left: 4px; }
     .note a:hover { text-decoration: underline; }
-    .notes-empty { font-family: var(--serif); font-size: 16.5px; color: var(--ink-2); padding: 12px 0; }
+    .notes-empty { font-family: var(--font); font-size: 14px; color: var(--ink-2); padding: 8px 0; }
 
     /* Tables and lists */
     table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-    th { font-size: 12px; font-weight: 500; color: var(--ink-2); text-align: right; padding: 0 0 7px 14px; border-bottom: 1px solid var(--rule-2); white-space: nowrap; }
+    th { font-size: 13px; font-weight: 500; color: var(--ink-2); text-align: right; padding: 0 0 7px 14px; border-bottom: 1px solid var(--rule-2); white-space: nowrap; }
     th:first-child, td:first-child { text-align: left; padding-left: 0; }
     td { text-align: right; padding: 8px 0 8px 14px; border-bottom: 1px solid var(--rule); white-space: nowrap; vertical-align: top; }
-    tbody tr:hover td { background: var(--paper-2); }
+    tbody tr:hover td { background: var(--raised); }
     td.page-cell { white-space: normal; width: 100%; max-width: 0; }
     .page-link { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
     .page-link:hover { text-decoration: underline; text-decoration-color: var(--rule-2); }
     .pages-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rule); margin: 5px 0 12px; }
-    .pages-tab { color: var(--ink-2); padding: 5px 8px 7px; border-bottom: 2px solid transparent; font: inherit; font-size: 12.5px; }
+    .pages-tab { color: var(--ink-2); padding: 5px 8px 7px; border-bottom: 2px solid transparent; font: inherit; font-size: 13px; }
     .pages-tab[aria-selected='true'] { color: var(--ink); border-bottom-color: var(--accent); }
     .pages-tab:focus-visible, .pages-sort:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
-    .pages-description { color: var(--ink-2); font-size: 12px; margin: 0 0 10px; }
+    .pages-description { color: var(--ink-2); font-size: 13px; margin: 0 0 10px; }
     .pages-search { display: grid; gap: 4px; width: min(100%, 280px); margin: 0 0 10px; }
-    .pages-search span { color: var(--ink-2); font-size: 11.5px; }
-    .pages-search input { width: 100%; color: var(--ink); background: var(--paper); border: 1px solid var(--rule-2); border-radius: 5px; padding: 6px 8px; font: inherit; font-size: 12.5px; }
+    .pages-search span { color: var(--ink-2); font-size: 13px; }
+    .pages-search input { width: 100%; color: var(--ink); background: var(--paper); border: 1px solid var(--rule-2); border-radius: 5px; padding: 6px 8px; font: inherit; font-size: 13px; }
     .pages-search input:focus { border-color: var(--accent); outline: 2px solid var(--accent-wash); }
     .pages-table-wrap { overflow-x: auto; max-width: 100%; min-width: 0; }
     .pages-table { min-width: 360px; }
@@ -379,7 +427,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     .change.flat { color: var(--ink-2); }
     .tag {
       display: inline-block;
-      font-size: 10.5px;
+      font-size: 12px;
       font-weight: 600;
       letter-spacing: 0.02em;
       color: var(--accent-ink);
@@ -408,30 +456,30 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     }
     .item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .item-label .tag { margin-left: 6px; }
-    .item-note { color: var(--ink-2); font-size: 12.5px; white-space: nowrap; }
+    .item-note { color: var(--ink-2); font-size: 13px; white-space: nowrap; }
     .source-channel-note { color: var(--ink-2); }
-    @media (max-width: 640px) { .source-channel-note { max-width: 58px; white-space: normal; text-align: right; font-size: 11px; line-height: 1.15; } }
+    @media (max-width: 640px) { .source-channel-note { max-width: 62px; white-space: normal; text-align: right; font-size: 13px; line-height: 1.2; } }
     .item-value { font-weight: 600; white-space: nowrap; }
     .item-share { color: var(--ink-2); width: 3.2em; text-align: right; white-space: nowrap; }
     .item-bar { position: absolute; left: 0; bottom: 2px; height: 3px; border-radius: 2px; background: var(--bar); }
     .code { display: inline-block; min-width: 26px; font-size: 10.5px; font-weight: 600; color: var(--ink-2); border: 1px solid var(--rule-2); border-radius: 3px; text-align: center; margin-right: 8px; line-height: 15px; vertical-align: 1px; }
-    .more { margin-top: 6px; font-size: 12.5px; color: var(--ink-2); }
+    .more { margin-top: 6px; font-size: 13px; color: var(--ink-2); }
     .more:hover { color: var(--ink); text-decoration: underline; }
     .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 28px; }
     @media (max-width: 560px) { .pair { grid-template-columns: minmax(0, 1fr); } }
 
     /* Heat grid */
     .heat { display: grid; grid-template-columns: 30px repeat(24, minmax(0, 1fr)); gap: 2px; font-variant-numeric: tabular-nums; }
-    .heat-day { font-size: 11.5px; color: var(--ink-2); line-height: 18px; }
-    .heat-cell { height: 18px; border-radius: 2px; background: var(--paper-2); }
+    .heat-day { font-size: 13px; color: var(--ink-2); line-height: 18px; }
+    .heat-cell { height: 18px; border-radius: 2px; background: var(--paper); }
     .heat-cell.h1 { background: var(--h1); }
     .heat-cell.h2 { background: var(--h2); }
     .heat-cell.h3 { background: var(--h3); }
     .heat-cell.h4 { background: var(--h4); }
     .heat-cell.h5 { background: var(--h5); }
     .heat-cell:hover { outline: 1.5px solid var(--ink); outline-offset: 0; }
-    .heat-hours { display: grid; grid-template-columns: 30px repeat(4, minmax(0, 1fr)); font-size: 11.5px; color: var(--ink-2); margin-top: 4px; }
-    .heat-foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 12px; font-size: 12.5px; color: var(--ink-2); }
+    .heat-hours { display: grid; grid-template-columns: 30px repeat(4, minmax(0, 1fr)); font-size: 13px; color: var(--ink-2); margin-top: 4px; }
+    .heat-foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 12px; font-size: 13px; color: var(--ink-2); }
     .scale { display: inline-flex; align-items: center; gap: 3px; }
     .scale i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; }
     .scale span { margin: 0 4px; }
@@ -439,17 +487,23 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     /* Time histogram */
     .bins { list-style: none; font-variant-numeric: tabular-nums; }
     .bin { display: grid; grid-template-columns: 76px minmax(0, 1fr) 52px 38px; align-items: center; gap: 10px; padding: 5px 0; }
-    .bin-label { color: var(--ink-2); font-size: 12.5px; white-space: nowrap; }
+    .bin-label { color: var(--ink-2); font-size: 13px; white-space: nowrap; }
     .bin-track { height: 14px; }
     .bin-bar { height: 14px; background: var(--bar-muted); border-radius: 0 4px 4px 0; min-width: 2px; }
     .bin.read .bin-bar { background: var(--accent); }
     .bin-value { text-align: right; font-weight: 600; }
     .bin-share { text-align: right; color: var(--ink-2); }
-    .callout { font-family: var(--serif); font-size: 17px; line-height: 1.4; margin-bottom: 14px; text-wrap: pretty; }
+    .callout { font-family: var(--font); font-size: 15px; line-height: 1.45; margin-bottom: 12px; text-wrap: pretty; }
     .callout strong { font-weight: 600; }
 
     /* Footer */
-    .foot { margin-top: 56px; padding-top: 14px; border-top: 1px solid var(--rule); color: var(--ink-2); font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 6px 24px; }
+    .foot { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--rule); color: var(--ink-2); font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px 24px; }
+    @media (max-width: 640px) {
+      .report-group { margin-top: 14px; padding: 12px; }
+      .group-title { margin-bottom: 8px; }
+      .row { gap: 14px; margin-top: 12px; }
+      .kpi { padding: 11px 12px; }
+    }
 
     /* Sites page */
     .sites { max-width: 760px; padding-top: 36px; }
@@ -457,7 +511,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     .sites p { margin-bottom: 10px; }
     .sites table td { white-space: normal; }
     .empty { max-width: 720px; padding-top: 48px; }
-    .empty h1 { font-family: var(--serif); font-weight: 500; font-size: 30px; letter-spacing: -0.012em; margin-bottom: 10px; }
+    .empty h1 { font-family: var(--font); font-weight: 600; font-size: 24px; letter-spacing: -0.012em; margin-bottom: 10px; }
     .empty p { margin-bottom: 12px; }
     .snippet-wrap { position: relative; margin: 8px 0 16px; }
     .snippet {
@@ -482,9 +536,9 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     }
     .btn:hover { background: var(--accent); }
     .btn:disabled { opacity: 0.6; cursor: default; }
-    .copy { position: absolute; top: 8px; right: 8px; padding: 3px 10px; font-size: 12px; }
+    .copy { position: absolute; top: 8px; right: 8px; padding: 3px 10px; font-size: 13px; }
     .add-site { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin-top: 12px; }
-    .add-site label { display: flex; flex-direction: column; font-size: 12.5px; color: var(--ink-2); gap: 4px; }
+    .add-site label { display: flex; flex-direction: column; font-size: 13px; color: var(--ink-2); gap: 4px; }
     .add-site input {
       font: inherit;
       color: var(--ink);
@@ -563,6 +617,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       referrer: null,
       view: null,
       metric: null,
+      metricSelectedManually: false,
       showPrevious: true,
       sites: [],
       email: null,
@@ -601,6 +656,26 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
 
     function hasComparison() {
       return state.period !== 'all';
+    }
+
+    function hasPreviousTraffic(data) {
+      return Boolean(data && data.previous && data.previous.views > 0);
+    }
+
+    function canCompare(data, metric) {
+      if (!hasComparison() || !hasPreviousTraffic(data)) {
+        return false;
+      }
+
+      if (metric && !known(data.previous[metric.key])) {
+        return false;
+      }
+
+      if (metric && ['visitors', 'views_per_visitor', 'bounce_rate'].indexOf(metric.key) >= 0) {
+        return visitorsCounted(data.previous);
+      }
+
+      return true;
     }
 
     function hasFilter() {
@@ -683,6 +758,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
         var latest = href(changes);
         link.setAttribute('href', latest);
         history.pushState(null, '', latest);
+        state.metricSelectedManually = false;
         if ('page' in changes || 'channel' in changes || 'referrer' in changes) {
           // A page filter changes every number, so start from the summary at the top.
           window.scrollTo(0, 0);
@@ -971,6 +1047,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
           class: 'site-select',
           'aria-label': 'Site',
           onchange: function (event) {
+            state.metricSelectedManually = false;
             history.pushState(null, '', href({
               site: event.target.value,
               page: null,
@@ -1136,7 +1213,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
 
     function listView(rows, options) {
       if (rows.length === 0) {
-        return h('p', { class: 'muted small' }, options.empty || 'Nothing yet in the ' + PERIOD_WORDS[state.period].now + '.');
+        return h('p', { class: 'muted small' }, options.empty || (state.period === 'all' ? 'Nothing recorded overall.' : 'Nothing yet in the ' + PERIOD_WORDS[state.period].now + '.'));
       }
 
       var limit = options.limit || 8;
@@ -1223,50 +1300,29 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       var summary = data.summary;
       var previous = data.previous;
       var words = PERIOD_WORDS[state.period];
-      var useVisitors = visitorsCounted(summary) && (summary.visitors > 0 || (hasComparison() && previous.visitors > 0));
+      var useVisitors = defaultMetric(data) === 'visitors';
       var value = useVisitors ? summary.visitors : summary.views;
       var before = useVisitors ? previous.visitors : previous.views;
       var noun = useVisitors ? (value === 1 ? 'visitor' : 'visitors') : (value === 1 ? 'page view' : 'page views');
       var site = currentSite();
-      var subject = data.page ? pagePath(data) : site ? site.domain : state.site;
+      var subject = data.page ? 'This page' : site ? site.name || site.domain : state.site;
+      var periodPhrase = state.period === 'all' ? 'overall' : 'over the ' + words.now;
 
-      var first = [subject + ' had ', h('strong', null, full(value)), ' ' + noun + ' in the ' + words.now];
-      if (!hasComparison()) {
-        first.push('.');
-      } else {
-        // A visitor count compares only with an earlier period that was fully counted.
-        var comparable = !useVisitors || visitorsCounted(previous);
-        var change = comparable ? changeOf(value, before) : null;
-        if (change !== null && Math.abs(change) < 0.03) {
-          first.push(', about the same as the ' + words.before + '.');
-        } else if (change !== null && change >= 9) {
-          first.push(', ', h('strong', null, 'at least 10 times'), ' as many as in the ' + words.before + '.');
-        } else if (change !== null) {
-          first.push(', ', h('strong', null, Math.round(Math.abs(change) * 100) + '%'), (change > 0 ? ' more' : ' fewer') + ' than the ' + words.before + '.');
-        } else if (!comparable && value > 0) {
-          first.push('. The ' + words.before + ' have no full visitor count to compare.');
-        } else if (before === 0 && value > 0) {
-          first.push('. There is no data from the ' + words.before + ' to compare.');
-        } else {
-          first.push('.');
-        }
+      var first = [subject + ' had ', h('strong', null, full(value)), ' ' + noun + ' ' + periodPhrase];
+
+      var metric = findMetric(useVisitors ? 'visitors' : 'views');
+      var change = canCompare(data, metric) ? changeOf(value, before) : null;
+      if (change !== null && Math.abs(change) < 0.03) {
+        first.push(', about the same as the ' + words.before);
+      } else if (change !== null && change >= 9) {
+        first.push(', at least 10 times as many as in the ' + words.before);
+      } else if (change !== null) {
+        first.push(', ', h('strong', null, Math.round(Math.abs(change) * 100) + '%'), (change > 0 ? ' up from the ' : ' down from the ') + words.before);
       }
 
-      var second = [];
-      var channels = (data.channels || []).filter(function (c) {
-        return c.channel !== 'internal';
-      });
-      var channelTotal = summary.external_views;
-      if (channels.length > 0 && channelTotal > 0) {
-        var top = channels[0];
-        var name = top.channel === 'direct' ? 'Direct visits' : CHANNEL_NAMES[top.channel] || top.channel;
-        var tail = !data.page && data.pages.length > 0
-          ? [', and the most read page was ', h('span', { class: 'page-name' }, data.pages[0].path), '.']
-          : ['.'];
-        second.push(' ', h('span', { class: 'soft' }, name + ' brought ' + share(top.views, channelTotal) + ' of the views', tail));
-      }
+      first.push('.');
 
-      return h('p', { class: 'lede' }, first, second);
+      return h('p', { class: 'lede' }, first);
     }
 
     function intro(data) {
@@ -1303,7 +1359,9 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
         h('span', { class: 'updated-at', title: data.range.to }, updatedLabel(data)),
         refresh);
 
-      return h('div', { class: 'intro' }, eyebrow, updateLine, lede(data));
+      return h('div', { class: 'intro' },
+        h('div', { class: 'report-toolbar' }, eyebrow, updateLine),
+        lede(data));
     }
 
     function filterChip(label, changes, ariaLabel) {
@@ -1323,18 +1381,24 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       return Math.max(0, Math.min(100, Math.round((counted / totals.views) * 100)));
     }
 
-    function kpiCoverageHint(metric, data) {
-      if (metric.key === 'visitors' || metric.key === 'views_per_visitor' || metric.key === 'bounce_rate') {
-        var visitorPercent = visitorCoverage(data.summary);
-        return visitorPercent < 100 ? visitorPercent + '% of views have visitor IDs' : null;
+    function coverageSummary(data) {
+      if (data.summary.views <= 0) {
+        return null;
       }
 
-      if (metric.key === 'avg_engaged_seconds' && data.summary.views > 0) {
-        var timePercent = Math.max(0, Math.min(100, Math.round((data.engagement.total / data.summary.views) * 100)));
-        return timePercent < 100 ? timePercent + '% of views include time data' : null;
+      var notes = [];
+      var visitorPercent = visitorCoverage(data.summary);
+      if (visitorPercent < 100) {
+        notes.push('Visitor IDs on ' + visitorPercent + '% of views');
       }
 
-      return null;
+      var timeTotal = data.engagement && known(data.engagement.total) ? data.engagement.total : 0;
+      var timePercent = Math.max(0, Math.min(100, Math.round((timeTotal / data.summary.views) * 100)));
+      if (timePercent < 100) {
+        notes.push('Time data on ' + timePercent + '% of views');
+      }
+
+      return notes.length > 0 ? h('p', { class: 'coverage-strip' }, notes.join(' · ')) : null;
     }
 
     function kpis(data) {
@@ -1348,16 +1412,10 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
         'aria-label': 'Totals. Choose one to chart it.',
       }, metrics.map(function (metric) {
         var current = data.summary[metric.key];
-        var before = hasComparison() ? data.previous[metric.key] : null;
-        var missingLabel = null;
-        if (hasComparison() && metric.key === 'visitors' && !visitorsCounted(data.previous)) {
-          // Most earlier views have no visitor ID, so that count would make any change look huge.
-          missingLabel = data.previous.visitors > 0 ? 'partial before' : 'no data before';
-          before = null;
-        }
+        var hasMetricComparison = canCompare(data, metric);
+        var before = hasMetricComparison ? data.previous[metric.key] : null;
 
         var selected = metric.key === chartMetric(data);
-        var hint = kpiCoverageHint(metric, data);
         return h('button', {
           type: 'button',
           class: 'kpi',
@@ -1366,6 +1424,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
           title: metric.help,
           onclick: function () {
             state.metric = metric.key;
+            state.metricSelectedManually = true;
             history.replaceState(null, '', href({}));
             updateChartMetric(state.data);
           },
@@ -1375,9 +1434,8 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
           sparkline(points.map(function (p) {
             return p[metric.key];
           }), metric.kind),
-          hint ? h('span', { class: 'kpi-hint' }, hint) : null,
-          hasComparison() ? h('span', { class: 'kpi-foot' },
-            deltaNode(metric, current, before, missingLabel),
+          hasMetricComparison && known(current) && known(before) ? h('span', { class: 'kpi-foot' },
+            deltaNode(metric, current, before),
             known(before) ? h('span', null, 'from ' + formatMetric(metric, before)) : null) : null);
       }));
     }
@@ -1537,7 +1595,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     function drawChart(host, data, metric) {
       var points = data.series.points;
       var previous = data.series.previous || [];
-      var showPrevious = hasComparison() && state.showPrevious;
+      var showPrevious = canCompare(data, metric) && state.showPrevious;
       var granularity = data.series.granularity;
       var count = points.length;
       var lastIndex = count - 1;
@@ -1739,10 +1797,11 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       var host = h('div', { class: 'chart-host' });
       var granularity = data.series.granularity;
       var previous = data.series.previous || [];
-      var showPrevious = hasComparison() && state.showPrevious;
-      var legend = h('div', { class: 'legend' },
+      var metricHasPrevious = canCompare(data, metric);
+      var showPrevious = metricHasPrevious && state.showPrevious;
+      var legend = metricHasPrevious ? h('div', { class: 'legend' },
         h('span', null, h('span', { class: 'key' }), 'This period'),
-        hasComparison() ? h('button', {
+        h('button', {
           type: 'button',
           class: 'legend-toggle',
           'aria-pressed': showPrevious ? 'true' : 'false',
@@ -1756,7 +1815,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
             }
             chartSlot.querySelector('.legend-toggle').focus();
           },
-        }, h('span', { class: 'key prev' }), capitalize(PERIOD_WORDS[state.period].before)) : null);
+        }, h('span', { class: 'key prev' }), capitalize(PERIOD_WORDS[state.period].before))) : null;
       var headers = [capitalize(GRANULARITY_WORDS[granularity]), 'This period'];
       if (showPrevious) {
         headers.push(capitalize(PERIOD_WORDS[state.period].before));
@@ -1791,7 +1850,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       var insights = data.insights || [];
       var body;
       if (insights.length === 0) {
-        body = h('p', { class: 'notes-empty' }, 'Nothing stands out in the ' + PERIOD_WORDS[state.period].now + '. Notes appear here when a day, a page or a source is unusual.');
+        body = h('p', { class: 'notes-empty' }, (state.period === 'all' ? 'Nothing stands out overall.' : 'Nothing stands out in the ' + PERIOD_WORDS[state.period].now + '.') + ' Notes appear here when a day, a page or a source is unusual.');
       } else {
         body = h('ol', { class: 'notes' }, insights.map(function (insight) {
           var mark = insight.tone === 'good' ? '▲' : insight.tone === 'bad' ? '▼' : '●';
@@ -1874,8 +1933,8 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       function buildPanel(mode) {
         var isEntries = mode === 'entries';
         var pages = (isEntries ? data.entry_pages : data.pages) || [];
-        var showChange = data.period !== 'all' && hasComparison();
-        var hasPrevious = showChange && data.previous && data.previous.views > 0;
+        var showChange = canCompare(data);
+        var hasPrevious = showChange;
         var showLikes = !isEntries && canShowLikes();
         var searchInput = null;
         var headings = [];
@@ -1975,8 +2034,8 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
             var message = query
               ? 'No pages match "' + rawQuery + '".'
               : isEntries
-                ? 'No visits began on a page in the ' + PERIOD_WORDS[state.period].now + '.'
-                : 'No page views in the ' + PERIOD_WORDS[state.period].now + '.';
+                ? state.period === 'all' ? 'No visits began on a page overall.' : 'No visits began on a page in the ' + PERIOD_WORDS[state.period].now + '.'
+                : state.period === 'all' ? 'No page views overall.' : 'No page views in the ' + PERIOD_WORDS[state.period].now + '.';
             tbody.replaceChildren(h('tr', null, h('td', { class: 'pages-empty', colspan: String(1 + sortKeys.length), role: 'status' }, message)));
             moreContainer.replaceChildren();
             return;
@@ -2135,7 +2194,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
         return c.channel !== 'internal';
       });
       var total = data.summary.external_views;
-      var hasPrevious = hasComparison() && data.previous.views > 0;
+      var hasPrevious = canCompare(data);
 
       var channelList = listView(channels.map(function (c) {
         return {
@@ -2145,7 +2204,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
           note: known(c.avg_engaged_seconds) ? duration(c.avg_engaged_seconds) + ' avg.' : null,
           href: { channel: c.channel },
         };
-      }), { total: total, limit: 6, empty: 'No visits yet in the ' + PERIOD_WORDS[state.period].now + '.' });
+      }), { total: total, limit: 6, empty: state.period === 'all' ? 'No visits yet overall.' : 'No visits yet in the ' + PERIOD_WORDS[state.period].now + '.' });
 
       var referrerList = listView(data.referrers.map(function (r) {
         var isNew = hasPrevious && r.previous_views === 0;
@@ -2155,7 +2214,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
           value: r.views,
           note: CHANNEL_NAMES[r.channel] || r.channel,
           noteClass: 'item-note source-channel-note',
-          href: r.channel === 'campaign' ? { channel: 'campaign', referrer: r.name } : { referrer: r.name },
+          href: { channel: r.channel, referrer: r.name },
           tag: isNew ? h('span', { class: 'tag', title: 'No views from here in the ' + PERIOD_WORDS[state.period].before }, 'NEW') : null,
         };
       }), { total: total, limit: 8, empty: 'No other website sent visitors yet.' });
@@ -2204,7 +2263,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       var sub = h('p', { class: 'sub' }, 'Page views by weekday and hour, in your time (' + zone + ').');
 
       if (total === 0) {
-        return section('When readers arrive', null, [sub, h('p', { class: 'muted small' }, 'No page views in the ' + PERIOD_WORDS[state.period].now + '.')]);
+        return section('When readers arrive', null, [sub, h('p', { class: 'muted small' }, state.period === 'all' ? 'No page views overall.' : 'No page views in the ' + PERIOD_WORDS[state.period].now + '.')]);
       }
 
       var grid = h('div', { class: 'heat', role: 'img', 'aria-label': 'Page views by weekday and hour, ' + zone + '. Open the table below for the numbers.' });
@@ -2475,8 +2534,19 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       return counted >= totals.views / 2;
     }
 
+    function defaultMetric(data) {
+      return visitorsCounted(data.summary) && data.summary.visitors > 0 ? 'visitors' : 'views';
+    }
+
     function chartMetric(data) {
-      return state.metric || (visitorsCounted(data.summary) ? 'visitors' : 'views');
+      return state.metric || defaultMetric(data);
+    }
+
+    function normalizeMetricSelection(data) {
+      if (state.metric === 'visitors' && !state.metricSelectedManually && !visitorsCounted(data.summary)) {
+        state.metric = null;
+        history.replaceState(null, '', href({ metric: null }));
+      }
     }
 
     function updateChartMetric(data) {
@@ -2498,13 +2568,23 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     function renderStatsBody(data) {
       chartRedraw = null;
       chartSlot = h('div', { class: 'chart-slot' }, chartSection(data));
+      var sparseNotes = (data.insights || []).length <= 1;
       mainEl.replaceChildren(
         intro(data),
-        kpis(data),
-        h('div', { class: 'row row-main' }, chartSlot, notesSection(data)),
-        h('div', { class: 'row row-split' }, pagesSection(data), sourcesSection(data)),
-        h('div', { class: 'row row-even' }, heatSection(data), timeSection(data)),
-        h('div', { class: 'row row-even' }, locationsSection(data), devicesSection(data)),
+        h('section', { class: 'report-group overview-group' },
+          h('h2', { class: 'group-title' }, 'Overview'),
+          kpis(data),
+          coverageSummary(data),
+          h('div', { class: 'row row-main' + (sparseNotes ? ' sparse-notes' : '') }, chartSlot, notesSection(data))),
+        h('section', { class: 'report-group' },
+          h('h2', { class: 'group-title' }, 'Acquisition'),
+          h('div', { class: 'row row-split' }, pagesSection(data), sourcesSection(data))),
+        h('section', { class: 'report-group' },
+          h('h2', { class: 'group-title' }, 'Engagement'),
+          h('div', { class: 'row row-even' }, heatSection(data), timeSection(data))),
+        h('section', { class: 'report-group' },
+          h('h2', { class: 'group-title' }, 'Audience'),
+          h('div', { class: 'row row-even' }, locationsSection(data), devicesSection(data))),
         footer(data));
       // The chart is drawn after it is in the page, at the width it really has.
       if (chartRedraw) {
@@ -2542,16 +2622,17 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
           var hasPageData =
             data.page === null ||
             data.summary.views > 0 ||
-            (hasComparison() && data.previous.views > 0) ||
+            canCompare(data) ||
             (canShowLikes() && data.summary.likes > 0) ||
-            (hasComparison() && canShowLikes() && data.previous.likes > 0);
+            (canCompare(data) && canShowLikes() && data.previous.likes > 0);
           if (data.page !== state.page && hasPageData) {
             state.page = data.page;
             history.replaceState(null, '', href({}));
           }
 
+          normalizeMetricSelection(data);
           renderHeader(data.summary.live_visitors);
-          if (!data.page && !hasFilter() && data.summary.views === 0 && (!hasComparison() || data.previous.views === 0)) {
+          if (!data.page && !hasFilter() && data.summary.views === 0 && !canCompare(data)) {
             state.data = null;
             chartSlot = null;
             chartRedraw = null;
@@ -2675,6 +2756,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
         previousChannel === state.channel &&
         previousReferrer === state.referrer;
       if (sameData) {
+        normalizeMetricSelection(state.data);
         renderHeader(state.data.summary.live_visitors);
         if (chartSlot && chartSlot.isConnected) {
           updateChartMetric(state.data);
@@ -2702,7 +2784,10 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
         }
       }, 120);
     });
-    window.addEventListener('popstate', route);
+    window.addEventListener('popstate', function () {
+      state.metricSelectedManually = false;
+      route();
+    });
 
     function start() {
       readLocation();
@@ -2726,10 +2811,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
 </html>
 `;
 
-const RENDERED_HTML = DASHBOARD_HTML.replaceAll('__SERIF_FONT_URL__', SERIF_FONT_URL).replaceAll(
-  '__SANS_FONT_URL__',
-  SANS_FONT_URL
-);
+const RENDERED_HTML = DASHBOARD_HTML.replaceAll('__INTER_FONT_URL__', INTER_FONT_URL);
 
 export function renderDashboardHtml(): string {
   return RENDERED_HTML;

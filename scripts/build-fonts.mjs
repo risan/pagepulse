@@ -1,22 +1,17 @@
-// Copies the dashboard's two web fonts into src/fonts.generated.ts, so the Worker serves them
+// Copies the dashboard's web font into src/fonts.generated.ts, so the Worker serves it
 // itself and the dashboard never loads anything from another server.
 //
 //   npm run build:fonts   (run after updating the @fontsource-variable packages)
 //
-// Both fonts are under the SIL Open Font License 1.1, which allows bundling them.
+// The font is under the SIL Open Font License 1.1, which allows bundling it.
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const FONTS = [
   {
-    name: 'SERIF',
-    file: 'node_modules/@fontsource-variable/newsreader/files/newsreader-latin-opsz-normal.woff2',
-    prefix: 'newsreader',
-  },
-  {
-    name: 'SANS',
-    file: 'node_modules/@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2',
-    prefix: 'plus-jakarta-sans',
+    name: 'INTER',
+    file: 'node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2',
+    prefix: 'inter',
   },
 ];
 
