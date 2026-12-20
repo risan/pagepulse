@@ -193,7 +193,7 @@ Write requests must send an `Origin` header from the site's domain. Bodies are J
 
 | Route | Body or query | Response |
 | :--- | :--- | :--- |
-| `POST /api/v1/event` | `{site, path, slug?, referrer?, utm_source?, utm_medium?, utm_campaign?, ref?}` | `{ok, id, views, likes}` |
+| `POST /api/v1/views` | `{site, path, slug?, referrer?, utm_source?, utm_medium?, utm_campaign?, ref?}` | `{ok, id, views, likes}` |
 | `POST /api/v1/engagement` | `{site, id, engaged_ms}` | `204` |
 | `POST /api/v1/likes` | `{site, slug?, path?, count?}` | `{ok, views, likes}` |
 | `GET /api/v1/stats` | `?site=&slug=` | `{site, slug, views, likes}` |
@@ -201,7 +201,9 @@ Write requests must send an `Origin` header from the site's domain. Bodies are J
 | `GET /api/v1/health` | | `{status, time}` |
 
 `POST /api/views`, `POST /api/likes`, and `GET /api/stats` are older names for the same
-routes. They will be removed once every site uses `/script.js`.
+routes. They will be removed once every site uses `/script.js`. `POST /api/v1/event` also
+still works, but ad blockers block that name (it looks like other trackers' `/api/event`),
+so send browser page views to `/api/v1/views`.
 
 Dashboard API (Cloudflare Access only): `GET /dashboard/api/breakdown?site=&period=&page=`,
 `GET /dashboard/api/sites`, `POST /dashboard/api/sites`, `GET /dashboard/api/me`. Periods:

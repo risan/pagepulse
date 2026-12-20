@@ -190,7 +190,7 @@ describe('tracker behavior (R6)', () => {
     const data = await tracker.api.last;
     expect(data).toMatchObject({ ok: true, views: 1, likes: 0 });
     expect(tracker.requests[0]).toEqual({
-      url: `${BASE}/api/v1/event`,
+      url: `${BASE}/api/v1/views`,
       body: {
         site: 'example.com',
         path: '/blog/first/',

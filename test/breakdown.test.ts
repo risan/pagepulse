@@ -290,8 +290,8 @@ describe('GET /dashboard/api/breakdown', () => {
 
   it('sums like counts and counts visitors once (AC5, AC6)', async () => {
     await post('/api/v1/likes', { site: 'example.com', slug: 'post', count: 5 });
-    await post('/api/v1/event', { site: 'example.com', path: '/post/' });
-    await post('/api/v1/event', { site: 'example.com', path: '/post/' });
+    await post('/api/v1/views', { site: 'example.com', path: '/post/' });
+    await post('/api/v1/views', { site: 'example.com', path: '/post/' });
 
     const { summary } = await breakdown('site=example.com&period=24h');
     expect(summary.likes).toBe(5);
@@ -309,7 +309,7 @@ describe('after the v1 upgrade (AC9)', () => {
     await runSql(migrationV2);
 
     const response = await call(
-      new Request(`${BASE}/api/v1/event`, {
+      new Request(`${BASE}/api/v1/views`, {
         method: 'POST',
         headers: { Origin: 'https://risanb.com', 'CF-Connecting-IP': '198.51.100.2', 'User-Agent': 'Mozilla/5.0 Chrome/126' },
         body: JSON.stringify({ site: 'risanb.com', path: '/hello/' }),
