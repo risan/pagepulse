@@ -19,7 +19,7 @@ import {
 } from './utils';
 import {
   findSite,
-  getAnalyticsBreakdown,
+  getBreakdown,
   getBatchPageStats,
   getDailySalt,
   getPageStats,
@@ -382,7 +382,8 @@ async function handleBreakdown(url: URL, env: Env): Promise<Response> {
     return adminJson({ error: 'Unknown site' }, 404);
   }
 
-  const breakdown = await getAnalyticsBreakdown(env.DB, site.id, period);
+  const page = sanitizeSlug(url.searchParams.get('page')) || null;
+  const breakdown = await getBreakdown(env.DB, site.id, period, page);
   return adminJson(breakdown);
 }
 

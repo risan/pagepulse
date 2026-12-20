@@ -1,0 +1,299 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { env } from 'cloudflare:test';
+import schemaV1 from './fixtures/schema-v1.sql?raw';
+import migrationV2 from '../migrations/0002_v2.sql?raw';
+import type { Breakdown } from '../src/types';
+import { call, devAccess, resetDb, runSql } from './helpers';
+
+const BASE = 'https://stats.example.com';
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+interface Seed {
+  ago: number;
+  type?: 'view' | 'like';
+  slug?: string;
+  hash?: string | null;
+  value?: number;
+  engaged?: number | null;
+  referrer?: string;
+  group?: string;
+  utm?: [string, string | null, string | null];
+  country?: string | null;
+  site?: string;
+}
+
+function sqlTime(date: Date): string {
+  return date.toISOString().slice(0, 19).replace('T', ' ');
+}
+
+async function seed(rows: Seed[]): Promise<void> {
+  const now = Date.now();
+  await env.DB.batch(
+    rows.map((row) =>
+      env.DB.prepare(
+        `INSERT INTO events (site, type, slug, path, referrer, source_group, country, browser, os, device,
+          visitor_hash, value, engaged_ms, utm_source, utm_medium, utm_campaign, created_at)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'Chrome', 'Windows', 'desktop', ?8, ?9, ?10, ?11, ?12, ?13, ?14)`
+      ).bind(
+        row.site ?? 'example.com',
+        row.type ?? 'view',
+        row.slug ?? 'home',
+        `/${row.slug ?? 'home'}/`,
+        row.referrer ?? 'direct',
+        row.group ?? 'direct',
+        row.country === undefined ? 'ID' : row.country,
+        row.hash === undefined ? 'h1' : row.hash,
+        row.value ?? 1,
+        row.engaged ?? null,
+        row.utm?.[0] ?? null,
+        row.utm?.[1] ?? null,
+        row.utm?.[2] ?? null,
+        sqlTime(new Date(now - row.ago))
+      )
+    )
+  );
+}
+
+async function breakdown(query: string): Promise<Breakdown> {
+  const response = await call(new Request(`${BASE}/dashboard/api/breakdown?${query}`), devAccess());
+  expect(response.status).toBe(200);
+  return response.json<Breakdown>();
+}
+
+function post(path: string, body: unknown): Promise<Response> {
+  return call(
+    new Request(`${BASE}${path}`, {
+      method: 'POST',
+      headers: { Origin: 'https://example.com', 'CF-Connecting-IP': '198.51.100.1', 'User-Agent': 'Mozilla/5.0 Chrome/126' },
+      body: JSON.stringify(body),
+    })
+  );
+}
+
+describe('GET /dashboard/api/breakdown', () => {
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+  });
+
+  it('returns zeros, nulls, and a continuous empty series for a new site', async () => {
+    const data = await breakdown('site=example.com&period=7d');
+
+    expect(data.site).toBe('example.com');
+    expect(data.period).toBe('7d');
+    expect(data.page).toBeNull();
+    expect(data.summary).toEqual({
+      visitors: 0,
+      views: 0,
+      likes: 0,
+      bounce_rate: null,
+      avg_engaged_seconds: null,
+      views_per_visitor: null,
+      pages: 0,
+      live_visitors: 0,
+    });
+    expect(data.previous).toEqual({ visitors: 0, views: 0, likes: 0, bounce_rate: null, avg_engaged_seconds: null });
+    expect(data.series.granularity).toBe('day');
+    expect(data.series.points).toHaveLength(7);
+    expect(data.series.points.every((p) => p.views === 0 && p.visitors === 0)).toBe(true);
+    expect(new Date(data.range.from).getTime()).toBeLessThan(new Date(data.range.to).getTime());
+    for (const list of [data.pages, data.channels, data.referrers, data.campaigns, data.countries, data.cities, data.browsers, data.operating_systems, data.devices]) {
+      expect(list).toEqual([]);
+    }
+  });
+
+  it('computes visitors, views, bounce rate, engaged time, likes and live visitors', async () => {
+    await seed([
+      { ago: 2 * HOUR, hash: 'a', slug: 'home', engaged: 30_000 },
+      { ago: 2 * HOUR, hash: 'a', slug: 'post', engaged: 0 },
+      { ago: 3 * HOUR, hash: 'b', slug: 'home', engaged: 10_000 },
+      { ago: 1 * MINUTE, hash: 'c', slug: 'post' },
+      { ago: 10 * MINUTE, hash: 'd', slug: 'post' },
+      { ago: 4 * HOUR, hash: null, slug: 'post' },
+      { ago: 1 * HOUR, type: 'like', slug: 'post', value: 5 },
+      { ago: 1 * HOUR, type: 'like', slug: 'post', value: 2 },
+      { ago: 1 * HOUR, site: 'other.com', hash: 'z' },
+    ]);
+
+    const { summary } = await breakdown('site=example.com&period=7d');
+
+    expect(summary.visitors).toBe(4);
+    expect(summary.views).toBe(6);
+    expect(summary.likes).toBe(7);
+    expect(summary.bounce_rate).toBeCloseTo(3 / 4);
+    expect(summary.avg_engaged_seconds).toBeCloseTo(20);
+    expect(summary.views_per_visitor).toBeCloseTo(1.5);
+    expect(summary.pages).toBe(2);
+    expect(summary.live_visitors).toBe(1);
+  });
+
+  it('compares with the same-length window just before', async () => {
+    await seed([
+      { ago: 1 * DAY, hash: 'a' },
+      { ago: 9 * DAY, hash: 'p1' },
+      { ago: 9 * DAY, hash: 'p1', slug: 'post', engaged: 4000 },
+      { ago: 10 * DAY, hash: 'p2' },
+      { ago: 10 * DAY, type: 'like', value: 3 },
+      { ago: 20 * DAY, hash: 'too-old' },
+    ]);
+
+    const { summary, previous } = await breakdown('site=example.com&period=7d');
+
+    expect(summary.views).toBe(1);
+    expect(previous).toEqual({ visitors: 2, views: 3, likes: 3, bounce_rate: 0.5, avg_engaged_seconds: 4 });
+  });
+
+  it('filters by page, with bounce rate among that page’s visitors', async () => {
+    await seed([
+      { ago: HOUR, hash: 'a', slug: 'post', engaged: 6000 },
+      { ago: HOUR, hash: 'a', slug: 'home' },
+      { ago: HOUR, hash: 'b', slug: 'post' },
+      { ago: HOUR, hash: 'c', slug: 'home' },
+      { ago: HOUR, type: 'like', slug: 'post', value: 4 },
+      { ago: HOUR, type: 'like', slug: 'home', value: 9 },
+    ]);
+
+    const data = await breakdown('site=example.com&period=24h&page=post');
+
+    expect(data.page).toBe('post');
+    expect(data.summary).toMatchObject({ visitors: 2, views: 2, likes: 4, bounce_rate: 0.5, avg_engaged_seconds: 6, pages: 1 });
+    expect(data.pages.map((p) => p.slug)).toEqual(['post']);
+    expect(data.pages[0]).toMatchObject({ path: '/post/', views: 2, visitors: 2, avg_engaged_seconds: 6, likes: 4 });
+  });
+
+  it('lists top pages with visitors, engaged time and likes', async () => {
+    await seed([
+      { ago: HOUR, hash: 'a', slug: 'home' },
+      { ago: HOUR, hash: 'b', slug: 'home' },
+      { ago: HOUR, hash: 'b', slug: 'home' },
+      { ago: HOUR, hash: 'a', slug: 'post', engaged: 2000 },
+      { ago: HOUR, type: 'like', slug: 'post', value: 3 },
+    ]);
+
+    const { pages } = await breakdown('site=example.com&period=24h');
+
+    expect(pages).toEqual([
+      { slug: 'home', path: '/home/', views: 3, visitors: 2, avg_engaged_seconds: null, likes: 0 },
+      { slug: 'post', path: '/post/', views: 1, visitors: 1, avg_engaged_seconds: 2, likes: 3 },
+    ]);
+  });
+
+  it('merges referrers by name and keeps internal traffic out of channels', async () => {
+    await seed([
+      { ago: HOUR, referrer: 't.co', group: 'social' },
+      { ago: HOUR, referrer: 'twitter.com', group: 'social' },
+      { ago: HOUR, referrer: 'x.com', group: 'social' },
+      { ago: HOUR, referrer: 'google.com', group: 'search' },
+      { ago: HOUR, referrer: 'google.co.id', group: 'search' },
+      { ago: HOUR, referrer: 'chatgpt.com', group: 'ai' },
+      { ago: HOUR, referrer: 'internal', group: 'internal' },
+      { ago: HOUR, referrer: 'internal', group: 'internal' },
+      { ago: HOUR, referrer: 'direct', group: 'direct' },
+      { ago: HOUR, referrer: 'newsletter', group: 'campaign', utm: ['newsletter', 'email', 'launch'] },
+      { ago: HOUR, referrer: 'google.com', group: 'search', utm: ['ads', null, null] },
+    ]);
+
+    const data = await breakdown('site=example.com&period=24h');
+
+    expect(data.referrers).toEqual([
+      { name: 'Google', channel: 'search', views: 3 },
+      { name: 'X', channel: 'social', views: 3 },
+      { name: 'ChatGPT', channel: 'ai', views: 1 },
+      { name: 'newsletter', channel: 'campaign', views: 1 },
+    ]);
+    expect(data.channels).toEqual([
+      { channel: 'search', views: 3 },
+      { channel: 'social', views: 3 },
+      { channel: 'ai', views: 1 },
+      { channel: 'campaign', views: 1 },
+      { channel: 'direct', views: 1 },
+    ]);
+    expect(data.campaigns).toEqual([
+      { source: 'ads', medium: null, campaign: null, views: 1 },
+      { source: 'newsletter', medium: 'email', campaign: 'launch', views: 1 },
+    ]);
+  });
+
+  it('fills every bucket so the chart is continuous', async () => {
+    await seed([
+      { ago: 0, hash: 'a' },
+      { ago: 0, hash: 'b' },
+      { ago: 0, hash: 'b' },
+      { ago: 3 * DAY, hash: 'c' },
+    ]);
+
+    const week = await breakdown('site=example.com&period=7d');
+    const points = week.series.points;
+    expect(points).toHaveLength(7);
+    expect(points[6]).toEqual({ bucket: new Date().toISOString().slice(0, 10), views: 3, visitors: 2 });
+    expect(points[3]).toEqual({ bucket: new Date(Date.now() - 3 * DAY).toISOString().slice(0, 10), views: 1, visitors: 1 });
+    expect(points.reduce((sum, p) => sum + p.views, 0)).toBe(4);
+
+    const day = await breakdown('site=example.com&period=24h');
+    expect(day.series.granularity).toBe('hour');
+    expect(day.series.points).toHaveLength(24);
+    expect(day.series.points[23].views).toBe(3);
+
+    expect((await breakdown('site=example.com&period=30d')).series.points).toHaveLength(30);
+    expect((await breakdown('site=example.com&period=90d')).series.points).toHaveLength(90);
+
+    const year = await breakdown('site=example.com&period=12mo');
+    expect(year.series.granularity).toBe('month');
+    expect(year.series.points).toHaveLength(12);
+    expect(year.series.points[11].bucket).toBe(new Date().toISOString().slice(0, 7));
+    expect(year.series.points.reduce((sum, p) => sum + p.views, 0)).toBe(4);
+  });
+
+  it('groups countries, devices, browsers and systems', async () => {
+    await seed([
+      { ago: HOUR, country: 'ID' },
+      { ago: HOUR, country: 'ID' },
+      { ago: HOUR, country: null },
+    ]);
+
+    const data = await breakdown('site=example.com&period=24h');
+    expect(data.countries).toEqual([
+      { code: 'ID', views: 2 },
+      { code: 'Unknown', views: 1 },
+    ]);
+    expect(data.browsers).toEqual([{ name: 'Chrome', views: 3 }]);
+    expect(data.operating_systems).toEqual([{ name: 'Windows', views: 3 }]);
+    expect(data.devices).toEqual([{ name: 'desktop', views: 3 }]);
+  });
+
+  it('sums like counts and counts visitors once (AC5, AC6)', async () => {
+    await post('/api/v1/likes', { site: 'example.com', slug: 'post', count: 5 });
+    await post('/api/v1/event', { site: 'example.com', path: '/post/' });
+    await post('/api/v1/event', { site: 'example.com', path: '/post/' });
+
+    const { summary } = await breakdown('site=example.com&period=24h');
+    expect(summary.likes).toBe(5);
+    expect(summary.visitors).toBe(1);
+    expect(summary.views).toBe(2);
+  });
+});
+
+describe('after the v1 upgrade (AC9)', () => {
+  it('ingests and reports on a database upgraded with 0002_v2.sql', async () => {
+    await resetDb(schemaV1);
+    await env.DB.prepare(
+      "INSERT INTO events (site, type, slug, path, referrer, source_group, created_at) VALUES ('risanb.com', 'like', 'old', '/old/', 'direct', 'direct', datetime('now', '-1 hour'))"
+    ).run();
+    await runSql(migrationV2);
+
+    const response = await call(
+      new Request(`${BASE}/api/v1/event`, {
+        method: 'POST',
+        headers: { Origin: 'https://risanb.com', 'CF-Connecting-IP': '198.51.100.2', 'User-Agent': 'Mozilla/5.0 Chrome/126' },
+        body: JSON.stringify({ site: 'risanb.com', path: '/hello/' }),
+      })
+    );
+    expect(response.status).toBe(200);
+
+    const data = await call(new Request(`${BASE}/dashboard/api/breakdown?site=risanb.com&period=24h`), devAccess());
+    const { summary } = await data.json<Breakdown>();
+    expect(summary).toMatchObject({ views: 1, visitors: 1, likes: 1 });
+  });
+});

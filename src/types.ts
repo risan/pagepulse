@@ -18,18 +18,38 @@ export type SourceGroup = 'direct' | 'internal' | 'search' | 'social' | 'ai' | '
 export type DeviceType = 'desktop' | 'mobile' | 'tablet';
 export type Period = '24h' | '7d' | '30d' | '90d' | '12mo';
 
-export interface AnalyticsBreakdown {
+export interface Totals {
+  visitors: number;
+  views: number;
+  likes: number;
+  bounce_rate: number | null;
+  avg_engaged_seconds: number | null;
+}
+
+export type Granularity = 'hour' | 'day' | 'month';
+
+export interface Breakdown {
   site: string;
-  period: string;
-  total_views: number;
-  total_likes: number;
-  unique_pages: number;
-  top_pages: { path: string; slug: string; views: number; likes: number }[];
-  top_referrers: { referrer: string; source_group: string; count: number }[];
-  top_countries: { country: string; count: number }[];
-  top_cities: { city: string; country: string; count: number }[];
-  browsers: { browser: string; count: number }[];
-  operating_systems: { os: string; count: number }[];
-  devices: { device: string; count: number }[];
-  time_series: { bucket: string; views: number; likes: number }[];
+  period: Period;
+  page: string | null;
+  range: { from: string; to: string };
+  summary: Totals & { views_per_visitor: number | null; pages: number; live_visitors: number };
+  previous: Totals;
+  series: { granularity: Granularity; points: { bucket: string; views: number; visitors: number }[] };
+  pages: {
+    slug: string;
+    path: string;
+    views: number;
+    visitors: number;
+    avg_engaged_seconds: number | null;
+    likes: number;
+  }[];
+  channels: { channel: string; views: number }[];
+  referrers: { name: string; channel: string; views: number }[];
+  campaigns: { source: string; medium: string | null; campaign: string | null; views: number }[];
+  countries: { code: string; views: number }[];
+  cities: { city: string; country: string; views: number }[];
+  browsers: { name: string; views: number }[];
+  operating_systems: { name: string; views: number }[];
+  devices: { name: string; views: number }[];
 }

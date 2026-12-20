@@ -1,4 +1,4 @@
-import type { DeviceType, Period, SourceGroup } from './types';
+import type { DeviceType, Granularity, Period, SourceGroup } from './types';
 
 export const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -304,4 +304,78 @@ export function escapeHtml(value: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+
+export interface PeriodWindow {
+  granularity: Granularity;
+  from: Date;
+  end: Date;
+  previousFrom: Date;
+  buckets: string[];
+}
+
+export function bucketLabel(date: Date, granularity: Granularity): string {
+  const iso = date.toISOString();
+  if (granularity === 'hour') {
+    return `${iso.slice(0, 10)} ${iso.slice(11, 13)}:00`;
+  }
+
+  if (granularity === 'month') {
+    return iso.slice(0, 7);
+  }
+
+  return iso.slice(0, 10);
+}
+
+/**
+ * The reporting window, aligned to whole buckets and ending with the current one, plus the
+ * same-length window just before it.
+ */
+export function periodWindow(period: Period, now: Date): PeriodWindow {
+  const y = now.getUTCFullYear();
+  const m = now.getUTCMonth();
+  const d = now.getUTCDate();
+
+  let granularity: Granularity;
+  let from: Date;
+  let end: Date;
+  let previousFrom: Date;
+  let next: (date: Date) => Date;
+
+  if (period === '24h') {
+    granularity = 'hour';
+    end = new Date(Date.UTC(y, m, d, now.getUTCHours() + 1));
+    from = new Date(end.getTime() - 24 * HOUR_MS);
+    previousFrom = new Date(from.getTime() - 24 * HOUR_MS);
+    next = (date) => new Date(date.getTime() + HOUR_MS);
+  } else if (period === '12mo') {
+    granularity = 'month';
+    end = new Date(Date.UTC(y, m + 1, 1));
+    from = new Date(Date.UTC(y, m - 11, 1));
+    previousFrom = new Date(Date.UTC(y, m - 23, 1));
+    next = (date) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1));
+  } else {
+    const days = Number.parseInt(period, 10);
+    granularity = 'day';
+    end = new Date(Date.UTC(y, m, d + 1));
+    from = new Date(Date.UTC(y, m, d + 1 - days));
+    previousFrom = new Date(Date.UTC(y, m, d + 1 - 2 * days));
+    next = (date) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1));
+  }
+
+  const buckets: string[] = [];
+  for (let cursor = from; cursor < end; cursor = next(cursor)) {
+    buckets.push(bucketLabel(cursor, granularity));
+  }
+
+  return { granularity, from, end, previousFrom, buckets };
+}
+
+/**
+ * The format SQLite's datetime('now') writes, so stored rows compare as strings.
+ */
+export function sqlDateTime(date: Date): string {
+  return date.toISOString().slice(0, 19).replace('T', ' ');
 }
