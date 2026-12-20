@@ -31,6 +31,7 @@ import {
   type EventContext,
 } from './db';
 import { renderDashboardHtml } from './dashboard';
+import { TRACKER_JS } from './tracker';
 
 const MAX_ENGAGED_MS = 30 * 60 * 1000;
 const MAX_BATCH_SLUGS = 50;
@@ -255,6 +256,16 @@ async function handleBatchStats(url: URL, env: Env): Promise<Response> {
 async function routePublic(request: Request, env: Env, url: URL): Promise<Response> {
   const { pathname } = url;
   const method = request.method;
+
+  if (method === 'GET' && pathname === '/script.js') {
+    return new Response(TRACKER_JS, {
+      headers: {
+        ...CORS_HEADERS,
+        'Content-Type': 'application/javascript; charset=utf-8',
+        'Cache-Control': 'public, max-age=3600',
+      },
+    });
+  }
 
   if (method === 'GET' && pathname === '/api/v1/health') {
     return publicJson({ status: 'ok', time: new Date().toISOString() });
