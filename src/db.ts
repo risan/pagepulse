@@ -216,14 +216,20 @@ export async function recordLikeEvent(
 
 export async function recordEngagement(
   db: D1Database,
-  params: { site: string; id: number; visitorHash: string; engagedMs: number }
+  params: { site: string; id: number; visitorHash: string; engagedMs: number; scrollDepth?: number | null }
 ): Promise<void> {
   await db
     .prepare(
-      `UPDATE events SET engaged_ms = MAX(COALESCE(engaged_ms, 0), ?1)
-      WHERE id = ?2 AND site = ?3 AND visitor_hash = ?4 AND type = 'view'`
+      `UPDATE events
+      SET
+        engaged_ms = MAX(COALESCE(engaged_ms, 0), ?1),
+        scroll_depth = CASE
+          WHEN ?2 IS NULL THEN scroll_depth
+          ELSE MAX(COALESCE(scroll_depth, 0), ?2)
+        END
+      WHERE id = ?3 AND site = ?4 AND visitor_hash = ?5 AND type = 'view'`
     )
-    .bind(params.engagedMs, params.id, params.site, params.visitorHash)
+    .bind(params.engagedMs, params.scrollDepth ?? null, params.id, params.site, params.visitorHash)
     .run();
 }
 
@@ -242,6 +248,13 @@ const ENGAGEMENT_BINS: { label: string; min_seconds: number; max_seconds: number
   { label: '10m+', min_seconds: 600, max_seconds: null },
 ];
 
+const SCROLL_BINS: { label: string; min_depth: number; max_depth: number | null }[] = [
+  { label: 'Under 25%', min_depth: 0, max_depth: 25 },
+  { label: '25–50%', min_depth: 25, max_depth: 50 },
+  { label: '50–75%', min_depth: 50, max_depth: 75 },
+  { label: '75–100%', min_depth: 75, max_depth: null },
+];
+
 const LIVE_WINDOW_MS = 5 * 60 * 1000;
 
 interface TotalsRow {
@@ -251,6 +264,7 @@ interface TotalsRow {
   external_views: number;
   likes: number;
   avg_engaged_ms: number | null;
+  avg_scroll_depth: number | null;
   pages: number;
 }
 
@@ -343,6 +357,7 @@ function toTotals(totals: TotalsRow, bounce: BounceRow): Totals {
     likes: totals.likes,
     bounce_rate: bounce.visitors > 0 ? bounce.bounced / bounce.visitors : null,
     avg_engaged_seconds: seconds(totals.avg_engaged_ms),
+    avg_scroll_depth: totals.avg_scroll_depth,
     // Rows from before the v1 upgrade have no visitor hash, so only hashed views are divided.
     views_per_visitor: totals.visitors > 0 ? totals.hashed_views / totals.visitors : null,
     external_views: totals.external_views,
@@ -403,6 +418,7 @@ export async function getBreakdown(
       COALESCE(SUM(CASE WHEN type = 'view' AND source_group <> 'internal' THEN 1 ELSE 0 END), 0) AS external_views,
       COALESCE(SUM(CASE WHEN type = 'like' THEN value ELSE 0 END), 0) AS likes,
       AVG(CASE WHEN type = 'view' AND engaged_ms > 0 THEN engaged_ms END) AS avg_engaged_ms,
+      AVG(CASE WHEN type = 'view' AND scroll_depth IS NOT NULL THEN scroll_depth END) AS avg_scroll_depth,
       COUNT(DISTINCT CASE WHEN type = 'view' THEN slug END) AS pages
     FROM events WHERE ${where}`;
 
@@ -476,7 +492,11 @@ export async function getBreakdown(
 
   const engagementColumns = ENGAGEMENT_BINS.map(({ min_seconds, max_seconds }, index) => {
     const upper = max_seconds === null ? '' : ` AND engaged_ms < ${max_seconds * 1000}`;
-    return `COALESCE(SUM(CASE WHEN engaged_ms >= ${min_seconds * 1000}${upper} THEN 1 ELSE 0 END), 0) AS bin_${index}`;
+    return `COALESCE(SUM(CASE WHEN engaged_ms > 0 AND engaged_ms >= ${min_seconds * 1000}${upper} THEN 1 ELSE 0 END), 0) AS bin_${index}`;
+  });
+  const scrollColumns = SCROLL_BINS.map(({ min_depth, max_depth }, index) => {
+    const upper = max_depth === null ? '' : ` AND scroll_depth < ${max_depth}`;
+    return `COALESCE(SUM(CASE WHEN scroll_depth IS NOT NULL AND scroll_depth >= ${min_depth}${upper} THEN 1 ELSE 0 END), 0) AS scroll_${index}`;
   });
 
   const queries = {
@@ -493,13 +513,14 @@ export async function getBreakdown(
     previousSeriesBounce: previousWindow(seriesBounceSql),
     seriesSources: current(seriesSourceSql),
     pages: compared(`
-      SELECT cur.slug, cur.path, cur.views, cur.visitors, cur.avg_engaged_ms, cur.likes,
+      SELECT cur.slug, cur.path, cur.views, cur.visitors, cur.avg_engaged_ms, cur.avg_scroll_depth, cur.likes,
         COALESCE(prev.views, 0) AS previous_views
       FROM (
         SELECT slug, MAX(path) AS path,
           COALESCE(SUM(CASE WHEN type = 'view' THEN 1 ELSE 0 END), 0) AS views,
           COUNT(DISTINCT CASE WHEN type = 'view' THEN visitor_hash END) AS visitors,
           AVG(CASE WHEN type = 'view' AND engaged_ms > 0 THEN engaged_ms END) AS avg_engaged_ms,
+          AVG(CASE WHEN type = 'view' AND scroll_depth IS NOT NULL THEN scroll_depth END) AS avg_scroll_depth,
           COALESCE(SUM(CASE WHEN type = 'like' THEN value ELSE 0 END), 0) AS likes
         FROM events WHERE ${currentAll}
         GROUP BY slug ORDER BY views DESC, slug ASC LIMIT ${PAGE_LIST_LIMIT}
@@ -544,8 +565,8 @@ export async function getBreakdown(
       FROM events WHERE ${views}
       GROUP BY weekday, hour ORDER BY weekday, hour`),
     engagement: current(`
-      SELECT ${engagementColumns.join(', ')}
-      FROM events WHERE ${views} AND engaged_ms > 0`),
+      SELECT ${[...engagementColumns, ...scrollColumns].join(', ')}
+      FROM events WHERE ${views} AND (engaged_ms > 0 OR scroll_depth IS NOT NULL)`),
     campaigns: current(`
       SELECT utm_source AS source, utm_medium AS medium, utm_campaign AS campaign, COUNT(*) AS views
       FROM events WHERE ${views} AND utm_source IS NOT NULL
@@ -588,6 +609,7 @@ export async function getBreakdown(
     views: number;
     visitors: number;
     avg_engaged_ms: number | null;
+    avg_scroll_depth: number | null;
     likes: number;
     previous_views: number;
   }>('pages').map(({ avg_engaged_ms, ...rest }) => ({ ...rest, avg_engaged_seconds: seconds(avg_engaged_ms) }));
@@ -632,6 +654,7 @@ export async function getBreakdown(
 
   const [engagementRow] = rows<Record<string, number>>('engagement');
   const engagementBins = ENGAGEMENT_BINS.map((bin, index) => ({ ...bin, views: engagementRow[`bin_${index}`] }));
+  const scrollBins = SCROLL_BINS.map((bin, index) => ({ ...bin, views: engagementRow[`scroll_${index}`] }));
 
   const summaryTotals = toTotals(totals, bounce);
 
@@ -655,6 +678,7 @@ export async function getBreakdown(
       .slice(0, 20),
     hours,
     engagement: { bins: engagementBins, total: engagementBins.reduce((sum, bin) => sum + bin.views, 0) },
+    scroll: { bins: scrollBins, total: scrollBins.reduce((sum, bin) => sum + bin.views, 0) },
     campaigns: rows<{ source: string; medium: string | null; campaign: string | null; views: number }>('campaigns'),
     countries: rows<{ code: string; views: number }>('countries'),
     cities: rows<{ city: string; country: string; views: number }>('cities'),

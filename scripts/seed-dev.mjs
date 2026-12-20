@@ -212,6 +212,17 @@ function engagedMs(group, device) {
   return Math.min(30 * 60 * 1000, Math.max(10000, Math.round(seconds * 1000)));
 }
 
+function scrollDepth(ms, device) {
+  if (ms === null) {
+    return null;
+  }
+
+  const sec = ms / 1000;
+  const base = sec < 10 ? 22 : sec < 30 ? 42 : sec < 60 ? 60 : sec < 180 ? 78 : 92;
+  const jitter = gaussian() * 14 + (device === 'mobile' ? -6 : 2);
+  return Math.min(100, Math.max(5, Math.round(base + jitter)));
+}
+
 const now = new Date();
 const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
 const rows = [];
@@ -268,6 +279,7 @@ function visit(day, daysAgo, spike) {
 
     const group = i === 0 ? source.group : 'internal';
     const ms = legacy ? null : engagedMs(group, device);
+    const depth = legacy ? null : scrollDepth(ms, device);
     addEvent({
       type: 'view',
       slug: page.slug,
@@ -283,6 +295,7 @@ function visit(day, daysAgo, spike) {
       value: 1,
       visitor_hash: visitor,
       engaged_ms: ms,
+      scroll_depth: depth,
       utm: i === 0 ? source.utm : null,
     });
 
@@ -302,6 +315,7 @@ function visit(day, daysAgo, spike) {
         value: 1 + Math.floor(random() * 3),
         visitor_hash: visitor,
         engaged_ms: null,
+        scroll_depth: null,
         utm: null,
       });
     }
@@ -337,13 +351,13 @@ const statements = [
   "INSERT INTO sites (id, name, domain) VALUES ('docs.example.com', 'Docs', 'docs.example.com');",
 ];
 const columns =
-  'site, type, slug, path, referrer, source_group, country, city, browser, os, device, created_at, value, visitor_hash, engaged_ms, utm_source, utm_medium, utm_campaign';
+  'site, type, slug, path, referrer, source_group, country, city, browser, os, device, created_at, value, visitor_hash, engaged_ms, scroll_depth, utm_source, utm_medium, utm_campaign';
 for (let i = 0; i < rows.length; i += 400) {
   const values = rows.slice(i, i + 400).map((row) =>
     '(' +
     [
       SITE, row.type, row.slug, row.path, row.referrer, row.source_group, row.country, row.city, row.browser,
-      row.os, row.device, row.created_at, row.value, row.visitor_hash, row.engaged_ms,
+      row.os, row.device, row.created_at, row.value, row.visitor_hash, row.engaged_ms, row.scroll_depth,
       row.utm ? row.utm[0] : null, row.utm ? row.utm[1] : null, row.utm ? row.utm[2] : null,
     ]
       .map(sqlString)

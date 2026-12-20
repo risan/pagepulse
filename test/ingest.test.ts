@@ -322,6 +322,45 @@ describe('POST /api/v1/engagement', () => {
   it('rejects a body without a numeric id', async () => {
     expect((await post('/api/v1/engagement', { site: 'example.com', id: 'x', engaged_ms: 5 })).status).toBe(400);
   });
+
+  it('stores scroll_depth, keeps the max, clamps to 0..100, and ignores invalid values', async () => {
+    const view = await post('/api/v1/views', { site: 'example.com', path: '/a' });
+    const { id } = await view.json<{ id: number }>();
+    const row = async () =>
+      env.DB.prepare('SELECT engaged_ms, scroll_depth FROM events WHERE id = ?1').bind(id).first();
+
+    // Stranger cannot write scroll depth.
+    expect((await post('/api/v1/engagement', { site: 'example.com', id, engaged_ms: 1000, scroll_depth: 90 }, { ua: FIREFOX })).status).toBe(204);
+    expect(await row()).toEqual({ engaged_ms: null, scroll_depth: null });
+
+    await post('/api/v1/engagement', { site: 'example.com', id, engaged_ms: 1000, scroll_depth: 42.4 });
+    expect(await row()).toEqual({ engaged_ms: 1000, scroll_depth: 42 });
+
+    // Lower value, missing value, and non-numeric values must not clobber existing scroll_depth.
+    await post('/api/v1/engagement', { site: 'example.com', id, engaged_ms: 2000, scroll_depth: 10 });
+    await post('/api/v1/engagement', { site: 'example.com', id, engaged_ms: 2000 });
+    await post('/api/v1/engagement', { site: 'example.com', id, engaged_ms: 2000, scroll_depth: 'bad' });
+    await post('/api/v1/engagement', { site: 'example.com', id, engaged_ms: 2000, scroll_depth: '' });
+    await post('/api/v1/engagement', { site: 'example.com', id, engaged_ms: 2000, scroll_depth: '   ' });
+    await post('/api/v1/engagement', { site: 'example.com', id, engaged_ms: 2000, scroll_depth: false });
+    await post('/api/v1/engagement', { site: 'example.com', id, engaged_ms: 2000, scroll_depth: true });
+    await post('/api/v1/engagement', { site: 'example.com', id, engaged_ms: 2000, scroll_depth: [] });
+    await post('/api/v1/engagement', { site: 'example.com', id, engaged_ms: 2000, scroll_depth: [50] });
+    await post('/api/v1/engagement', { site: 'example.com', id, engaged_ms: 2000, scroll_depth: null });
+    expect(await row()).toEqual({ engaged_ms: 2000, scroll_depth: 42 });
+
+    // Upper clamp.
+    await post('/api/v1/engagement', { site: 'example.com', id, engaged_ms: 2000, scroll_depth: 150 });
+    expect(await row()).toEqual({ engaged_ms: 2000, scroll_depth: 100 });
+
+    // Lower clamp on a fresh view.
+    const view2 = await post('/api/v1/views', { site: 'example.com', path: '/b' });
+    const { id: id2 } = await view2.json<{ id: number }>();
+    await post('/api/v1/engagement', { site: 'example.com', id: id2, engaged_ms: 1000, scroll_depth: -25 });
+    expect(await env.DB.prepare('SELECT scroll_depth FROM events WHERE id = ?1').bind(id2).first()).toEqual({
+      scroll_depth: 0,
+    });
+  });
 });
 
 describe('stats routes', () => {

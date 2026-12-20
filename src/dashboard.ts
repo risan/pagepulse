@@ -699,6 +699,14 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       return minutes + 'm ' + String(rest).padStart(2, '0') + 's';
     }
 
+    function scrollPercent(depth) {
+      if (!known(depth)) {
+        return '—';
+      }
+
+      return Math.round(depth) + '%';
+    }
+
     function formatMetric(metric, value) {
       if (metric.kind === 'percent') {
         return percent(value);
@@ -1641,6 +1649,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
             h('td', null, h('strong', null, full(p.views))),
             h('td', null, changeCell(p.views, p.previous_views, hasPrevious)),
             h('td', { class: 'hide-sm' }, duration(p.avg_engaged_seconds)),
+            h('td', { class: 'hide-sm' }, scrollPercent(p.avg_scroll_depth)),
             h('td', { class: 'hide-sm' }, full(p.likes)));
         }));
       }
@@ -1664,6 +1673,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
             h('th', null, 'Views'),
             h('th', { title: 'Views compared with the ' + PERIOD_WORDS[state.period].before }, 'Change'),
             h('th', { class: 'hide-sm', title: 'Average time on page' }, 'Time'),
+            h('th', { class: 'hide-sm', title: 'Average scroll depth' }, 'Scroll'),
             h('th', { class: 'hide-sm' }, 'Likes'))),
           tbody),
         more,
@@ -1796,43 +1806,76 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
 
     function timeSection(data) {
       var engagement = data.engagement || { bins: [], total: 0 };
+      var scroll = data.scroll || { bins: [], total: 0 };
       var sub = 'Time each page stayed open and visible';
+      var parts = [];
+      var aside = null;
+
       if (!engagement.total) {
-        return section('How long they stay', null, [
+        parts.push(
           h('p', { class: 'sub' }, sub + '.'),
-          h('p', { class: 'muted small' }, 'No time on page yet. It is measured when a reader leaves or hides the page.'),
-        ]);
+          h('p', { class: 'muted small' }, 'No time on page yet. It is measured when a reader leaves or hides the page.')
+        );
+      } else {
+        aside = h('span', { class: 'legend' }, h('span', null, 'In color: a minute or more'));
+        var bins = engagement.bins;
+        var max = bins.reduce(function (m, b) {
+          return Math.max(m, b.views);
+        }, 0);
+        var reading = bins.filter(function (b) {
+          return b.min_seconds >= 60;
+        }).reduce(function (sum, b) {
+          return sum + b.views;
+        }, 0);
+
+        var quick = bins.length > 0 ? bins[0].views : 0;
+        parts.push(
+          h('p', { class: 'sub' }, sub + ', for ' + full(engagement.total) + ' page views.'),
+          h('p', { class: 'callout' },
+            h('strong', null, share(reading, engagement.total)),
+            ' of page views lasted a minute or more. ',
+            h('span', { class: 'muted' }, share(quick, engagement.total) + ' ended within 10 seconds.')),
+          h('ol', { class: 'bins' }, bins.map(function (b) {
+            return h('li', { class: 'bin' + (b.min_seconds >= 60 ? ' read' : '') },
+              h('span', { class: 'bin-label' }, b.label),
+              h('span', { class: 'bin-track', 'aria-hidden': 'true' }, h('span', { class: 'bin-bar', style: 'display: block; width: ' + (max ? (b.views / max) * 100 : 0).toFixed(1) + '%' })),
+              h('span', { class: 'bin-value' }, full(b.views)),
+              h('span', { class: 'bin-share' }, share(b.views, engagement.total)));
+          }))
+        );
       }
 
-      var bins = engagement.bins;
-      var max = bins.reduce(function (m, b) {
-        return Math.max(m, b.views);
-      }, 0);
-      var reading = bins.filter(function (b) {
-        return b.min_seconds >= 60;
-      }).reduce(function (sum, b) {
-        return sum + b.views;
-      }, 0);
+      parts.push(h('h3', null, 'How far they scroll'));
+      if (!scroll.total) {
+        parts.push(h('p', { class: 'muted small' }, 'No scroll depth yet. It is measured as readers scroll down the page.'));
+      } else {
+        var scrollBins = scroll.bins;
+        var scrollMax = scrollBins.reduce(function (m, b) {
+          return Math.max(m, b.views);
+        }, 0);
+        var deep = scrollBins.filter(function (b) {
+          return b.min_depth >= 75;
+        }).reduce(function (sum, b) {
+          return sum + b.views;
+        }, 0);
+        var avgDepth = data.summary && data.summary.avg_scroll_depth;
+        parts.push(
+          h('p', { class: 'sub' }, 'Farthest point reached, for ' + full(scroll.total) + ' page views. In color: 75% or more.'),
+          h('p', { class: 'callout' },
+            h('strong', null, share(deep, scroll.total)),
+            ' of page views reached 75% or more.',
+            known(avgDepth) ? [' ', h('span', { class: 'muted' }, 'Average depth: ' + scrollPercent(avgDepth) + '.')] : null),
+          h('ol', { class: 'bins' }, scrollBins.map(function (b) {
+            return h('li', { class: 'bin' + (b.min_depth >= 75 ? ' read' : '') },
+              h('span', { class: 'bin-label' }, b.label),
+              h('span', { class: 'bin-track', 'aria-hidden': 'true' }, h('span', { class: 'bin-bar', style: 'display: block; width: ' + (scrollMax ? (b.views / scrollMax) * 100 : 0).toFixed(1) + '%' })),
+              h('span', { class: 'bin-value' }, full(b.views)),
+              h('span', { class: 'bin-share' }, share(b.views, scroll.total)));
+          }))
+        );
+      }
 
-      var quick = bins.length > 0 ? bins[0].views : 0;
-      var callout = h('p', { class: 'callout' },
-        h('strong', null, share(reading, engagement.total)),
-        ' of page views lasted a minute or more. ',
-        h('span', { class: 'muted' }, share(quick, engagement.total) + ' ended within 10 seconds.'));
-
-      var list = h('ol', { class: 'bins' }, bins.map(function (b) {
-        return h('li', { class: 'bin' + (b.min_seconds >= 60 ? ' read' : '') },
-          h('span', { class: 'bin-label' }, b.label),
-          h('span', { class: 'bin-track', 'aria-hidden': 'true' }, h('span', { class: 'bin-bar', style: 'display: block; width: ' + (max ? (b.views / max) * 100 : 0).toFixed(1) + '%' })),
-          h('span', { class: 'bin-value' }, full(b.views)),
-          h('span', { class: 'bin-share' }, share(b.views, engagement.total)));
-      }));
-
-      return section('How long they stay', h('span', { class: 'legend' }, h('span', null, 'In color: a minute or more')), [
-        h('p', { class: 'sub' }, sub + ', for ' + full(engagement.total) + ' page views.'),
-        callout,
-        list,
-      ]);
+      return section('How long they stay', aside, parts);
     }
 
     // Locations and devices
@@ -2143,7 +2186,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
         block('Add a site', [h('p', { class: 'muted' }, 'Page views are accepted only from this domain (with or without www.).'), form, errorText]),
         block('Sites', list),
         state.sites.length > 0
-          ? block('Install', [h('p', null, 'Add the tag to the <head> of every page. It records page views, time on page and campaign tags, and follows single-page-app navigation.'), installs])
+          ? block('Install', [h('p', null, 'Add the tag to the <head> of every page. It records page views, time on page, scroll depth and campaign tags, and follows single-page-app navigation.'), installs])
           : null,
         block('Likes and counters', [h('p', null, 'The script also gives your pages a small API:'), copyBlock(apiExample())])));
     }

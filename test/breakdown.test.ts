@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:test';
 import schemaV1 from './fixtures/schema-v1.sql?raw';
 import migrationV2 from '../migrations/0002_v2.sql?raw';
+import migrationV3 from '../migrations/0003_scroll_and_slug_index.sql?raw';
 import { getBreakdown } from '../src/db';
 import { BREAKDOWN_CACHE_VERSION, breakdownCacheKey } from '../src/cache';
 import type { Breakdown, Period } from '../src/types';
@@ -20,6 +21,7 @@ interface Seed {
   hash?: string | null;
   value?: number;
   engaged?: number | null;
+  scroll?: number | null;
   referrer?: string;
   group?: string;
   utm?: [string, string | null, string | null];
@@ -38,8 +40,8 @@ async function seed(rows: Seed[]): Promise<void> {
     rows.map((row) =>
       env.DB.prepare(
         `INSERT INTO events (site, type, slug, path, referrer, source_group, country, browser, os, device,
-          visitor_hash, value, engaged_ms, utm_source, utm_medium, utm_campaign, created_at)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'Chrome', 'Windows', ?15, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`
+          visitor_hash, value, engaged_ms, scroll_depth, utm_source, utm_medium, utm_campaign, created_at)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'Chrome', 'Windows', ?15, ?8, ?9, ?10, ?16, ?11, ?12, ?13, ?14)`
       ).bind(
         row.site ?? 'example.com',
         row.type ?? 'view',
@@ -55,7 +57,8 @@ async function seed(rows: Seed[]): Promise<void> {
         row.utm?.[1] ?? null,
         row.utm?.[2] ?? null,
         row.at ?? sqlTime(new Date(now - (row.ago ?? 0))),
-        row.device ?? 'desktop'
+        row.device ?? 'desktop',
+        row.scroll ?? null
       )
     )
   );
@@ -109,6 +112,7 @@ describe('GET /dashboard/api/breakdown', () => {
       likes: 0,
       bounce_rate: null,
       avg_engaged_seconds: null,
+      avg_scroll_depth: null,
       views_per_visitor: null,
       external_views: 0,
       pages: 0,
@@ -120,6 +124,7 @@ describe('GET /dashboard/api/breakdown', () => {
       likes: 0,
       bounce_rate: null,
       avg_engaged_seconds: null,
+      avg_scroll_depth: null,
       views_per_visitor: null,
       external_views: 0,
     });
@@ -131,6 +136,8 @@ describe('GET /dashboard/api/breakdown', () => {
     expect(data.hours).toEqual([]);
     expect(data.engagement.total).toBe(0);
     expect(data.engagement.bins).toHaveLength(6);
+    expect(data.scroll.total).toBe(0);
+    expect(data.scroll.bins).toHaveLength(4);
     expect(data.insights).toEqual([]);
     expect(new Date(data.range.from).getTime()).toBeLessThan(new Date(data.range.to).getTime());
     for (const list of [data.pages, data.channels, data.referrers, data.campaigns, data.countries, data.cities, data.browsers, data.operating_systems, data.devices]) {
@@ -184,6 +191,7 @@ describe('GET /dashboard/api/breakdown', () => {
       likes: 3,
       bounce_rate: 0.5,
       avg_engaged_seconds: 4,
+      avg_scroll_depth: null,
       views_per_visitor: 1.5,
       external_views: 4,
     });
@@ -262,8 +270,8 @@ describe('GET /dashboard/api/breakdown', () => {
     const { pages } = await breakdown('site=example.com&period=24h');
 
     expect(pages).toEqual([
-      { slug: 'home', path: '/home/', views: 3, visitors: 2, avg_engaged_seconds: null, likes: 0, previous_views: 0 },
-      { slug: 'post', path: '/post/', views: 1, visitors: 1, avg_engaged_seconds: 2, likes: 3, previous_views: 0 },
+      { slug: 'home', path: '/home/', views: 3, visitors: 2, avg_engaged_seconds: null, avg_scroll_depth: null, likes: 0, previous_views: 0 },
+      { slug: 'post', path: '/post/', views: 1, visitors: 1, avg_engaged_seconds: 2, avg_scroll_depth: null, likes: 3, previous_views: 0 },
     ]);
   });
 
@@ -700,6 +708,38 @@ describe('hours and engagement', () => {
     });
   });
 
+  it('puts scroll depth in four fixed bins and keeps engagement bins clean when engaged_ms is 0 or null', async () => {
+    await seed([
+      { at: '2026-12-21 08:00:00', slug: 'a', engaged: 0, scroll: 0 },
+      { at: '2026-12-21 08:01:00', slug: 'a', engaged: null, scroll: 24 },
+      { at: '2026-12-21 08:02:00', slug: 'a', engaged: 15_000, scroll: 25 },
+      { at: '2026-12-21 08:03:00', slug: 'a', engaged: 20_000, scroll: 49 },
+      { at: '2026-12-21 08:04:00', slug: 'b', engaged: 30_000, scroll: 50 },
+      { at: '2026-12-21 08:05:00', slug: 'b', engaged: 30_000, scroll: 74 },
+      { at: '2026-12-21 08:06:00', slug: 'b', engaged: 60_000, scroll: 75 },
+      { at: '2026-12-21 08:07:00', slug: 'b', engaged: 60_000, scroll: 100 },
+      { at: '2026-12-21 08:08:00', slug: 'b', engaged: 60_000, scroll: null },
+    ]);
+
+    const data = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+    expect(data.scroll).toEqual({
+      bins: [
+        { label: 'Under 25%', min_depth: 0, max_depth: 25, views: 2 },
+        { label: '25–50%', min_depth: 25, max_depth: 50, views: 2 },
+        { label: '50–75%', min_depth: 50, max_depth: 75, views: 2 },
+        { label: '75–100%', min_depth: 75, max_depth: null, views: 2 },
+      ],
+      total: 8,
+    });
+    expect(data.engagement.total).toBe(7);
+    expect(data.summary.avg_scroll_depth).toBeCloseTo((0 + 24 + 25 + 49 + 50 + 74 + 75 + 100) / 8);
+
+    const pageA = await getBreakdown(env.DB, 'example.com', '7d', 'a', now);
+    expect(pageA.scroll.total).toBe(4);
+    expect(pageA.scroll.bins.map((b) => b.views)).toEqual([2, 2, 0, 0]);
+    expect(pageA.pages[0].avg_scroll_depth).toBeCloseTo((0 + 24 + 25 + 49) / 4);
+  });
+
   it('always returns all six bins', async () => {
     const { engagement } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
 
@@ -811,12 +851,13 @@ describe('time zone', () => {
 });
 
 describe('after the v1 upgrade (AC9)', () => {
-  it('ingests and reports on a database upgraded with 0002_v2.sql', async () => {
+  it('ingests and reports on a database upgraded with 0002_v2.sql and 0003_scroll_and_slug_index.sql', async () => {
     await resetDb(schemaV1);
     await env.DB.prepare(
       "INSERT INTO events (site, type, slug, path, referrer, source_group, created_at) VALUES ('risanb.com', 'like', 'old', '/old/', 'direct', 'direct', datetime('now', '-1 hour'))"
     ).run();
     await runSql(migrationV2);
+    await runSql(migrationV3);
 
     const response = await call(
       new Request(`${BASE}/api/v1/views`, {
@@ -860,7 +901,7 @@ describe('breakdown cache', () => {
   it('puts a version in the cache key so a new JSON shape never meets an old entry', () => {
     const key = breakdownCacheKey(BASE, 'example.com', '7d', null);
 
-    expect(BREAKDOWN_CACHE_VERSION).toBe('v3');
+    expect(BREAKDOWN_CACHE_VERSION).toBe('v4');
     expect(new URL(key.url).pathname).toBe(`/dashboard/api/breakdown/cache/${BREAKDOWN_CACHE_VERSION}`);
   });
 

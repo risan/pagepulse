@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:test';
 import schemaV1 from './fixtures/schema-v1.sql?raw';
 import migrationV2 from '../migrations/0002_v2.sql?raw';
+import migrationV3 from '../migrations/0003_scroll_and_slug_index.sql?raw';
 import { resetDb, runSql } from './helpers';
 
 interface Shape {
@@ -42,20 +43,21 @@ async function describeSchema(): Promise<Shape> {
 }
 
 describe('schema', () => {
-  it('upgrading v1 with 0002_v2.sql gives the same schema as a fresh schema.sql', async () => {
+  it('upgrading v1 with 0002_v2.sql and 0003_scroll_and_slug_index.sql gives the same schema as a fresh schema.sql', async () => {
     await resetDb(schemaV1);
     await env.DB.prepare(
       "INSERT INTO events (site, type, slug, path, referrer, source_group) VALUES ('risanb.com', 'like', 'a', '/a/', 'direct', 'direct')"
     ).run();
     await runSql(migrationV2);
+    await runSql(migrationV3);
     const upgraded = await describeSchema();
-    const oldLike = await env.DB.prepare('SELECT value, visitor_hash FROM events').first();
+    const oldLike = await env.DB.prepare('SELECT value, visitor_hash, scroll_depth FROM events').first();
 
     await resetDb();
     const fresh = await describeSchema();
 
     expect(upgraded).toEqual(fresh);
-    expect(oldLike).toEqual({ value: 1, visitor_hash: null });
+    expect(oldLike).toEqual({ value: 1, visitor_hash: null, scroll_depth: null });
   });
 
   it('keeps only the indexes the queries use', async () => {
@@ -63,10 +65,24 @@ describe('schema', () => {
     const { indexes, tables } = await describeSchema();
 
     expect(indexes).toEqual({
+      idx_events_site_slug_time: ['site', 'slug', 'created_at DESC'],
       idx_events_site_time: ['site', 'created_at DESC'],
       idx_events_visitor: ['visitor_hash', 'slug'],
     });
     expect(Object.keys(tables)).toEqual(['events', 'page_stats', 'salts', 'sites']);
+  });
+
+  it('uses idx_events_site_slug_time for single-page breakdown queries', async () => {
+    await resetDb();
+    const { results } = await env.DB.prepare(
+      `EXPLAIN QUERY PLAN
+      SELECT COUNT(*) FROM events
+      WHERE site = ?1 AND created_at >= ?2 AND created_at < ?3 AND slug = ?4 AND type = 'view'`
+    )
+      .bind('example.com', '2026-12-01 00:00:00', '2026-12-20 00:00:00', 'hello')
+      .all<{ detail: string }>();
+
+    expect(results.some((row) => row.detail.includes('idx_events_site_slug_time'))).toBe(true);
   });
 
   it('ships no personal seed rows in schema.sql', async () => {

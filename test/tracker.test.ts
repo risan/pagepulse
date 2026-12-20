@@ -21,6 +21,7 @@ interface FakeOptions {
   gate?: (path: string) => Promise<void> | undefined;
   throwOnQuery?: boolean;
   beaconAccepted?: boolean;
+  scroll?: { height: number; view: number; top: number };
 }
 
 class FakeCustomEvent {
@@ -72,6 +73,10 @@ function runTracker(source: string, options: FakeOptions = {}) {
     referrer: 'https://www.google.com/',
     visibilityState: options.prerendering ? 'hidden' : 'visible',
     prerendering: options.prerendering ?? false,
+    documentElement: options.scroll
+      ? { scrollHeight: options.scroll.height, clientHeight: options.scroll.view, scrollTop: options.scroll.top }
+      : undefined,
+    body: options.scroll ? { scrollHeight: options.scroll.height } : undefined,
     querySelector: () => {
       if (options.throwOnQuery) {
         throw new Error('broken page');
@@ -89,6 +94,8 @@ function runTracker(source: string, options: FakeOptions = {}) {
   };
 
   const window: Record<string, unknown> = {
+    innerHeight: options.scroll ? options.scroll.view : 0,
+    scrollY: options.scroll ? options.scroll.top : 0,
     addEventListener: (type: string, fn: () => void) => {
       (listeners[`window:${type}`] ??= []).push(fn);
     },
@@ -144,7 +151,7 @@ function runTracker(source: string, options: FakeOptions = {}) {
     }
   };
 
-  return { api, beacons, requests, dispatched, document, history, location, fire, warn };
+  return { api, beacons, requests, dispatched, window, document, history, location, fire, warn };
 }
 
 function nextTick(): Promise<void> {
@@ -163,8 +170,8 @@ describe('GET /script.js (AC10)', () => {
     const body = await response.text();
     expect(() => new Function(body)).not.toThrow();
     expect(body).not.toContain('http://localhost');
-    // About 1.6 KB gzipped.
-    expect(body.length).toBeLessThan(5500);
+    // About 2 KB gzipped.
+    expect(body.length).toBeLessThan(7200);
   });
 
   it('does nothing outside a browser', async () => {
@@ -378,5 +385,101 @@ describe('tracker behavior (R6)', () => {
     expect(manual.requests).toHaveLength(0);
     await manual.api.pageview();
     expect(manual.requests).toHaveLength(1);
+  });
+
+  it('measures scroll depth, keeps the maximum, and resets on SPA navigation', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const scroll = { height: 2000, view: 500, top: 0 };
+    const tracker = runTracker(await loadScript(), { scroll });
+    await vi.runAllTimersAsync();
+    await tracker.api.last;
+
+    // Initial visible viewport covers 500 / 2000 = 25%.
+    vi.setSystemTime(Date.now() + 1000);
+    tracker.window.scrollY = 500;
+    tracker.fire('window:scroll');
+    await vi.advanceTimersByTimeAsync(250);
+    // Scrolling back up must not lower max scroll depth.
+    tracker.window.scrollY = 100;
+    tracker.fire('window:scroll');
+    await vi.advanceTimersByTimeAsync(250);
+
+    tracker.document.visibilityState = 'hidden';
+    tracker.fire('document:visibilitychange');
+    expect(tracker.beacons).toHaveLength(1);
+    expect(JSON.parse(tracker.beacons[0].body)).toMatchObject({ engaged_ms: 1500, scroll_depth: 50 });
+
+    // Sends again if scroll depth grew even when engaged time did not.
+    tracker.window.scrollY = 1500;
+    tracker.fire('window:pagehide');
+    expect(tracker.beacons).toHaveLength(2);
+    expect(JSON.parse(tracker.beacons[1].body)).toMatchObject({ engaged_ms: 1500, scroll_depth: 100 });
+
+    // Short page on SPA navigation resets max scroll depth to 100% of the new page.
+    tracker.document.visibilityState = 'visible';
+    tracker.window.scrollY = 0;
+    if (tracker.document.documentElement) {
+      tracker.document.documentElement.scrollHeight = 400;
+    }
+
+    if (tracker.document.body) {
+      tracker.document.body.scrollHeight = 400;
+    }
+
+    tracker.history.pushState({}, '', '/short/');
+    await vi.advanceTimersByTimeAsync(10);
+    await tracker.api.last;
+    tracker.fire('window:pagehide');
+    expect(tracker.beacons).toHaveLength(3);
+    expect(JSON.parse(tracker.beacons[2].body)).toMatchObject({ scroll_depth: 100 });
+  });
+
+  it('does not attribute the new SPA page scroll depth to the previous page', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const tracker = runTracker(await loadScript(), { scroll: { height: 2000, view: 500, top: 0 } });
+    await vi.runAllTimersAsync();
+    const first = (await tracker.api.last) as { id: number };
+
+    // Scroll to 25% (500 / 2000) on the tall article.
+    tracker.fire('window:scroll');
+    await vi.advanceTimersByTimeAsync(250);
+
+    // Router swaps DOM to a short 400px page right after pushState, before onNavigate runs.
+    if (tracker.document.documentElement) {
+      tracker.document.documentElement.scrollHeight = 400;
+    }
+
+    if (tracker.document.body) {
+      tracker.document.body.scrollHeight = 400;
+    }
+
+    tracker.history.pushState({}, '', '/short/');
+    await vi.advanceTimersByTimeAsync(10);
+    await tracker.api.last;
+
+    expect(tracker.beacons).toHaveLength(1);
+    expect(JSON.parse(tracker.beacons[0].body)).toMatchObject({ id: first.id, scroll_depth: 25 });
+  });
+
+  it('does not send scroll_depth for a tab that was never visible', async () => {
+    const tracker = runTracker(await loadScript(), { scroll: { height: 400, view: 500, top: 0 } });
+    tracker.document.visibilityState = 'hidden';
+    await tracker.api.pageview();
+    tracker.fire('window:pagehide');
+
+    expect(tracker.beacons).toHaveLength(0);
+  });
+
+  it('omits scroll_depth when viewport geometry is unavailable', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const tracker = runTracker(await loadScript());
+    await tracker.api.last;
+    vi.setSystemTime(Date.now() + 2000);
+
+    tracker.document.visibilityState = 'hidden';
+    tracker.fire('document:visibilitychange');
+    const body = JSON.parse(tracker.beacons[0].body);
+    expect(body).toHaveProperty('engaged_ms', 2000);
+    expect(body).not.toHaveProperty('scroll_depth');
   });
 });

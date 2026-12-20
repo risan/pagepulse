@@ -10,8 +10,10 @@
 // - A prerendered page counts its view only when it is shown (prerenderingchange). Until then
 //   cfAnalytics.last stays pending, so a counter that awaits it shows up once the page is shown.
 //   A resolved null is only for pages that never track (localhost, webdriver, data-auto=false).
-// - flush(): sentMs advances only when sendBeacon accepted the beacon, so a refused one is
-//   retried on the next flush.
+// - flush(measureScroll): sentMs and sentScroll advance only when sendBeacon accepted the beacon,
+//   so a refused one is retried on the next flush. Scroll depth is sampled only after the page has
+//   been visible (never for unopened background tabs), on scroll/load, and on hide/unload—not on
+//   SPA navigation, where the router has already swapped the DOM for the new route.
 export const TRACKER_JS = String.raw`(function () {
   try {
     var script = document.currentScript;
@@ -68,22 +70,74 @@ export const TRACKER_JS = String.raw`(function () {
     var engagedMs = 0;
     var sentMs = 0;
     var visibleSince = null;
+    var wasVisible = false;
+    var maxScroll = null;
+    var sentScroll = null;
+    var scrollTimer = null;
     var sequence = 0;
 
     var startClock = function () {
-      visibleSince = document.visibilityState === 'visible' ? Date.now() : null;
+      if (document.visibilityState === 'visible') {
+        visibleSince = Date.now();
+        wasVisible = true;
+      } else {
+        visibleSince = null;
+      }
     };
 
-    var flush = function () {
+    var scrollDepth = function () {
+      var doc = document.documentElement;
+      var body = document.body;
+      var height = Math.max(doc ? doc.scrollHeight || 0 : 0, body ? body.scrollHeight || 0 : 0);
+      var view = window.innerHeight || (doc ? doc.clientHeight || 0 : 0);
+      if (!(height > 0 && view > 0)) {
+        return null;
+      }
+
+      var top = window.scrollY || window.pageYOffset || (doc ? doc.scrollTop || 0 : 0);
+      return Math.min(100, Math.max(0, Math.round(((top + view) / height) * 100)));
+    };
+
+    var updateScroll = function (force) {
+      try {
+        if (!force && document.visibilityState !== 'visible') {
+          return;
+        }
+
+        var depth = scrollDepth();
+        if (depth !== null && (maxScroll === null || depth > maxScroll)) {
+          maxScroll = depth;
+        }
+      } catch (error) {
+      }
+    };
+
+    var flush = function (measureScroll) {
       if (visibleSince !== null) {
         engagedMs += Date.now() - visibleSince;
         visibleSince = null;
       }
 
-      if (eventId !== null && engagedMs > sentMs && navigator.sendBeacon) {
-        var beacon = JSON.stringify({ site: site, id: eventId, engaged_ms: engagedMs });
-        if (navigator.sendBeacon(api + '/api/v1/engagement', beacon)) {
+      if (scrollTimer !== null) {
+        clearTimeout(scrollTimer);
+        scrollTimer = null;
+      }
+
+      if (measureScroll !== false && wasVisible) {
+        updateScroll(true);
+      }
+
+      var hasTime = engagedMs > sentMs;
+      var hasScroll = maxScroll !== null && (sentScroll === null || maxScroll > sentScroll);
+      if (eventId !== null && (hasTime || hasScroll) && navigator.sendBeacon) {
+        var payload = { site: site, id: eventId, engaged_ms: engagedMs };
+        if (maxScroll !== null) {
+          payload.scroll_depth = maxScroll;
+        }
+
+        if (navigator.sendBeacon(api + '/api/v1/engagement', JSON.stringify(payload))) {
           sentMs = engagedMs;
+          sentScroll = maxScroll;
         }
       }
     };
@@ -110,6 +164,14 @@ export const TRACKER_JS = String.raw`(function () {
       eventId = null;
       engagedMs = 0;
       sentMs = 0;
+      wasVisible = false;
+      maxScroll = null;
+      sentScroll = null;
+      if (scrollTimer !== null) {
+        clearTimeout(scrollTimer);
+        scrollTimer = null;
+      }
+
       startClock();
 
       var promise = post('/api/v1/views', body, true).then(function (data) {
@@ -142,10 +204,25 @@ export const TRACKER_JS = String.raw`(function () {
       if (document.visibilityState === 'visible') {
         startClock();
       } else {
-        flush();
+        flush(true);
       }
     });
-    window.addEventListener('pagehide', flush);
+    window.addEventListener('load', function () {
+      updateScroll(false);
+    }, { once: true });
+    window.addEventListener('scroll', function () {
+      if (scrollTimer !== null) {
+        return;
+      }
+
+      scrollTimer = setTimeout(function () {
+        scrollTimer = null;
+        updateScroll(false);
+      }, 200);
+    }, { passive: true });
+    window.addEventListener('pagehide', function () {
+      flush(true);
+    });
 
     if (script.getAttribute('data-auto') === 'false') {
       return;
@@ -158,7 +235,7 @@ export const TRACKER_JS = String.raw`(function () {
             return;
           }
 
-          flush();
+          flush(false);
           pageview();
         } catch (error) {
         }

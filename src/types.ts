@@ -26,6 +26,7 @@ export interface Totals {
   likes: number;
   bounce_rate: number | null;
   avg_engaged_seconds: number | null;
+  avg_scroll_depth: number | null;
   views_per_visitor: number | null;
   /** Page views that did not come from another page of the same site; the base for source shares. */
   external_views: number;
@@ -90,6 +91,7 @@ export interface Breakdown {
     views: number;
     visitors: number;
     avg_engaged_seconds: number | null;
+    avg_scroll_depth: number | null;
     likes: number;
     previous_views: number;
   }[];
@@ -104,6 +106,10 @@ export interface Breakdown {
   hours: { day: number; hour: number; views: number }[];
   engagement: {
     bins: { label: string; min_seconds: number; max_seconds: number | null; views: number }[];
+    total: number;
+  };
+  scroll: {
+    bins: { label: string; min_depth: number; max_depth: number | null; views: number }[];
     total: number;
   };
   campaigns: { source: string; medium: string | null; campaign: string | null; views: number }[];
