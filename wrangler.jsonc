@@ -34,5 +34,28 @@
       "namespace_id": "1002",
       "simple": { "limit": 30, "period": 60 }
     }
-  ]
+  ],
+  // Pull-request builds run `wrangler preview`. Previews do not inherit bindings, and they use
+  // their own database and rate-limit counters so test traffic never reaches production stats.
+  "previews": {
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "cf-analytics-preview",
+        "database_id": "d0157938-5d46-4b00-8f4e-7befcfe747a1"
+      }
+    ],
+    "ratelimits": [
+      {
+        "name": "EVENT_LIMITER",
+        "namespace_id": "1101",
+        "simple": { "limit": 120, "period": 60 }
+      },
+      {
+        "name": "LIKE_LIMITER",
+        "namespace_id": "1102",
+        "simple": { "limit": 30, "period": 60 }
+      }
+    ]
+  }
 }
