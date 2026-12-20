@@ -47,14 +47,22 @@ async function events() {
   return results;
 }
 
-describe('POST /api/v1/event', () => {
+describe('POST /api/v1/views', () => {
   beforeEach(async () => {
     await resetDb();
     await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
   });
 
+  // Older name. Ad blockers block it (it looks like other trackers' /api/event), so the tracker uses /api/v1/views.
+  it('still accepts the old /api/v1/event name', async () => {
+    const response = await post('/api/v1/event', { site: 'example.com', path: '/blog/alias/' });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: true, views: 1 });
+  });
+
   it('records a page view sent as text/plain JSON', async () => {
-    const response = await post('/api/v1/event', { site: 'example.com', path: '/blog/hello/' });
+    const response = await post('/api/v1/views', { site: 'example.com', path: '/blog/hello/' });
     expect(response.status).toBe(200);
     expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*');
 
@@ -80,22 +88,22 @@ describe('POST /api/v1/event', () => {
   });
 
   it('rejects invalid JSON, a missing site, an unknown site, and a missing path', async () => {
-    expect((await post('/api/v1/event', null, { raw: '{oops' })).status).toBe(400);
-    expect((await post('/api/v1/event', { path: '/a' })).status).toBe(400);
-    expect((await post('/api/v1/event', { site: 'nope.com', path: '/a' })).status).toBe(400);
-    expect((await post('/api/v1/event', { site: 'example.com' })).status).toBe(400);
-    expect((await post('/api/v1/event', { site: 'example.com', path: 'no-slash' })).status).toBe(400);
+    expect((await post('/api/v1/views', null, { raw: '{oops' })).status).toBe(400);
+    expect((await post('/api/v1/views', { path: '/a' })).status).toBe(400);
+    expect((await post('/api/v1/views', { site: 'nope.com', path: '/a' })).status).toBe(400);
+    expect((await post('/api/v1/views', { site: 'example.com' })).status).toBe(400);
+    expect((await post('/api/v1/views', { site: 'example.com', path: 'no-slash' })).status).toBe(400);
     expect(await events()).toHaveLength(0);
   });
 
   it('rejects an oversized body with 413', async () => {
-    const response = await post('/api/v1/event', { site: 'example.com', path: '/a', referrer: 'x'.repeat(20_000) });
+    const response = await post('/api/v1/views', { site: 'example.com', path: '/a', referrer: 'x'.repeat(20_000) });
     expect(response.status).toBe(413);
     expect(await events()).toHaveLength(0);
   });
 
   it('rejects a declared Content-Length over 8 KB before reading the body', async () => {
-    const request = new Request(`${BASE}/api/v1/event`, {
+    const request = new Request(`${BASE}/api/v1/views`, {
       method: 'POST',
       headers: { 'Content-Length': '9000', Origin: 'https://example.com', 'User-Agent': CHROME },
       body: JSON.stringify({ site: 'example.com', path: '/a' }),
@@ -120,7 +128,7 @@ describe('POST /api/v1/event', () => {
         controller.enqueue(chunk);
       },
     });
-    const request = new Request(`${BASE}/api/v1/event`, {
+    const request = new Request(`${BASE}/api/v1/views`, {
       method: 'POST',
       headers: { Origin: 'https://example.com', 'User-Agent': CHROME },
       body,
@@ -137,7 +145,7 @@ describe('POST /api/v1/event', () => {
         controller.error(new Error('client hung up'));
       },
     });
-    const request = new Request(`${BASE}/api/v1/event`, {
+    const request = new Request(`${BASE}/api/v1/views`, {
       method: 'POST',
       headers: { Origin: 'https://example.com', 'User-Agent': CHROME },
       body,
@@ -151,27 +159,27 @@ describe('POST /api/v1/event', () => {
     it('requires an Origin that matches the site domain (AC8)', async () => {
     const payload = { site: 'example.com', path: '/a' };
 
-    const missing = await post('/api/v1/event', payload, { origin: null });
+    const missing = await post('/api/v1/views', payload, { origin: null });
     expect(missing.status).toBe(403);
     expect(await missing.json()).toEqual({ error: 'Origin not allowed' });
 
-    expect((await post('/api/v1/event', payload, { origin: 'https://evil.com' })).status).toBe(403);
-    expect((await post('/api/v1/event', payload, { origin: 'https://evil-example.com' })).status).toBe(403);
-    expect((await post('/api/v1/event', payload, { origin: 'https://blog.example.com' })).status).toBe(403);
+    expect((await post('/api/v1/views', payload, { origin: 'https://evil.com' })).status).toBe(403);
+    expect((await post('/api/v1/views', payload, { origin: 'https://evil-example.com' })).status).toBe(403);
+    expect((await post('/api/v1/views', payload, { origin: 'https://blog.example.com' })).status).toBe(403);
     expect((await post('/api/v1/likes', { site: 'example.com', slug: 'a' }, { origin: 'https://evil.com' })).status).toBe(403);
     expect(
       (await post('/api/v1/engagement', { site: 'example.com', id: 1, engaged_ms: 5 }, { origin: null })).status
     ).toBe(403);
     expect(await events()).toHaveLength(0);
 
-    expect((await post('/api/v1/event', payload, { origin: 'https://www.example.com' })).status).toBe(200);
-    expect((await post('/api/v1/event', payload, { origin: 'https://example.com' })).status).toBe(200);
+    expect((await post('/api/v1/views', payload, { origin: 'https://www.example.com' })).status).toBe(200);
+    expect((await post('/api/v1/views', payload, { origin: 'https://example.com' })).status).toBe(200);
   });
 
   it('counts the public view counter once per visitor per day (AC6)', async () => {
     const payload = { site: 'example.com', path: '/post/' };
-    const first = await post('/api/v1/event', payload);
-    const second = await post('/api/v1/event', payload);
+    const first = await post('/api/v1/views', payload);
+    const second = await post('/api/v1/views', payload);
 
     expect(await first.json()).toMatchObject({ views: 1 });
     expect(await second.json()).toMatchObject({ views: 1 });
@@ -180,15 +188,15 @@ describe('POST /api/v1/event', () => {
     expect(rows[0].visitor_hash).toBe(rows[1].visitor_hash);
     expect(await pageStat('post')).toEqual({ views: 1, likes: 0 });
 
-    await post('/api/v1/event', payload, { ua: FIREFOX });
+    await post('/api/v1/views', payload, { ua: FIREFOX });
     expect(await pageStat('post')).toEqual({ views: 2, likes: 0 });
   });
 
   it('cleans the path and derives the slug', async () => {
-    await post('/api/v1/event', { site: 'example.com', path: '/blog/Post?utm=x#top' });
-    await post('/api/v1/event', { site: 'example.com', path: '/' });
-    await post('/api/v1/event', { site: 'example.com', path: '/x', slug: 'Custom-Slug' });
-    await post('/api/v1/event', { site: 'example.com', path: '/a\u0000b' });
+    await post('/api/v1/views', { site: 'example.com', path: '/blog/Post?utm=x#top' });
+    await post('/api/v1/views', { site: 'example.com', path: '/' });
+    await post('/api/v1/views', { site: 'example.com', path: '/x', slug: 'Custom-Slug' });
+    await post('/api/v1/views', { site: 'example.com', path: '/a\u0000b' });
 
     const rows = await events();
     expect(rows.map((r) => [r.path, r.slug])).toEqual([
@@ -200,30 +208,30 @@ describe('POST /api/v1/event', () => {
   });
 
   it('writes nothing for bots and prefetches', async () => {
-    const bot = await post('/api/v1/event', { site: 'example.com', path: '/a' }, { ua: 'Mozilla/5.0 (compatible; Googlebot/2.1)' });
+    const bot = await post('/api/v1/views', { site: 'example.com', path: '/a' }, { ua: 'Mozilla/5.0 (compatible; Googlebot/2.1)' });
     expect(await bot.json()).toEqual({ ok: true, id: null, views: 0, likes: 0, ignored: 'bot' });
 
-    const lighthouse = await post('/api/v1/event', { site: 'example.com', path: '/a' }, { ua: `${CHROME} Chrome-Lighthouse` });
+    const lighthouse = await post('/api/v1/views', { site: 'example.com', path: '/a' }, { ua: `${CHROME} Chrome-Lighthouse` });
     expect(await lighthouse.json()).toMatchObject({ ignored: 'bot' });
     expect(await events()).toHaveLength(0);
   });
 
   it('stores UTM tags and treats a tagged direct visit as a campaign (AC4)', async () => {
-    await post('/api/v1/event', {
+    await post('/api/v1/views', {
       site: 'example.com',
       path: '/a',
       utm_source: ' Newsletter ',
       utm_medium: 'Email',
       utm_campaign: 'Launch',
     });
-    await post('/api/v1/event', { site: 'example.com', path: '/a', ref: 'producthunt' });
-    await post('/api/v1/event', {
+    await post('/api/v1/views', { site: 'example.com', path: '/a', ref: 'producthunt' });
+    await post('/api/v1/views', {
       site: 'example.com',
       path: '/a',
       referrer: 'https://www.google.com/',
       utm_source: 'ads',
     });
-    await post('/api/v1/event', { site: 'example.com', path: '/b', referrer: 'https://example.com/a', utm_source: '' });
+    await post('/api/v1/views', { site: 'example.com', path: '/b', referrer: 'https://example.com/a', utm_source: '' });
 
     const rows = await events();
     expect(rows.map((r) => [r.referrer, r.source_group, r.utm_source, r.utm_medium, r.utm_campaign])).toEqual([
@@ -236,14 +244,14 @@ describe('POST /api/v1/event', () => {
 
   it('hides internal error messages behind a generic 500', async () => {
     await env.DB.prepare('DROP TABLE events').run();
-    const response = await post('/api/v1/event', { site: 'example.com', path: '/a' });
+    const response = await post('/api/v1/views', { site: 'example.com', path: '/a' });
 
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: 'Internal error' });
   });
 
   it('answers CORS preflight for public routes', async () => {
-    const response = await call(new Request(`${BASE}/api/v1/event`, { method: 'OPTIONS' }));
+    const response = await call(new Request(`${BASE}/api/v1/views`, { method: 'OPTIONS' }));
     expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*');
     expect(response.headers.get('Access-Control-Allow-Headers')).toBe('Content-Type');
   });
@@ -291,7 +299,7 @@ describe('POST /api/v1/engagement', () => {
   });
 
   it('keeps the max engaged time, capped at 30 minutes, for the same visitor only (AC7)', async () => {
-    const view = await post('/api/v1/event', { site: 'example.com', path: '/a' });
+    const view = await post('/api/v1/views', { site: 'example.com', path: '/a' });
     const { id } = await view.json<{ id: number }>();
     const engaged = async () => (await env.DB.prepare('SELECT engaged_ms FROM events WHERE id = ?1').bind(id).first())?.engaged_ms;
 

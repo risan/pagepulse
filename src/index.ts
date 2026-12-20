@@ -275,7 +275,9 @@ async function routePublic(request: Request, env: Env, url: URL): Promise<Respon
     return publicJson({ status: 'ok', time: new Date().toISOString() });
   }
 
-  if (method === 'POST' && pathname === '/api/v1/event') {
+  // /api/v1/event is the older name: ad blockers block it because it looks like other trackers'
+  // /api/event, so the tracker sends to /api/v1/views.
+  if (method === 'POST' && (pathname === '/api/v1/views' || pathname === '/api/v1/event')) {
     return handleEvent(request, env, false);
   }
 

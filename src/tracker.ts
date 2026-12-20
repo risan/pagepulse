@@ -112,7 +112,7 @@ export const TRACKER_JS = String.raw`(function () {
       sentMs = 0;
       startClock();
 
-      var promise = post('/api/v1/event', body, true).then(function (data) {
+      var promise = post('/api/v1/views', body, true).then(function (data) {
         if (token === sequence && data && data.id) {
           eventId = data.id;
         }
