@@ -543,6 +543,84 @@ describe('lists compared with the previous period', () => {
   });
 });
 
+describe('hours and engagement', () => {
+  const now = new Date('2026-12-21T12:00:00Z');
+
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+  });
+
+  it('counts page views by weekday (Monday is 0) and hour, only non-zero cells', async () => {
+    await seed([
+      { at: '2026-12-20 10:00:00' },
+      { at: '2026-12-20 10:59:00' },
+      { at: '2026-12-21 09:00:00' },
+      { at: '2026-12-21 09:30:00', type: 'like' },
+    ]);
+
+    const { hours } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(hours).toEqual([
+      { day: 0, hour: 9, views: 1 },
+      { day: 6, hour: 10, views: 2 },
+    ]);
+  });
+
+  it('shifts weekday and hour to the viewer’s time zone', async () => {
+    await seed([{ at: '2026-12-20 20:00:00' }, { at: '2026-12-20 10:00:00' }]);
+
+    const { hours } = await getBreakdown(env.DB, 'example.com', '7d', null, now, 420);
+
+    expect(hours).toEqual([
+      { day: 0, hour: 3, views: 1 },
+      { day: 6, hour: 17, views: 1 },
+    ]);
+  });
+
+  it('returns no hours for an empty site', async () => {
+    expect((await getBreakdown(env.DB, 'example.com', '7d', null, now)).hours).toEqual([]);
+  });
+
+  it('puts engaged page views in six fixed bins, edges inclusive on the low side', async () => {
+    const engaged = [9999, 10_000, 29_999, 30_000, 59_999, 60_000, 179_999, 180_000, 599_999, 600_000, 0, null];
+    await seed(engaged.map((ms, i) => ({ at: `2026-12-21 08:0${i % 10}:00`, engaged: ms })));
+
+    const { engagement } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(engagement).toEqual({
+      bins: [
+        { label: 'Under 10s', min_seconds: 0, max_seconds: 10, views: 1 },
+        { label: '10–30s', min_seconds: 10, max_seconds: 30, views: 2 },
+        { label: '30s–1m', min_seconds: 30, max_seconds: 60, views: 2 },
+        { label: '1–3m', min_seconds: 60, max_seconds: 180, views: 2 },
+        { label: '3–10m', min_seconds: 180, max_seconds: 600, views: 2 },
+        { label: '10m+', min_seconds: 600, max_seconds: null, views: 1 },
+      ],
+      total: 10,
+    });
+  });
+
+  it('always returns all six bins', async () => {
+    const { engagement } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+
+    expect(engagement.bins.map((bin) => bin.views)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(engagement.total).toBe(0);
+  });
+
+  it('follows the page filter', async () => {
+    await seed([
+      { at: '2026-12-21 08:00:00', slug: 'a', engaged: 5000 },
+      { at: '2026-12-21 09:00:00', slug: 'b', engaged: 5000 },
+    ]);
+
+    const data = await getBreakdown(env.DB, 'example.com', '7d', 'a', now);
+
+    expect(data.engagement.total).toBe(1);
+    expect(data.hours).toEqual([{ day: 0, hour: 8, views: 1 }]);
+  });
+});
+
 describe('time zone', () => {
   const now = new Date('2026-12-20T22:00:00Z');
 

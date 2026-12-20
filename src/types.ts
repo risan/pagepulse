@@ -77,6 +77,11 @@ export interface Breakdown {
     previous_views: number;
   }[];
   referrers: { name: string; channel: string; views: number; previous_views: number }[];
+  hours: { day: number; hour: number; views: number }[];
+  engagement: {
+    bins: { label: string; min_seconds: number; max_seconds: number | null; views: number }[];
+    total: number;
+  };
   campaigns: { source: string; medium: string | null; campaign: string | null; views: number }[];
   countries: { code: string; views: number }[];
   cities: { city: string; country: string; views: number }[];

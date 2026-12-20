@@ -232,6 +232,15 @@ const SQL_BUCKET_FORMATS: Record<Granularity, string> = {
   month: '%Y-%m',
 };
 
+const ENGAGEMENT_BINS: { label: string; min_seconds: number; max_seconds: number | null }[] = [
+  { label: 'Under 10s', min_seconds: 0, max_seconds: 10 },
+  { label: '10–30s', min_seconds: 10, max_seconds: 30 },
+  { label: '30s–1m', min_seconds: 30, max_seconds: 60 },
+  { label: '1–3m', min_seconds: 60, max_seconds: 180 },
+  { label: '3–10m', min_seconds: 180, max_seconds: 600 },
+  { label: '10m+', min_seconds: 600, max_seconds: null },
+];
+
 const LIVE_WINDOW_MS = 5 * 60 * 1000;
 
 interface TotalsRow {
@@ -433,6 +442,11 @@ export async function getBreakdown(
       .prepare(sql)
       .bind(site, sqlDateTime(window.from), sqlDateTime(window.end), sqlDateTime(window.previousFrom), sqlDateTime(window.from), ...pageParam);
 
+  const engagementColumns = ENGAGEMENT_BINS.map(({ min_seconds, max_seconds }, index) => {
+    const upper = max_seconds === null ? '' : ` AND engaged_ms < ${max_seconds * 1000}`;
+    return `COALESCE(SUM(CASE WHEN engaged_ms >= ${min_seconds * 1000}${upper} THEN 1 ELSE 0 END), 0) AS bin_${index}`;
+  });
+
   const queries = {
     totals: current(totalsSql),
     bounce: current(bounceSql),
@@ -485,6 +499,15 @@ export async function getBreakdown(
       SELECT COALESCE(referrer, 'other') AS referrer, COUNT(*) AS views
       FROM events WHERE ${views} AND source_group NOT IN ('internal', 'direct')
       GROUP BY 1 ORDER BY views DESC LIMIT 500`),
+    hours: current(`
+      SELECT CAST(strftime('%w', created_at, ${localTime}) AS INTEGER) AS weekday,
+        CAST(strftime('%H', created_at, ${localTime}) AS INTEGER) AS hour,
+        COUNT(*) AS views
+      FROM events WHERE ${views}
+      GROUP BY weekday, hour ORDER BY weekday, hour`),
+    engagement: current(`
+      SELECT ${engagementColumns.join(', ')}
+      FROM events WHERE ${views} AND engaged_ms > 0`),
     campaigns: current(`
       SELECT utm_source AS source, utm_medium AS medium, utm_campaign AS campaign, COUNT(*) AS views
       FROM events WHERE ${views} AND utm_source IS NOT NULL
@@ -561,6 +584,17 @@ export async function getBreakdown(
     }
   }
 
+  // SQLite's %w has Sunday as 0; the dashboard wants Monday as 0.
+  const hours = rows<{ weekday: number; hour: number; views: number }>('hours').map((row) => ({
+    day: (row.weekday + 6) % 7,
+    hour: row.hour,
+    views: row.views,
+  }));
+  hours.sort((a, b) => a.day - b.day || a.hour - b.hour);
+
+  const [engagementRow] = rows<Record<string, number>>('engagement');
+  const engagementBins = ENGAGEMENT_BINS.map((bin, index) => ({ ...bin, views: engagementRow[`bin_${index}`] }));
+
   const summaryTotals = toTotals(totals, bounce);
 
   return {
@@ -581,6 +615,8 @@ export async function getBreakdown(
     referrers: [...referrers.values()]
       .sort((a, b) => b.views - a.views || a.name.localeCompare(b.name))
       .slice(0, 20),
+    hours,
+    engagement: { bins: engagementBins, total: engagementBins.reduce((sum, bin) => sum + bin.views, 0) },
     campaigns: rows<{ source: string; medium: string | null; campaign: string | null; views: number }>('campaigns'),
     countries: rows<{ code: string; views: number }>('countries'),
     cities: rows<{ city: string; country: string; views: number }>('cities'),
