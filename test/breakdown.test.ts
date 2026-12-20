@@ -123,7 +123,13 @@ describe('GET /dashboard/api/breakdown', () => {
     });
     expect(data.series.granularity).toBe('day');
     expect(data.series.points).toHaveLength(7);
-    expect(data.series.points.every((p) => p.views === 0 && p.visitors === 0)).toBe(true);
+    expect(data.series.points.every((p) => p.views === 0 && p.visitors === 0 && p.top_source === null)).toBe(true);
+    expect(data.series.previous).toHaveLength(7);
+    expect(data.tz_offset).toBe(0);
+    expect(data.hours).toEqual([]);
+    expect(data.engagement.total).toBe(0);
+    expect(data.engagement.bins).toHaveLength(6);
+    expect(data.insights).toEqual([]);
     expect(new Date(data.range.from).getTime()).toBeLessThan(new Date(data.range.to).getTime());
     for (const list of [data.pages, data.channels, data.referrers, data.campaigns, data.countries, data.cities, data.browsers, data.operating_systems, data.devices]) {
       expect(list).toEqual([]);

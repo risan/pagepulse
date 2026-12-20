@@ -205,9 +205,13 @@ routes. They will be removed once every site uses `/script.js`. `POST /api/v1/ev
 still works, but ad blockers block that name (it looks like other trackers' `/api/event`),
 so send browser page views to `/api/v1/views`.
 
-Dashboard API (Cloudflare Access only): `GET /dashboard/api/breakdown?site=&period=&page=`,
+Dashboard API (Cloudflare Access only): `GET /dashboard/api/breakdown?site=&period=&page=&tz=`,
 `GET /dashboard/api/sites`, `POST /dashboard/api/sites`, `GET /dashboard/api/me`. Periods:
-`24h`, `7d`, `30d`, `90d`, `12mo`.
+`24h`, `7d`, `30d`, `90d`, `12mo`. `tz` is the viewer's offset in minutes east of UTC (Jakarta is
+`420`, range -720 to 840, default `0`); days, hours and months are counted in that time zone. The
+breakdown JSON includes the previous period as a second series (`series.previous`), a weekday by
+hour grid (`hours`), a time-on-page histogram (`engagement`) and short written notes
+(`insights`).
 
 ---
 
