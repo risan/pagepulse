@@ -237,6 +237,7 @@ const LIVE_WINDOW_MS = 5 * 60 * 1000;
 interface TotalsRow {
   visitors: number;
   views: number;
+  hashed_views: number;
   likes: number;
   avg_engaged_ms: number | null;
   pages: number;
@@ -258,6 +259,8 @@ function toTotals(totals: TotalsRow, bounce: BounceRow): Totals {
     likes: totals.likes,
     bounce_rate: bounce.visitors > 0 ? bounce.bounced / bounce.visitors : null,
     avg_engaged_seconds: seconds(totals.avg_engaged_ms),
+    // Rows from before the v1 upgrade have no visitor hash, so only hashed views are divided.
+    views_per_visitor: totals.visitors > 0 ? totals.hashed_views / totals.visitors : null,
   };
 }
 
@@ -283,6 +286,7 @@ export async function getBreakdown(
     SELECT
       COUNT(DISTINCT CASE WHEN type = 'view' THEN visitor_hash END) AS visitors,
       COALESCE(SUM(CASE WHEN type = 'view' THEN 1 ELSE 0 END), 0) AS views,
+      COALESCE(SUM(CASE WHEN type = 'view' AND visitor_hash IS NOT NULL THEN 1 ELSE 0 END), 0) AS hashed_views,
       COALESCE(SUM(CASE WHEN type = 'like' THEN value ELSE 0 END), 0) AS likes,
       AVG(CASE WHEN type = 'view' AND engaged_ms > 0 THEN engaged_ms END) AS avg_engaged_ms,
       COUNT(DISTINCT CASE WHEN type = 'view' THEN slug END) AS pages
@@ -395,7 +399,6 @@ export async function getBreakdown(
     range: { from: window.from.toISOString(), to: now.toISOString() },
     summary: {
       ...summaryTotals,
-      views_per_visitor: totals.visitors > 0 ? totals.views / totals.visitors : null,
       pages: totals.pages,
       live_visitors: live,
     },

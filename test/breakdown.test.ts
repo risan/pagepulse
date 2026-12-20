@@ -94,7 +94,14 @@ describe('GET /dashboard/api/breakdown', () => {
       pages: 0,
       live_visitors: 0,
     });
-    expect(data.previous).toEqual({ visitors: 0, views: 0, likes: 0, bounce_rate: null, avg_engaged_seconds: null });
+    expect(data.previous).toEqual({
+      visitors: 0,
+      views: 0,
+      likes: 0,
+      bounce_rate: null,
+      avg_engaged_seconds: null,
+      views_per_visitor: null,
+    });
     expect(data.series.granularity).toBe('day');
     expect(data.series.points).toHaveLength(7);
     expect(data.series.points.every((p) => p.views === 0 && p.visitors === 0)).toBe(true);
@@ -124,7 +131,8 @@ describe('GET /dashboard/api/breakdown', () => {
     expect(summary.likes).toBe(7);
     expect(summary.bounce_rate).toBeCloseTo(3 / 4);
     expect(summary.avg_engaged_seconds).toBeCloseTo(20);
-    expect(summary.views_per_visitor).toBeCloseTo(1.5);
+    // The row without a visitor hash (pre-upgrade data) counts as a view, not in views per visitor.
+    expect(summary.views_per_visitor).toBeCloseTo(5 / 4);
     expect(summary.pages).toBe(2);
     expect(summary.live_visitors).toBe(1);
   });
@@ -135,6 +143,7 @@ describe('GET /dashboard/api/breakdown', () => {
       { ago: 9 * DAY, hash: 'p1' },
       { ago: 9 * DAY, hash: 'p1', slug: 'post', engaged: 4000 },
       { ago: 10 * DAY, hash: 'p2' },
+      { ago: 10 * DAY, hash: null },
       { ago: 10 * DAY, type: 'like', value: 3 },
       { ago: 20 * DAY, hash: 'too-old' },
     ]);
@@ -142,7 +151,14 @@ describe('GET /dashboard/api/breakdown', () => {
     const { summary, previous } = await breakdown('site=example.com&period=7d');
 
     expect(summary.views).toBe(1);
-    expect(previous).toEqual({ visitors: 2, views: 3, likes: 3, bounce_rate: 0.5, avg_engaged_seconds: 4 });
+    expect(previous).toEqual({
+      visitors: 2,
+      views: 4,
+      likes: 3,
+      bounce_rate: 0.5,
+      avg_engaged_seconds: 4,
+      views_per_visitor: 1.5,
+    });
   });
 
   it('filters by page, with bounce rate among that page’s visitors', async () => {

@@ -24,6 +24,7 @@ export interface Totals {
   likes: number;
   bounce_rate: number | null;
   avg_engaged_seconds: number | null;
+  views_per_visitor: number | null;
 }
 
 export type Granularity = 'hour' | 'day' | 'month';
@@ -33,7 +34,7 @@ export interface Breakdown {
   period: Period;
   page: string | null;
   range: { from: string; to: string };
-  summary: Totals & { views_per_visitor: number | null; pages: number; live_visitors: number };
+  summary: Totals & { pages: number; live_visitors: number };
   previous: Totals;
   series: { granularity: Granularity; points: { bucket: string; views: number; visitors: number }[] };
   pages: {

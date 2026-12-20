@@ -555,9 +555,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     }
 
     function kpis(data) {
-      var previous = Object.assign({}, data.previous, {
-        views_per_visitor: data.previous.visitors > 0 ? data.previous.views / data.previous.visitors : null,
-      });
+      var previous = data.previous;
       var tiles = [
         { key: 'visitors', label: 'Visitors', help: 'Different people. Counted once per day, without cookies.', format: number },
         { key: 'views', label: 'Page views', help: 'Every time a page was opened.', format: number },
