@@ -88,6 +88,12 @@ describe('POST /api/v1/event', () => {
     expect(await events()).toHaveLength(0);
   });
 
+  it('rejects an oversized body', async () => {
+    const response = await post('/api/v1/event', { site: 'example.com', path: '/a', referrer: 'x'.repeat(20_000) });
+    expect(response.status).toBe(400);
+    expect(await events()).toHaveLength(0);
+  });
+
   it('requires an Origin that matches the site domain (AC8)', async () => {
     const payload = { site: 'example.com', path: '/a' };
 

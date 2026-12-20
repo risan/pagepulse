@@ -223,13 +223,21 @@ export function originMatchesDomain(origin: string | null, domain: string): bool
   }
 }
 
+// Real payloads are well under 2 KB; anything bigger is not worth parsing.
+const MAX_BODY_LENGTH = 8 * 1024;
+
 /**
  * Reads a POST body as JSON whatever its Content-Type: the tracker sends text/plain to avoid
  * a CORS preflight, and sendBeacon sends a plain string.
  */
 export async function readJsonBody(request: Request): Promise<Record<string, unknown> | null> {
   try {
-    const parsed: unknown = JSON.parse(await request.text());
+    const text = await request.text();
+    if (text.length > MAX_BODY_LENGTH) {
+      return null;
+    }
+
+    const parsed: unknown = JSON.parse(text);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       return parsed as Record<string, unknown>;
     }

@@ -1,24 +1,25 @@
 # cf-analytics
 
-> Self-hostable, privacy-friendly web analytics and reaction engine built on Cloudflare Workers and Cloudflare D1.
+> Self-hostable, privacy-friendly web analytics and like counter on Cloudflare Workers and D1.
 
-`cf-analytics` provides lightweight, multi-tenant analytics and love/like reactions for personal websites, blogs, and side-projects with zero third-party scripts, zero tracking cookies, and no client-side fingerprinting.
+`cf-analytics` gives personal sites and blogs page-view analytics, live visitors, campaign
+tracking, and a like (heart) counter. It sets no cookies, stores no IP addresses, and runs on
+the Cloudflare free plan.
+
 ---
 
 ## Features
 
-- **Privacy-First**: No cookies, no local storage tracking of visitor identities, fully GDPR/ePrivacy compliant.
-- **Edge Metadata**: Tracks country, city, region, timezone, and Cloudflare data center (`colo`) automatically via `request.cf`.
-- **Acquisition Referrer Classification**: Detects and groups incoming traffic (Search engines: Google, DuckDuckGo, Bing, Ecosia; Social: GitHub, X/Twitter, Reddit, Hacker News; Direct; Internal).
-- **Interactive Love/Like Reactions**: Atomic upvoting/heart counter with client burst animations and optimistic updates.
-- **Sub-millisecond Badge Counters**: Instant reads for article headers (`1,420 views`) without slow table scans.
-- **Time-Series Breakdowns**: Analyze traffic across 24h, 7d, 30d, and 90d periods:
-  - Top Pages / Routes
-  - Top Referrers & Channels
-  - Countries & Cities
-  - Browsers, Operating Systems, & Devices (Desktop / Mobile / Tablet)
-- **Built-in Monograph Dashboard**: Beautiful, responsive dashboard built with a warm paper palette and zero client dependencies.
-- **Multi-Site from Day 1**: Track multiple domains (`risanb.com`, `blog.risanb.com`, etc.) on a single worker and database.
+- **One script tag**: page views, single-page-app navigation, time on page, and UTM tags are
+  tracked automatically.
+- **No cookies**: visitors are counted with a hash that changes every day (see
+  [Metrics and privacy](#metrics-and-privacy)).
+- **Dashboard**: visitors, page views, views per visitor, bounce rate, time on page, likes,
+  each compared with the period before; a chart; top pages (click one to filter); channels
+  (search, social, AI assistants, campaigns); referrers; countries; cities; devices; browsers.
+- **Likes and counters**: exact, permanent view and like counts for your pages.
+- **Many sites** on one Worker and one database. Add them from the dashboard.
+- **Protected by Cloudflare Access**: no passwords or tokens to manage.
 
 ---
 
@@ -30,118 +31,211 @@
 | **Atomic Updates / Upserts** | **Yes** (`INSERT ... ON CONFLICT`) | No (append-only) |
 | **Counters (Likes & Views)** | **Deterministic & Exact** | Statistical / Sampled |
 | **Worker Queries** | **Native in-worker binding (`env.DB`)** | Requires external REST API + API Token |
-| **Cost** | 5M reads / 100k writes per day (Free) | 100k writes / 10k reads per day (Free) |
+| **Cost** | 5M rows read / 100k rows written per day (Free) | 100k data points written / 10k queries per day (Free) |
 
-D1 was chosen because blog view counts and love reactions must be permanent and exact, without decaying after 3 months.
+D1 was chosen because view counts and likes must be permanent and exact.
 
----
-
-## 3-Minute Cloudflare Dashboard Setup
-
-You can set up `cf-analytics` entirely through the Cloudflare Dashboard UI without touching the CLI or using local tokens:
-
-### 1. Create the D1 Database
-1. In **Cloudflare Dashboard** &rarr; **Storage & Databases** &rarr; **D1 SQL Database**.
-2. Click **Create database**.
-3. Name: `cf-analytics`.
-4. Location hint: **North America (`wnam`)** (recommended for lowest write latency for global/US traffic).
-5. Click **Create**.
-6. Open the **Console** tab of your new database, paste the contents of [`schema.sql`](./schema.sql), and click **Execute**.
-
-### 2. Connect Repo to Cloudflare Workers
-1. In **Cloudflare Dashboard** &rarr; **Workers & Pages** &rarr; **Create application** &rarr; **Pages** or **Workers**.
-2. Connect your GitHub repository `risan/cf-analytics` via Git integration.
-3. Every push to `main` will build and deploy automatically.
-
-### 3. Bind D1 Database
-1. Go to your Worker's **Settings** &rarr; **Bindings** &rarr; **Add binding**:
-   - **Type**: `D1 Database`
-   - **Variable name**: `DB`
-   - **D1 Database**: Select `cf-analytics`
-2. (Optional) Under **Variables and Secrets**, add:
-   - `ADMIN_TOKEN`: A secret key to protect the dashboard and breakdown queries.
-   - `DEFAULT_SITE`: `risanb.com`
-3. Click **Save and Deploy**.
-
-### 4. Custom Domain
-1. In your Worker's **Settings** &rarr; **Domains & Routes** &rarr; **Add** &rarr; **Custom Domain**.
-2. Enter: `stats.risanb.com` (or your preferred subdomain).
+A page view writes about 6 rows: the event and its two index entries, the page counter and its
+key, and the time-on-page update. The free tier's 100,000 row writes a day therefore cover
+roughly 15,000 page views a day.
 
 ---
 
-## Client Integration
+## Setup
 
-### 1. Track Page View
-```ts
-fetch('https://stats.risanb.com/api/v1/event', {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({
-    site: 'risanb.com',
-    slug: 'my-first-post',
-    path: window.location.pathname,
-    referrer: document.referrer, // capture search engines & social referrers
-  }),
+### 1. Create the database
+
+1. Cloudflare Dashboard → **Storage & Databases** → **D1 SQL Database** → **Create database**.
+2. Name it `cf-analytics`. Pick the location closest to most of your visitors.
+3. Open the database's **Console** tab and run the SQL:
+   - **New install**: paste [`schema.sql`](./schema.sql) and click **Execute**.
+   - **Upgrading from v1**: paste [`migrations/0002_v2.sql`](./migrations/0002_v2.sql) and
+     click **Execute**. Do this **once**, **before** you deploy v2. A second run fails with
+     "duplicate column name", because SQLite cannot skip a column that already exists.
+
+Put the database ID in `wrangler.jsonc` (`d1_databases[0].database_id`).
+
+### 2. Deploy
+
+Connect the repository in **Workers & Pages** (Workers Builds deploys every push to `main`),
+or run `npm run deploy`.
+
+`wrangler.jsonc` already declares everything the Worker needs:
+
+- the D1 binding `DB`;
+- two rate limiters per IP address (`EVENT_LIMITER`: 120 requests a minute; `LIKE_LIMITER`:
+  30 requests a minute);
+- Workers Logs (`observability`).
+
+Optional variable: `DEFAULT_SITE`. Only the old `/api/views`, `/api/likes`, and `/api/stats`
+routes use it, when a request has no `site` (default `risanb.com`).
+
+If you used v1, delete the old `ADMIN_TOKEN` secret (Worker → **Settings** → **Variables and
+Secrets**). v2 does not read it.
+
+Add a custom domain such as `stats.example.com` under Worker → **Settings** → **Domains &
+Routes**.
+
+### 3. Protect the dashboard with Cloudflare Access
+
+The dashboard (`/dashboard` and everything under it) opens only for requests that Cloudflare
+Access has signed in. Without Access it answers **403**. Access is free for up to 50 users.
+
+1. Cloudflare Dashboard → **Zero Trust** → **Access** → **Applications** → **Add an
+   application** → **Self-hosted**.
+2. Domain: `stats.example.com`, path: `dashboard`.
+3. Add a policy: Action **Allow**, Include → **Emails** → your email address.
+4. Save, then open `https://stats.example.com/dashboard` and sign in.
+
+Optional: for the `*.workers.dev` URL, turn on Cloudflare Access in Worker → **Settings** →
+**Domains & Routes**.
+
+Keep the Access application on the `dashboard` path only. The tracker and the public API
+(`/script.js`, `/api/...`) must stay reachable without signing in.
+
+### 4. Add a site
+
+In the dashboard, open **Sites**, enter the domain (for example `example.com`), and click
+**Add site**. Copy the script tag it shows.
+
+The Worker accepts page views for a site only from pages on that domain (with or without
+`www.`). Subdomains are separate sites.
+
+---
+
+## Integration
+
+### The script tag
+
+Add this to the `<head>` of every page:
+
+```html
+<script defer src="https://stats.example.com/script.js" data-site="example.com"></script>
+```
+
+It records a page view on load and on single-page-app navigation (`history.pushState` and the
+back button), measures how long the page is visible, and reads `utm_source`, `utm_medium`,
+`utm_campaign`, and `ref` from the URL. It does nothing on `localhost`, `127.0.0.1`, `*.local`
+hosts, or in automated browsers.
+
+Add `data-auto="false"` to turn off the automatic page view and call
+`cfAnalytics.pageview()` yourself.
+
+### Page id (slug)
+
+Counters are stored per page id. By default the id comes from the path (`/blog/hello/` →
+`blog/hello`, `/` → `index`). To set it yourself:
+
+```html
+<meta name="cf-analytics:slug" content="hello">
+```
+
+### `window.cfAnalytics`
+
+```js
+// The latest page view: resolves { ok, id, views, likes } or null
+cfAnalytics.last.then((result) => {
+  console.log(result);
 });
-```
 
-### 2. Love / Reaction Counter
-```ts
-// Increment likes:
-fetch('https://stats.risanb.com/api/v1/likes', {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({
-    site: 'risanb.com',
-    slug: 'my-first-post',
-    count: 1,
-  }),
+// Fired after each page view: detail is { slug, views, likes } or null
+document.addEventListener('cf-analytics:pageview', (event) => {
+  if (event.detail) {
+    document.querySelector('#views').textContent = event.detail.views;
+  }
 });
+
+// Add likes (1 to 10 per call): resolves { ok, views, likes } or null
+cfAnalytics.like(1);
+cfAnalytics.like(3, { slug: 'other-post', keepalive: true });
+
+// Read counters: resolves { site, slug, views, likes } or null
+cfAnalytics.stats();
+cfAnalytics.stats('other-post');
 ```
 
-### 3. Fetch Instant Badge Counts
-```ts
-// Single post:
-const res = await fetch('https://stats.risanb.com/api/v1/stats?site=risanb.com&slug=my-first-post');
-const { views, likes } = await res.json();
+The promises never reject. They resolve `null` when tracking is off or the request fails.
 
-// Batch for index / archive pages:
-const res = await fetch('https://stats.risanb.com/api/v1/stats/batch?site=risanb.com&slugs=post-1,post-2,post-3');
-const { stats } = await res.json();
+### Campaigns (UTM tags)
+
+Tag the links you share, for example in a newsletter:
+
 ```
+https://example.com/blog/hello/?utm_source=newsletter&utm_medium=email&utm_campaign=december
+```
+
+A visit with `utm_source` (or `ref`) and no other referring website counts in the
+**Campaigns** channel. The tags also appear in the **Campaigns** panel.
+
+### HTTP API (for non-browser use)
+
+Write requests must send an `Origin` header from the site's domain. Bodies are JSON; any
+`Content-Type` works.
+
+| Route | Body or query | Response |
+| :--- | :--- | :--- |
+| `POST /api/v1/event` | `{site, path, slug?, referrer?, utm_source?, utm_medium?, utm_campaign?, ref?}` | `{ok, id, views, likes}` |
+| `POST /api/v1/engagement` | `{site, id, engaged_ms}` | `204` |
+| `POST /api/v1/likes` | `{site, slug?, path?, count?}` | `{ok, views, likes}` |
+| `GET /api/v1/stats` | `?site=&slug=` | `{site, slug, views, likes}` |
+| `GET /api/v1/stats/batch` | `?site=&slugs=a,b,c` (max 50) | `{site, stats: {slug: {views, likes}}}` |
+| `GET /api/v1/health` | | `{status, time}` |
+
+`POST /api/views`, `POST /api/likes`, and `GET /api/stats` are older names for the same
+routes. They will be removed once every site uses `/script.js`.
+
+Dashboard API (Cloudflare Access only): `GET /dashboard/api/breakdown?site=&period=&page=`,
+`GET /dashboard/api/sites`, `POST /dashboard/api/sites`, `GET /dashboard/api/me`. Periods:
+`24h`, `7d`, `30d`, `90d`, `12mo`.
 
 ---
 
-## API Reference
+## Metrics and privacy
 
-### Public Ingest & Fast Lookups
-- `POST /api/v1/event`: Records page view with geo, city, browser, and referrer normalization.
-- `POST /api/v1/likes`: Increments like reactions (clamped 1&ndash;10 per request).
-- `GET /api/v1/stats?site=<site>&slug=<slug>`: Fast single-slug stats lookup.
-- `GET /api/v1/stats/batch?site=<site>&slugs=<slug1>,<slug2>`: Batch stats lookup for listings.
-- `GET /api/v1/health`: Worker uptime and health status.
+- **Visitors**: different people per day. Each page view stores a hash of a random daily salt,
+  the site, the IP address, and the browser's user agent. The salt changes every UTC day and
+  the old one is deleted, so one person counts once per day, and hashes from different days
+  cannot be linked. The IP address itself is never stored. Over a 7-day period, one person
+  who visits on 3 days counts as 3 visitors.
+- **Page views**: every recorded page load or single-page-app navigation. Bots and link
+  prefetches are not recorded.
+- **Views per visitor**: page views divided by visitors.
+- **Bounce rate**: the share of visitors with exactly one page view. With a page filter: of
+  the visitors who opened that page, the share who opened no other page.
+- **Avg. time on page**: how long the page was open and visible (the tab in front), averaged
+  over the page views that reported it. Capped at 30 minutes per view.
+- **Likes**: the sum of all likes given.
+- **Online now**: visitors with a page view in the last 5 minutes.
+- **Deltas** compare with the period of the same length just before.
+- **Public view counter** (`/api/v1/stats`, `cfAnalytics.stats`): counts each visitor once
+  per page per day, so reloads do not inflate it.
+- Times are in UTC.
 
-### Admin & Reporting
-- `GET /`: Interactive web dashboard.
-- `GET /api/v1/analytics/breakdown?site=<site>&period=1d|7d|30d|90d`: Structured JSON breakdown by pages, referrers, countries, cities, and devices. *(Protected by `Authorization: Bearer <ADMIN_TOKEN>` when set)*.
+### What the v1 upgrade cannot backfill
+
+- Visitors, bounce rate, and views per visitor start on the upgrade day. Older rows have no
+  visitor hash.
+- v1 stored one row per like request, not its count, so likes before the upgrade count 1 per
+  request.
+- Time on page and UTM campaigns start on the upgrade day.
 
 ---
 
-## Local Development
+## Local development
 
 ```bash
-# 1. Install dependencies
-npm install
-
-# 2. Initialize local SQLite D1 database
-npm run db:init:local
-
-# 3. Start local worker dev server
-npm run dev
-
-# 4. Run type checks
+npm ci                       # install dependencies
+npm run db:init:local        # create the local D1 database from schema.sql
+npm run dev                  # then open http://localhost:8787/dashboard
 npm run typecheck
+npm test                     # vitest in the Workers runtime with a real local D1
 ```
+
+`wrangler dev` simulates Cloudflare Access with the `access.dev` block in `wrangler.jsonc`
+(signed in as `dev@localhost`). Production ignores that block.
+
+The tracker skips `localhost`. To test it locally, call the HTTP API, or open the site from
+another host name.
 
 ---
 
