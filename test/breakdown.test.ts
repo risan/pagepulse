@@ -207,6 +207,49 @@ describe('GET /dashboard/api/breakdown', () => {
     expect(data.pages[0]).toMatchObject({ path: '/post/', views: 2, visitors: 2, avg_engaged_seconds: 6, likes: 4 });
   });
 
+  it('normalizes pasted page paths and URLs to the matching slug', async () => {
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO events (site, type, slug, path, referrer, source_group, country, browser, os, device, visitor_hash, value, created_at)
+        VALUES ('example.com', 'view', 'sqlite-is-enough', '/posts/sqlite-is-enough/', 'direct', 'direct', 'ID', 'Chrome', 'Windows', 'desktop', 'h1', 1, ?1)`
+      ).bind(sqlTime(new Date(Date.now() - HOUR))),
+      env.DB.prepare(
+        `INSERT INTO events (site, type, slug, path, referrer, source_group, country, browser, os, device, visitor_hash, value, created_at)
+        VALUES ('example.com', 'view', 'blog/hello', '/blog/hello/', 'direct', 'direct', 'ID', 'Chrome', 'Windows', 'desktop', 'h2', 1, ?1)`
+      ).bind(sqlTime(new Date(Date.now() - HOUR))),
+      env.DB.prepare(
+        `INSERT INTO events (site, type, slug, path, referrer, source_group, country, browser, os, device, visitor_hash, value, created_at)
+        VALUES ('example.com', 'view', 'home', '/', 'direct', 'direct', 'ID', 'Chrome', 'Windows', 'desktop', 'h3', 1, ?1)`
+      ).bind(sqlTime(new Date(Date.now() - HOUR))),
+    ]);
+
+    const custom = await breakdown('site=example.com&period=24h&page=' + encodeURIComponent('/posts/sqlite-is-enough/'));
+    expect(custom.page).toBe('sqlite-is-enough');
+    expect(custom.summary.views).toBe(1);
+
+    const noSlash = await breakdown('site=example.com&period=24h&page=' + encodeURIComponent('/posts/sqlite-is-enough'));
+    expect(noSlash.page).toBe('sqlite-is-enough');
+    expect(noSlash.summary.views).toBe(1);
+
+    const defaultSlug = await breakdown('site=example.com&period=24h&page=' + encodeURIComponent('/blog/hello/'));
+    expect(defaultSlug.page).toBe('blog/hello');
+    expect(defaultSlug.summary.views).toBe(1);
+
+    const fullUrl = await breakdown(
+      'site=example.com&period=24h&page=' + encodeURIComponent('https://example.com/posts/sqlite-is-enough/?utm=1#top')
+    );
+    expect(fullUrl.page).toBe('sqlite-is-enough');
+    expect(fullUrl.summary.views).toBe(1);
+
+    const root = await breakdown('site=example.com&period=24h&page=' + encodeURIComponent('/'));
+    expect(root.page).toBe('home');
+    expect(root.summary.views).toBe(1);
+
+    const missing = await breakdown('site=example.com&period=24h&page=' + encodeURIComponent('/posts/missing/'));
+    expect(missing.page).toBe('posts/missing');
+    expect(missing.summary.views).toBe(0);
+  });
+
   it('lists top pages with visitors, engaged time and likes', async () => {
     await seed([
       { ago: HOUR, hash: 'a', slug: 'home' },
@@ -374,16 +417,37 @@ describe('series', () => {
     });
   });
 
-  it('counts a visitor who returns on another day as a bounce on each day', async () => {
+  it('places each visitor in the bucket of their first view for bounce rate', async () => {
     await seed([
       { at: '2026-12-19 09:00:00', hash: 'a' },
       { at: '2026-12-20 09:00:00', hash: 'a' },
     ]);
 
-    const { series } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+    const { summary, series } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
 
-    expect(series.points[5].bounce_rate).toBe(1);
-    expect(series.points[6].bounce_rate).toBe(1);
+    expect(summary.bounce_rate).toBe(0);
+    expect(series.points[5].bounce_rate).toBe(0);
+    expect(series.points[6].bounce_rate).toBeNull();
+  });
+
+  it('does not count a multi-hour visit as a bounce in each hour', async () => {
+    await seed([
+      { at: '2026-12-20 09:58:00', hash: 'multi', slug: 'a' },
+      { at: '2026-12-20 10:02:00', hash: 'multi', slug: 'b' },
+      { at: '2026-12-20 10:15:00', hash: 'single', slug: 'a' },
+    ]);
+
+    const { summary, series } = await getBreakdown(env.DB, 'example.com', '24h', null, now);
+    const byBucket = Object.fromEntries(series.points.map((p) => [p.bucket, p]));
+
+    expect(summary.bounce_rate).toBeCloseTo(0.5);
+    expect(byBucket['2026-12-20 09:00'].bounce_rate).toBe(0);
+    expect(byBucket['2026-12-20 10:00'].bounce_rate).toBe(1);
+
+    const filtered = await getBreakdown(env.DB, 'example.com', '24h', 'a', now);
+    const filteredByBucket = Object.fromEntries(filtered.series.points.map((p) => [p.bucket, p]));
+    expect(filteredByBucket['2026-12-20 09:00'].bounce_rate).toBe(0);
+    expect(filteredByBucket['2026-12-20 10:00'].bounce_rate).toBe(1);
   });
 
   it('with a page filter, gives no bounce rate to a bucket where the page had no views', async () => {
@@ -395,6 +459,7 @@ describe('series', () => {
     const { series } = await getBreakdown(env.DB, 'example.com', '7d', 'a', now);
 
     expect(series.points[5]).toMatchObject({ views: 0, visitors: 0, bounce_rate: null });
+    expect(series.points[6].bounce_rate).toBe(0);
   });
 
   it('counts views from outside the site, leaving out clicks between its own pages', async () => {

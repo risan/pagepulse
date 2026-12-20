@@ -226,6 +226,50 @@ export function slugFromPath(path: string): string {
   return sanitizeSlug(trimmed === '' ? 'index' : trimmed);
 }
 
+export interface PageParam {
+  slug: string;
+  path: string | null;
+}
+
+/**
+ * Parses a ?page= filter value, accepting either a stored slug or a pasted path/URL.
+ */
+export function parsePageParam(raw: string | null): PageParam | null {
+  if (typeof raw !== 'string') {
+    return null;
+  }
+
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  let candidate = trimmed;
+  let wasUrl = false;
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      candidate = new URL(trimmed).pathname;
+      wasUrl = true;
+    } catch {
+      return null;
+    }
+  }
+
+  const cleaned = candidate
+    .split(/[?#]/)[0]
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .slice(0, 256);
+
+  if (wasUrl || cleaned.startsWith('/')) {
+    const normalizedPath = `/${cleaned.replace(/^\/+/, '')}`;
+    const slug = slugFromPath(normalizedPath);
+    return slug ? { slug, path: normalizedPath } : null;
+  }
+
+  const slug = sanitizeSlug(cleaned).replace(/^\/+|\/+$/g, '');
+  return slug ? { slug, path: null } : null;
+}
+
 export function sanitizeUtm(val: unknown): string | null {
   const str = sanitizeString(val, 64).toLowerCase();
   return str === '' ? null : str;

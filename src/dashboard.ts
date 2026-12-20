@@ -276,6 +276,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     .tabs button[aria-pressed='true'] { color: var(--ink); border-bottom-color: var(--ink); }
 
     /* Main chart */
+    .chart-slot { min-width: 0; }
     .chart-host { position: relative; margin-top: 6px; }
     .chart { display: block; overflow: visible; }
     .chart text { fill: var(--ink-2); font-size: 11.5px; font-variant-numeric: tabular-nums; }
@@ -529,6 +530,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     var headerEl = document.getElementById('header');
     var mainEl = document.getElementById('main');
     var chartRedraw = null;
+    var chartSlot = null;
 
     function findMetric(key) {
       return METRICS.find(function (metric) {
@@ -601,13 +603,16 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
     function navLink(changes, attrs) {
       var target = href(changes);
       var link = h('a', Object.assign({ href: target }, attrs || {}), Array.prototype.slice.call(arguments, 2));
+      link._navChanges = changes;
       link.addEventListener('click', function (event) {
         if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
           return;
         }
 
         event.preventDefault();
-        history.pushState(null, '', target);
+        var latest = href(changes);
+        link.setAttribute('href', latest);
+        history.pushState(null, '', latest);
         if ('page' in changes) {
           // A page filter changes every number, so start from the summary at the top.
           window.scrollTo(0, 0);
@@ -617,6 +622,15 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       });
 
       return link;
+    }
+
+    function syncNavLinks() {
+      var links = document.querySelectorAll('a');
+      links.forEach(function (link) {
+        if (link._navChanges) {
+          link.setAttribute('href', href(link._navChanges));
+        }
+      });
     }
 
     // Formatting (en-US everywhere, so the page and the server-written notes agree)
@@ -913,9 +927,9 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       return (current - previous) / previous;
     }
 
-    function deltaNode(metric, current, previous) {
+    function deltaNode(metric, current, previous, missingLabel) {
       if (!known(current) || !known(previous)) {
-        return h('span', { class: 'delta flat' }, 'no data before');
+        return h('span', { class: 'delta flat' }, missingLabel || 'no data before');
       }
 
       var text;
@@ -1096,7 +1110,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       var match = data.pages.find(function (p) {
         return p.slug === data.page;
       });
-      return match ? match.path : '/' + data.page;
+      return match ? match.path : '/' + String(data.page || '').replace(/^\/+/, '');
     }
 
     function lede(data) {
@@ -1111,7 +1125,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       var subject = data.page ? pagePath(data) : site ? site.domain : state.site;
 
       var first = [subject + ' had ', h('strong', null, full(value)), ' ' + noun + ' in the ' + words.now];
-      // A visitor count compares only with an earlier period that was counted as fully.
+      // A visitor count compares only with an earlier period that was fully counted.
       var comparable = !useVisitors || visitorsCounted(previous);
       var change = comparable ? changeOf(value, before) : null;
       if (change !== null && Math.abs(change) < 0.03) {
@@ -1171,8 +1185,10 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       return h('div', { class: 'kpis', role: 'group', 'aria-label': 'Totals. Choose one to chart it.' }, METRICS.map(function (metric) {
         var current = data.summary[metric.key];
         var before = data.previous[metric.key];
+        var missingLabel = null;
         if (metric.key === 'visitors' && !visitorsCounted(data.previous)) {
           // Most earlier views have no visitor ID, so that count would make any change look huge.
+          missingLabel = data.previous.visitors > 0 ? 'partial before' : 'no data before';
           before = null;
         }
 
@@ -1180,16 +1196,13 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
         return h('button', {
           type: 'button',
           class: 'kpi',
+          'data-metric': metric.key,
           'aria-pressed': selected ? 'true' : 'false',
           title: metric.help,
           onclick: function () {
             state.metric = metric.key;
             history.replaceState(null, '', href({}));
-            renderStatsBody(state.data);
-            var chosen = mainEl.querySelector('.kpi[aria-pressed="true"]');
-            if (chosen) {
-              chosen.focus();
-            }
+            updateChartMetric(state.data);
           },
         },
           h('span', { class: 'kpi-label' }, metric.label),
@@ -1198,7 +1211,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
             return p[metric.key];
           }), metric.kind),
           h('span', { class: 'kpi-foot' },
-            deltaNode(metric, current, before),
+            deltaNode(metric, current, before, missingLabel),
             known(before) ? h('span', null, 'from ' + formatMetric(metric, before)) : null));
       }));
     }
@@ -1973,12 +1986,29 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       return state.metric || (visitorsCounted(data.summary) ? 'visitors' : 'views');
     }
 
+    function updateChartMetric(data) {
+      var selected = chartMetric(data);
+      mainEl.querySelectorAll('.kpi[data-metric]').forEach(function (button) {
+        button.setAttribute('aria-pressed', button.getAttribute('data-metric') === selected ? 'true' : 'false');
+      });
+      if (chartSlot) {
+        chartRedraw = null;
+        chartSlot.replaceChildren(chartSection(data));
+        if (chartRedraw) {
+          chartRedraw();
+        }
+      }
+
+      syncNavLinks();
+    }
+
     function renderStatsBody(data) {
       chartRedraw = null;
+      chartSlot = h('div', { class: 'chart-slot' }, chartSection(data));
       mainEl.replaceChildren(
         intro(data),
         kpis(data),
-        h('div', { class: 'row row-main' }, chartSection(data), notesSection(data)),
+        h('div', { class: 'row row-main' }, chartSlot, notesSection(data)),
         h('div', { class: 'row row-split' }, pagesSection(data), sourcesSection(data)),
         h('div', { class: 'row row-even' }, heatSection(data), timeSection(data)),
         h('div', { class: 'row row-even' }, locationsSection(data), devicesSection(data)),
@@ -2010,9 +2040,22 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
 
           mainEl.classList.remove('is-loading');
           state.data = data;
+          var hasPageData =
+            data.page === null ||
+            data.summary.views > 0 ||
+            data.previous.views > 0 ||
+            data.summary.likes > 0 ||
+            data.previous.likes > 0;
+          if (data.page !== state.page && hasPageData) {
+            state.page = data.page;
+            history.replaceState(null, '', href({}));
+          }
+
           renderHeader(data.summary.live_visitors);
           if (!data.page && data.summary.views === 0 && data.previous.views === 0) {
             state.data = null;
+            chartSlot = null;
+            chartRedraw = null;
             mainEl.replaceChildren(emptyState());
             return;
           }
@@ -2026,6 +2069,8 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
 
           mainEl.classList.remove('is-loading');
           state.data = null;
+          chartSlot = null;
+          chartRedraw = null;
           mainEl.replaceChildren(h('div', { class: 'error-box', role: 'alert' }, error.message));
         }
       );
@@ -2033,6 +2078,7 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
 
     function renderSites() {
       state.data = null;
+      chartSlot = null;
       chartRedraw = null;
       var errorText = h('p', { class: 'form-error', role: 'alert' });
       var domainInput = h('input', { name: 'domain', required: true, placeholder: 'example.com', autocomplete: 'off', spellcheck: 'false' });
@@ -2124,7 +2170,12 @@ const DASHBOARD_HTML = String.raw`<!DOCTYPE html>
       var sameData = state.data && previousSite === state.site && previousPeriod === state.period && previousPage === state.page;
       if (sameData) {
         renderHeader(state.data.summary.live_visitors);
-        renderStatsBody(state.data);
+        if (chartSlot && chartSlot.isConnected) {
+          updateChartMetric(state.data);
+        } else {
+          renderStatsBody(state.data);
+        }
+
         return;
       }
 
