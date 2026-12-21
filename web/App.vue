@@ -405,10 +405,10 @@ onMounted(async () => {
               view: null,
             }),
           }"
-          aria-label="Analytics dashboard"
+          aria-label="Pagepulse dashboard"
         >
           <span class="brand-mark"><BarChart3 :size="17" aria-hidden="true" /></span>
-          <span>Analytics</span>
+          <span>Pagepulse</span>
         </RouterLink>
 
         <div v-if="!isSitesPage && sites.length > 0" class="site-select-wrap">
@@ -518,7 +518,7 @@ onMounted(async () => {
         <template v-else-if="data">
           <div class="main-heading">
             <div class="main-heading-copy">
-              <h1 class="page-title">{{ activeSite?.name || activeSite?.domain || 'Analytics' }}</h1>
+              <h1 class="page-title">{{ activeSite?.name || activeSite?.domain || 'Pagepulse' }}</h1>
               <p v-if="activeSite?.name && activeSite.name !== activeSite.domain" class="page-subtitle">
                 {{ activeSite.domain }}
               </p>

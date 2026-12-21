@@ -10,6 +10,12 @@ function parseJsonc(text: string): Record<string, unknown> {
 }
 
 describe('wrangler.jsonc', () => {
+  it('uses the Pagepulse Worker name', () => {
+    const config = parseJsonc(wranglerConfig);
+
+    expect(config.name).toBe('pagepulse');
+  });
+
   it('keeps error logs but no invocation logs, which would store IP addresses and user agents', () => {
     const config = parseJsonc(wranglerConfig);
 

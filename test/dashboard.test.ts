@@ -20,7 +20,7 @@ describe('dashboard shell and assets', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
     expect(html).toContain('<div id="app"></div>');
-    expect(html).toContain('<title>Analytics</title>');
+    expect(html).toContain('<title>Pagepulse</title>');
     expect(html).not.toContain('<script>alert(1)</script>');
     expect(html).not.toMatch(/(?:src|href)="https?:\/\//);
     expect(nestedResponse.status).toBe(200);
