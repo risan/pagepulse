@@ -5,7 +5,8 @@ import {
   ArrowTrendingDownIcon,
   ArrowTrendingUpIcon,
   ArrowUpRightIcon,
-  MinusCircleIcon,
+  ClockIcon,
+  InformationCircleIcon,
   TableCellsIcon,
 } from '@heroicons/vue/24/outline';
 import type { Breakdown, Granularity, Insight, SeriesPoint } from '../src/types';
@@ -131,10 +132,17 @@ const chartModel = computed(() => {
     }
   }
 
-  const dots = currentValues.flatMap((value, index) => (value === null ? [] : [{ x: x(index), y: y(value), index }]));
-  const previousDots = previousVisible.value
-    ? previousValues.flatMap((value, index) => (value === null ? [] : [{ x: x(index), y: y(value), index }]))
-    : [];
+  // A single reading between gaps has no line segment to draw.
+  function isolatedPoints(values: Array<number | null>) {
+    return values.flatMap((value, index) =>
+      value === null || values[index - 1] != null || values[index + 1] != null
+        ? []
+        : [{ x: x(index), y: y(value), index }],
+    );
+  }
+
+  const dots = isolatedPoints(currentValues);
+  const previousDots = previousVisible.value ? isolatedPoints(previousValues) : [];
   const peakIndex =
     metricDefinition.value.kind === 'count'
       ? currentValues.reduce<number>((best, value, index) => {
@@ -372,16 +380,20 @@ function onInsightPage(insight: Insight): void {
   }
 }
 
-function insightIcon(tone: Insight['tone']) {
+function insightIcon({ tone, kind }: Insight) {
+  if (kind === 'best_time') {
+    return ClockIcon;
+  }
+
   if (tone === 'good') {
     return ArrowTrendingUpIcon;
   }
 
-  if (tone === 'bad') {
+  if (tone === 'bad' || kind === 'channel_shift') {
     return ArrowTrendingDownIcon;
   }
 
-  return MinusCircleIcon;
+  return InformationCircleIcon;
 }
 
 function chartScale(maximum: number, kind: string): { max: number; ticks: number[] } {
@@ -655,13 +667,14 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
                   {{ tick.label }}
                 </text>
               </g>
-              <path :d="chartModel.areaPath" fill="var(--accent-wash)" />
+              <path :d="chartModel.areaPath" fill="var(--chart-wash)" />
               <path
                 v-if="previousVisible && chartModel.previousPath"
                 :d="chartModel.previousPath"
                 fill="none"
                 stroke="var(--line-strong)"
-                stroke-width="2"
+                stroke-dasharray="4 4"
+                stroke-width="1.5"
                 stroke-linecap="round"
                 stroke-linejoin="round"
               />
@@ -669,8 +682,8 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
                 v-if="chartModel.currentPath"
                 :d="chartModel.currentPath"
                 fill="none"
-                stroke="var(--orange)"
-                stroke-width="2.5"
+                stroke="var(--chart)"
+                stroke-width="2"
                 stroke-linecap="round"
                 stroke-linejoin="round"
               />
@@ -678,8 +691,8 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
                 v-if="chartModel.partialPath && currentSeries.length > 1"
                 :d="chartModel.partialPath"
                 fill="none"
-                stroke="var(--orange)"
-                stroke-width="2.5"
+                stroke="var(--chart)"
+                stroke-width="2"
                 stroke-dasharray="5 4"
                 stroke-linecap="round"
               />
@@ -700,7 +713,7 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
                 :cy="dot.y"
                 r="2.4"
                 fill="var(--panel)"
-                stroke="var(--orange)"
+                stroke="var(--chart)"
                 stroke-width="1.5"
               />
               <g v-if="chartModel.peak" aria-hidden="true">
@@ -708,7 +721,7 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
                   :cx="chartModel.peak.x"
                   :cy="chartModel.peak.y"
                   r="4"
-                  fill="var(--orange)"
+                  fill="var(--chart)"
                   stroke="var(--panel)"
                   stroke-width="2"
                 />
@@ -738,7 +751,7 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
                   :cx="chartModel.x(activePoint.index)"
                   :cy="chartModel.y(chartModel.currentValues[activePoint.index] ?? 0)"
                   r="4.5"
-                  fill="var(--orange)"
+                  fill="var(--chart)"
                   stroke="var(--panel)"
                   stroke-width="2"
                 />
@@ -833,8 +846,16 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
           <p v-if="data.insights.length === 0" class="muted text-sm">{{ insightEmpty }}</p>
           <ol v-else class="insight-list">
             <li v-for="(insight, index) in data.insights" :key="`${insight.kind}-${index}`" class="insight-row">
-              <span class="insight-badge" :data-tone="insight.tone" aria-hidden="true">
-                <component :is="insightIcon(insight.tone)" class="h-3.5 w-3.5" />
+              <span
+                class="insight-badge"
+                :data-tone="
+                  insight.tone === 'neutral' && ['channel_shift', 'device_gap', 'channel_gap'].includes(insight.kind)
+                    ? 'bad'
+                    : insight.tone
+                "
+                aria-hidden="true"
+              >
+                <component :is="insightIcon(insight)" class="size-6" />
               </span>
               <div class="insight-copy">
                 <p><strong>{{ insight.lead }}</strong> {{ insight.text }}</p>
@@ -845,7 +866,7 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
                   @click="onInsightPage(insight)"
                 >
                   Open page
-                  <ArrowUpRightIcon class="h-3.5 w-3.5" aria-hidden="true" />
+                  <ArrowUpRightIcon class="size-3.5" aria-hidden="true" />
                 </button>
               </div>
             </li>
@@ -932,7 +953,7 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
   width: 16px;
   height: 3px;
   border-radius: 999px;
-  background: var(--accent);
+  background: var(--chart);
 }
 
 .previous-toggle {
@@ -1041,12 +1062,15 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
 }
 
 .insight-badge {
-  color: var(--accent);
-  margin-top: 3px;
+  color: var(--muted);
+  margin-top: 1px;
   flex: none;
 }
+.insight-badge[data-tone='good'] {
+  color: var(--green);
+}
 .insight-badge[data-tone='bad'] {
-  color: var(--red);
+  color: #b5640a;
 }
 .insight-copy {
   min-width: 0;

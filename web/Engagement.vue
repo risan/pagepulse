@@ -435,11 +435,11 @@ const periodWords: Record<Breakdown['period'], string> = {
 }
 .heatmap-table {
   width: 100%;
-  min-width: 680px;
+  min-width: 480px;
   table-layout: fixed;
   border-collapse: separate;
-  border-spacing: 2px 4px;
-  padding: 6px;
+  border-spacing: 2px;
+  padding: 0;
   text-align: center;
   font-size: 11px;
 }
@@ -448,8 +448,8 @@ const periodWords: Record<Breakdown['period'], string> = {
   position: sticky;
   left: 0;
   z-index: 1;
-  width: 36px;
-  padding: 6px;
+  width: 32px;
+  padding: 1px;
   background: var(--panel);
   color: var(--muted);
   text-align: left;
@@ -469,7 +469,7 @@ const periodWords: Record<Breakdown['period'], string> = {
 
 .heatmap-cell {
   width: 100%;
-  height: 26px;
+  height: 19px;
   min-width: 0;
   padding: 0;
   border: 0;
@@ -487,8 +487,8 @@ const periodWords: Record<Breakdown['period'], string> = {
 .heatmap-cell-fill {
   display: block;
   width: 100%;
-  height: 24px;
-  border-radius: 4px;
+  height: 19px;
+  border-radius: 2px;
 }
 
 .heatmap-footer {
@@ -571,13 +571,14 @@ const periodWords: Record<Breakdown['period'], string> = {
 }
 
 .distribution-fill {
+  opacity: 0.76;
   display: block;
   height: 100%;
   border-radius: inherit;
 }
 
 .distribution-fill-accent {
-  background: var(--accent);
+  background: var(--chart);
 }
 
 .distribution-fill-neutral {
@@ -602,23 +603,23 @@ const periodWords: Record<Breakdown['period'], string> = {
 }
 
 .heat-level-1 {
-  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  background: color-mix(in srgb, var(--chart) 10%, var(--panel));
 }
 
 .heat-level-2 {
-  background: color-mix(in srgb, var(--accent) 20%, var(--panel));
+  background: color-mix(in srgb, var(--chart) 20%, var(--panel));
 }
 
 .heat-level-3 {
-  background: color-mix(in srgb, var(--accent) 35%, var(--panel));
+  background: color-mix(in srgb, var(--chart) 35%, var(--panel));
 }
 
 .heat-level-4 {
-  background: color-mix(in srgb, var(--accent) 55%, var(--panel));
+  background: color-mix(in srgb, var(--chart) 55%, var(--panel));
 }
 
 .heat-level-5 {
-  background: var(--accent);
+  background: var(--chart);
 }
 
 @media (min-width: 760px) {

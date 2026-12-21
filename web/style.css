@@ -7,7 +7,7 @@
 
 :root {
   color-scheme: light;
-  font-family: 'IBM Plex Sans Variable', sans-serif;
+  font-family: 'Inter Variable', sans-serif;
   color: #132238;
   background: #f6f7f9;
   font-size: 14px;
@@ -19,12 +19,15 @@
   --ink: #132238;
   --muted: #475569;
   --subtle: #64748b;
-  --line: #cbd5df;
+  --line: #dce2eb;
   --line-strong: #9eacba;
-  --orange: #f6821f;
-  --accent: #c44b07;
-  --accent-dark: #9b3706;
-  --accent-wash: #fff0df;
+  --chart: #537fbc;
+  --chart-wash: rgb(94 148 213 / 9%);
+  --bar: rgb(96 123 163 / 56%);
+  --track: #edf0f5;
+  --accent: #5856aa;
+  --accent-dark: #444287;
+  --accent-wash: #f1f1fb;
   --green: #08734d;
   --red: #c43232;
   --mono: 'IBM Plex Mono', ui-monospace, monospace;
@@ -50,7 +53,7 @@ body {
   margin: 0;
   background: var(--canvas);
   color: var(--ink);
-  font-family: 'IBM Plex Sans Variable', sans-serif;
+  font-family: 'Inter Variable', sans-serif;
   font-size: 14px;
   line-height: 1.5;
 }
@@ -145,8 +148,8 @@ textarea:focus-visible,
 
 .site-select-trigger:hover,
 .site-select-trigger[data-state='open'] {
-  border-color: var(--orange);
-  box-shadow: 0 0 0 3px rgba(246, 130, 31, 0.12);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(148, 146, 235, 0.12);
 }
 
 .site-select-trigger-copy {
@@ -387,8 +390,8 @@ textarea:focus-visible,
 }
 
 .nav-link[aria-current='page'] {
-  background: rgba(246, 130, 31, 0.24);
-  color: #ffddbc;
+  background: rgba(148, 146, 235, 0.24);
+  color: #ededff;
 }
 
 .sign-out {

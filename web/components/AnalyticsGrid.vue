@@ -217,7 +217,7 @@ function toggleMobileSortDirection(): void {
       </div>
     </div>
 
-    <div class="analytics-grid-table" role="table" :aria-label="label">
+    <div class="analytics-grid-table" :data-columns="visibleColumns.length" role="table" :aria-label="label">
       <div class="analytics-grid-head" role="rowgroup">
         <div class="analytics-grid-row analytics-grid-header" role="row" :style="{ '--grid-columns': gridColumns }">
           <div
@@ -301,6 +301,7 @@ function toggleMobileSortDirection(): void {
 
 <style scoped>
 .analytics-grid {
+  container-type: inline-size;
   display: grid;
   gap: 0.55rem;
   min-width: 0;
@@ -431,8 +432,8 @@ function toggleMobileSortDirection(): void {
   bottom: 0;
   height: 3px;
   border-radius: 3px;
-  width: var(--row-fill);
-  background: var(--orange);
+  width: 100%;
+  background: linear-gradient(to right, var(--bar) var(--row-fill), var(--track) var(--row-fill));
 }
 .analytics-grid-first-cell :deep(.row-actions) {
   margin-left: auto;
@@ -489,6 +490,44 @@ function toggleMobileSortDirection(): void {
   border-bottom: 0;
 }
 
+@media (min-width: 761px) {
+  @container (width < 545px) {
+    .analytics-grid-row {
+      padding-inline: 3px;
+      gap: 4px;
+      grid-template-columns: minmax(0, 1fr) 46px 60px 38px 51px 49px;
+    }
+    [data-columns='5'] .analytics-grid-row {
+      grid-template-columns: 1fr 1fr 1fr 46px 60px;
+    }
+    [data-columns='4'] .analytics-grid-row {
+      grid-template-columns: 1.5fr 1fr 46px 60px;
+    }
+    .analytics-grid-header .analytics-grid-cell {
+      font-size: 10px;
+      letter-spacing: normal;
+    }
+
+    .analytics-grid-body .analytics-grid-first-cell {
+      flex-wrap: wrap;
+    }
+    .analytics-grid-body .analytics-grid-first-cell :deep(.acquisition-value) {
+      flex-basis: 65px;
+    }
+  }
+  @container (width < 370px) {
+    [data-columns='6'] .analytics-grid-row {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      row-gap: 6px;
+    }
+    [data-columns='6'] .analytics-grid-row > :first-child {
+      grid-column: 1/-1;
+    }
+    [data-columns='5'] .analytics-grid-row {
+      grid-template-columns: 1fr 1fr 1.25fr 44px 53px;
+    }
+  }
+}
 @media (max-width: 760px) {
   .analytics-grid-head {
     display: none;
@@ -559,7 +598,7 @@ function toggleMobileSortDirection(): void {
   }
 }
 
-@media (max-width: 480px) {
+@container (max-width: 480px) {
   .analytics-grid-tools {
     flex-wrap: wrap;
   }

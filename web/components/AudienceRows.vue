@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import { computed, ref, watch, type Component } from 'vue';
-import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
-import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
 import GridPager from './GridPager.vue';
 import RowActions from './RowActions.vue';
 
@@ -14,7 +12,7 @@ export interface AudienceRow {
   detail?: string;
   flagSource?: string;
   icon?: Component;
-  brandIcon?: IconDefinition;
+  brandIcon?: string;
   views: number;
 }
 
@@ -30,6 +28,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  preview: [code: string];
   filter: [patch: Record<string, string | null>];
 }>();
 
@@ -120,6 +119,8 @@ function rowRank(index: number): string {
             v-for="(row, index) in visibleRows"
             :key="row.key"
             class="audience-table-row"
+            @pointerenter="emit('preview', row.value)"
+            @focusin="emit('preview', row.value)"
             :style="{ '--row-width': rowWidth(row.views) }"
           >
             <th scope="row" class="audience-row-name-cell">
@@ -136,9 +137,10 @@ function rowRank(index: number): string {
                   decoding="async"
                   aria-hidden="true"
                 />
-                <FontAwesomeIcon
+                <img
+                  alt=""
                   v-else-if="row.brandIcon"
-                  :icon="row.brandIcon"
+                  :src="row.brandIcon"
                   class="h-4 w-4 audience-row-icon"
                   aria-hidden="true"
                 />
@@ -161,6 +163,7 @@ function rowRank(index: number): string {
     <p v-else class="audience-empty" role="status">{{ emptyText }}</p>
 
     <GridPager
+      class="audience-pager"
       v-if="orderedRows.length"
       :total="orderedRows.length"
       v-model:page-index="pageIndex"
@@ -190,7 +193,7 @@ function rowRank(index: number): string {
 
 .audience-card-icon {
   flex: 0 0 auto;
-  color: var(--accent);
+  color: var(--ink);
 }
 
 .audience-card-title {
@@ -207,6 +210,9 @@ function rowRank(index: number): string {
   font-size: 11px;
 }
 
+.audience-pager {
+  margin-top: 12px;
+}
 .audience-table-wrap {
   min-width: 0;
 }
@@ -219,12 +225,12 @@ function rowRank(index: number): string {
 }
 
 .audience-table-row {
-  background: linear-gradient(to right, #eb710d var(--row-width), #e9edf2 var(--row-width)) no-repeat bottom right /
-    calc(100% - 26px) 3px;
+  background: linear-gradient(to right, var(--bar) var(--row-width), var(--track) var(--row-width)) no-repeat bottom
+    right / calc(100% - 26px) 3px;
 }
 .audience-table-row:hover,
 .audience-table-row:focus-within {
-  background-color: var(--accent-wash);
+  background-color: var(--canvas);
 }
 
 .audience-table-row:hover :deep(.row-actions),
@@ -294,7 +300,10 @@ function rowRank(index: number): string {
 
 .audience-row-icon {
   flex: 0 0 auto;
-  color: var(--accent);
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  color: var(--muted);
 }
 
 .audience-row-copy {

@@ -624,11 +624,12 @@ function rowViews(row: { views: number }): number {
 
 .acquisition-layout {
   display: grid;
-  gap: 0.75rem;
+  gap: 12px;
   min-width: 0;
 }
 
 .acquisition-card {
+  min-width: 0;
   display: grid;
   align-content: start;
   gap: 0.65rem;
@@ -683,9 +684,9 @@ function rowViews(row: { views: number }): number {
   overflow-wrap: anywhere;
 }
 
-@media (min-width: 1280px) {
+@media (min-width: 1024px) {
   .acquisition-layout {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
   }
 }
 

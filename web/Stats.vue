@@ -110,7 +110,7 @@ function sparkline(metric: MetricKey): string | null {
     .map((point) => point[metric])
     .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
 
-  if (values.length < 2) {
+  if (values.length < 3) {
     return null;
   }
 
@@ -199,12 +199,13 @@ function selectMetric(metric: MetricKey) {
           preserveAspectRatio="none"
           aria-hidden="true"
         >
-          <path :d="`${metric.path} L200 50 H0 Z`" fill="var(--accent-wash)" />
+          <path :d="`${metric.path} L200 50 H0 Z`" fill="var(--chart-wash)" />
           <path
             :d="metric.path"
             fill="none"
-            stroke="var(--orange)"
-            stroke-width="1.7"
+            stroke="var(--chart)"
+            stroke-opacity="0.58"
+            stroke-width="1.4"
             vector-effect="non-scaling-stroke"
             stroke-linejoin="round"
           />
@@ -240,8 +241,8 @@ function selectMetric(metric: MetricKey) {
   border-color: var(--line-strong);
 }
 .stat-card[aria-pressed='true'] {
-  border-color: var(--orange);
-  box-shadow: 0 0 0 1px var(--orange);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  box-shadow: 0 0 0 2px var(--accent-wash);
 }
 .stat-label-group,
 .stat-summary {
@@ -262,7 +263,7 @@ function selectMetric(metric: MetricKey) {
 .stat-value {
   font-size: clamp(21px, 1.8vw, 29px);
   font-weight: 600;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.03em;
 }
 .stat-change {
   font-size: 12px;
@@ -278,7 +279,7 @@ function selectMetric(metric: MetricKey) {
 .stat-sparkline {
   width: calc(100% + 26px);
   margin: auto -13px 0;
-  height: 48px;
+  height: 40px;
   border-radius: 0 0 9px 9px;
 }
 .stat-tooltip {

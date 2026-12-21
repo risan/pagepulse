@@ -1,22 +1,23 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, type Component } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch, shallowRef, type Component } from 'vue';
 import { useRoute } from 'vue-router';
 import type { GeometryCollection, Topology } from 'topojson-specification';
 import type { FeatureCollection } from 'geojson';
 import isoCountries from 'i18n-iso-countries';
 import englishLocale from 'i18n-iso-countries/langs/en.json';
-import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
-import {
-  faAndroid,
-  faApple,
-  faChrome,
-  faEdge,
-  faFirefoxBrowser,
-  faLinux,
-  faOpera,
-  faSafari,
-  faWindows,
-} from '@fortawesome/free-brands-svg-icons';
+import Brave from '@iconify-icons/logos/brave';
+import Vivaldi from '@iconify-icons/logos/vivaldi-icon';
+import Android from '@iconify-icons/logos/android-icon';
+import Apple from '@iconify-icons/logos/apple';
+import Chrome from '@iconify-icons/logos/chrome';
+import Edge from '@iconify-icons/logos/microsoft-edge';
+import FirefoxBrowser from '@iconify-icons/logos/firefox';
+import Linux from '@iconify-icons/logos/linux-tux';
+import Opera from '@iconify-icons/logos/opera';
+import Safari from '@iconify-icons/logos/safari';
+import Windows from '@iconify-icons/logos/microsoft-windows-icon';
+import { countryCenter, longitudeDelta } from './globe';
+import type { GeoProjection } from 'd3-geo';
 import {
   ComputerDesktopIcon,
   CpuChipIcon,
@@ -57,7 +58,7 @@ interface MapShape {
   code: string | null;
   name: string;
   views: number;
-  path: string;
+  feature: CountryFeature;
 }
 
 type CountryFeature = FeatureCollection['features'][number];
@@ -67,13 +68,21 @@ isoCountries.registerLocale(englishLocale);
 const route = useRoute();
 const numberFormatter = new Intl.NumberFormat('en-US');
 const countryNames = new Intl.DisplayNames(['en'], { type: 'region' });
-const choroplethPalette = ['#ffecd5', '#fed2a4', '#fca85d', '#ec771e', 'var(--accent)'];
-const mapFeatures = ref<FeatureCollection | null>(null);
+const choroplethPalette = ['#d4e6fa', '#aacdf2', '#7baae1', '#5387c5', '#345d9c'];
+const center = ref<[number, number]>([15, 24]);
+const projection = shallowRef<GeoProjection>();
+const selected = ref<string>();
+const rotating = ref(false);
+let animation = 0;
+let drag: { id: number; x: number; y: number; lon: number; lat: number } | undefined;
+let moved = false;
+const outlineCenters = shallowRef(new Map<string, [number, number]>());
+const mapFeatures = shallowRef<FeatureCollection | null>(null);
 const mapPathGenerator = shallowRef<((country: CountryFeature) => string | null) | null>(null);
 const mapLoadFailed = ref(false);
 const mapTooltipShape = ref<MapShape | null>(null);
 const mapTooltipPosition = ref({ left: 8, top: 8 });
-const mapTooltipSource = ref<'pointer' | 'keyboard' | 'tap' | null>(null);
+const mapTooltipSource = ref<'pointer' | 'tap' | null>(null);
 
 const flagAssets = import.meta.glob<string>('../node_modules/country-flag-emoji-json/dist/images/*.svg', {
   eager: true,
@@ -83,7 +92,7 @@ const flagAssets = import.meta.glob<string>('../node_modules/country-flag-emoji-
 
 onMounted(async () => {
   try {
-    const [{ default: world }, { feature }, { geoNaturalEarth1, geoPath }] = await Promise.all([
+    const [{ default: world }, { feature }, { geoOrthographic, geoPath, geoCentroid }] = await Promise.all([
       import('world-atlas/countries-110m.json'),
       import('topojson-client'),
       import('d3-geo'),
@@ -98,15 +107,17 @@ onMounted(async () => {
     );
     const visibleWorld: FeatureCollection = { ...worldFeatures, features: mapCountries };
 
-    mapPathGenerator.value = geoPath(
-      geoNaturalEarth1().fitExtent(
-        [
-          [10, 10],
-          [850, 350],
-        ],
-        visibleWorld,
-      ),
-    );
+    projection.value = geoOrthographic().scale(196).translate([200, 200]).precision(0.5);
+    mapPathGenerator.value = geoPath(projection.value);
+    const centers = new Map<string, [number, number]>();
+    for (const country of mapCountries) {
+      const code = isoCountries.numericToAlpha2(String(country.id ?? '').padStart(3, '0'));
+      if (code && !countryCenter(code)) {
+        centers.set(code, geoCentroid(country));
+      }
+    }
+
+    outlineCenters.value = centers;
     mapFeatures.value = visibleWorld;
   } catch {
     mapLoadFailed.value = true;
@@ -210,29 +221,123 @@ const mapShapes = computed<MapShape[]>(() => {
     }
   }
 
-  return mapFeatures.value.features.flatMap((country) => {
+  return mapFeatures.value.features.map((country) => {
     const numericCode = String(country.id ?? '').padStart(3, '0');
     const code = isoCountries.numericToAlpha2(numericCode) ?? null;
-    const countryPath = mapPathGenerator.value?.(country) ?? null;
 
-    if (!countryPath) {
-      return [];
-    }
-
-    return [
-      {
-        key: numericCode,
-        code,
-        name: code ? countryName(code) : 'Unmapped country',
-        views: viewsByNumericCode.get(numericCode) ?? 0,
-        path: countryPath,
-      },
-    ];
+    return {
+      key: code ?? country.properties?.name,
+      code,
+      name: code ? countryName(code) : 'Unmapped country',
+      views: viewsByNumericCode.get(numericCode) ?? 0,
+      feature: country,
+    };
   });
 });
 
-const mapMaximum = computed(() => mapShapes.value.reduce((maximum, shape) => Math.max(maximum, shape.views), 0));
-const mappedCountries = computed(() => mapShapes.value.filter((shape) => shape.views > 0));
+const mapMaximum = computed(() => Math.max(0, ...countryRows.value.map((row) => row.views)));
+const globePaths = computed(() => {
+  const path = mapPathGenerator.value;
+  if (!path || !projection.value) {
+    return [];
+  }
+
+  const [lon, lat] = center.value;
+  projection.value.rotate([-lon, -lat]);
+  return mapShapes.value.flatMap((shape) => {
+    const d = path(shape.feature);
+    return d ? [{ shape, d }] : [];
+  });
+});
+
+const locations = computed(() => {
+  const centers = new Map<string, [number, number]>();
+  for (const row of countryRows.value) {
+    const point = countryCenter(row.key) ?? outlineCenters.value.get(row.key);
+    if (point) {
+      centers.set(row.key, point);
+    }
+  }
+
+  return centers;
+});
+const locatedRows = computed(() => countryRows.value.filter((row) => locations.value.has(row.key)));
+const highlighted = computed(() => locatedRows.value.find((row) => row.key === selected.value));
+
+function centerCountry(code: string, animate = true): void {
+  const location = locations.value.get(code);
+  if (!location || drag) {
+    return;
+  }
+
+  cancelAnimationFrame(animation);
+  mapTooltipShape.value = null;
+  selected.value = code;
+  rotating.value = true;
+  const [lon, lat] = location;
+  const [startLon, startLat] = center.value;
+  const delta = longitudeDelta(startLon, lon);
+  const start = performance.now();
+  const instant = !animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function rotate(time: number) {
+    const t = instant ? 1 : Math.min(1, Math.max(0, time - start) / 460);
+    const eased = 1 - (1 - t) ** 3;
+    center.value = [startLon + delta * eased, startLat + (lat - startLat) * eased];
+    if (t < 1) {
+      animation = requestAnimationFrame(rotate);
+    } else {
+      center.value = [lon, lat];
+      rotating.value = false;
+    }
+  }
+
+  rotate(start);
+}
+
+watch(
+  locatedRows,
+  (rows) => {
+    selected.value = undefined;
+    mapTooltipShape.value = null;
+    cancelAnimationFrame(animation);
+    if (rows.length) {
+      centerCountry(rows[0].key, false);
+    }
+  },
+  { immediate: true },
+);
+onUnmounted(() => cancelAnimationFrame(animation));
+
+function startDrag(event: PointerEvent) {
+  if (!event.isPrimary || event.button !== 0) {
+    return;
+  }
+
+  moved = false;
+  drag = { id: event.pointerId, x: event.clientX, y: event.clientY, lon: center.value[0], lat: center.value[1] };
+}
+
+function rotateGlobe(event: PointerEvent) {
+  if (!drag || event.pointerId !== drag.id) {
+    return;
+  }
+
+  const dx = event.clientX - drag.x;
+  const dy = event.clientY - drag.y;
+  if (!moved && Math.hypot(dx, dy) < 4) {
+    return;
+  }
+
+  const svg = event.currentTarget as SVGSVGElement;
+  svg.setPointerCapture(event.pointerId);
+  moved = true;
+  selected.value = undefined;
+  mapTooltipShape.value = null;
+  cancelAnimationFrame(animation);
+  const degrees = 160 / svg.clientWidth;
+  center.value = [drag.lon - dx * degrees, Math.max(-90, Math.min(90, drag.lat + dy * degrees))];
+}
+
 const countryTotalViews = computed(() =>
   props.data.countries.reduce((total, item) => total + Math.max(0, item.views), 0),
 );
@@ -276,7 +381,7 @@ function formatPercent(value: number, total: number): string {
 }
 
 function showMapPointerTooltip(shape: MapShape, event: PointerEvent): void {
-  if (event.pointerType === 'touch') {
+  if (drag || event.pointerType === 'touch') {
     return;
   }
 
@@ -284,14 +389,16 @@ function showMapPointerTooltip(shape: MapShape, event: PointerEvent): void {
 }
 
 function showMapTapTooltip(shape: MapShape, event: MouseEvent): void {
-  positionMapTooltip(shape, event.clientX, event.clientY, 'tap', event.currentTarget);
+  if (!moved) {
+    positionMapTooltip(shape, event.clientX, event.clientY, 'tap', event.currentTarget);
+  }
 }
 
 function positionMapTooltip(
   shape: MapShape,
   clientX: number,
   clientY: number,
-  source: 'pointer' | 'keyboard' | 'tap',
+  source: 'pointer' | 'tap',
   target?: EventTarget | null,
 ): void {
   mapTooltipShape.value = shape;
@@ -320,50 +427,18 @@ function clearMapPointerTooltip(): void {
   }
 }
 
-function showFirstMapTooltip(): void {
-  const firstCountry = mappedCountries.value[0];
-
-  if (firstCountry) {
-    mapTooltipShape.value = firstCountry;
-    mapTooltipPosition.value = { left: 8, top: 8 };
-    mapTooltipSource.value = 'keyboard';
-  }
-}
-
 function handleMapKeydown(event: KeyboardEvent): void {
-  const isBackward = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
-  const isForward = event.key === 'ArrowRight' || event.key === 'ArrowDown';
-
-  if (!isBackward && !isForward) {
+  const backward = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
+  const forward = event.key === 'ArrowRight' || event.key === 'ArrowDown';
+  const rows = locatedRows.value;
+  if ((!backward && !forward) || !rows.length) {
     return;
   }
 
   event.preventDefault();
-  const countries = mappedCountries.value;
-
-  if (countries.length === 0) {
-    return;
-  }
-
-  const currentIndex = mapTooltipShape.value
-    ? countries.findIndex((shape) => shape.key === mapTooltipShape.value?.key)
-    : -1;
-  const direction = isBackward ? -1 : 1;
-  const nextIndex = (currentIndex + direction + countries.length) % countries.length;
-  const nextCountry = countries[nextIndex];
-
-  if (nextCountry) {
-    mapTooltipShape.value = nextCountry;
-    mapTooltipPosition.value = { left: 8, top: 8 };
-    mapTooltipSource.value = 'keyboard';
-  }
-}
-
-function clearKeyboardMapTooltip(): void {
-  if (mapTooltipSource.value === 'keyboard') {
-    mapTooltipShape.value = null;
-    mapTooltipSource.value = null;
-  }
+  const index = rows.findIndex((row) => row.key === selected.value);
+  const next = index < 0 ? 0 : (index + (backward ? -1 : 1) + rows.length) % rows.length;
+  centerCountry(rows[next].key);
 }
 
 function formatEngagedTime(seconds: number | null | undefined): string {
@@ -385,7 +460,7 @@ function formatEngagedTime(seconds: number | null | undefined): string {
 
 function countryFill(views: number): string {
   if (views <= 0 || mapMaximum.value <= 0) {
-    return '#eff3f2';
+    return '#dce3ed';
   }
 
   const intensity = Math.sqrt(views / mapMaximum.value);
@@ -419,46 +494,59 @@ function categoryIcon(key: GroupKey, name: string): Component {
   return key === 'browsers' ? GlobeAltIcon : CpuChipIcon;
 }
 
-function categoryBrandIcon(key: GroupKey, name: string): IconDefinition | undefined {
+function brandImage(icon: typeof Chrome): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${icon.width} ${icon.height}">${icon.body}</svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+function categoryBrandIcon(key: GroupKey, name: string): string | undefined {
   const normalizedName = name.toLowerCase();
 
   if (key === 'browsers') {
+    if (normalizedName.includes('brave')) {
+      return brandImage(Brave);
+    }
+
+    if (normalizedName.includes('vivaldi')) {
+      return brandImage(Vivaldi);
+    }
+
     if (normalizedName.includes('chrome') || normalizedName.includes('chromium')) {
-      return faChrome;
+      return brandImage(Chrome);
     }
 
     if (normalizedName.includes('edge')) {
-      return faEdge;
+      return brandImage(Edge);
     }
 
     if (normalizedName.includes('firefox')) {
-      return faFirefoxBrowser;
+      return brandImage(FirefoxBrowser);
     }
 
     if (normalizedName.includes('safari')) {
-      return faSafari;
+      return brandImage(Safari);
     }
 
     if (normalizedName.includes('opera')) {
-      return faOpera;
+      return brandImage(Opera);
     }
   }
 
   if (key === 'operating_systems') {
     if (normalizedName.includes('android')) {
-      return faAndroid;
+      return brandImage(Android);
     }
 
     if (normalizedName.includes('ios') || normalizedName.includes('ipados') || normalizedName.includes('mac')) {
-      return faApple;
+      return brandImage(Apple);
     }
 
     if (normalizedName.includes('windows')) {
-      return faWindows;
+      return brandImage(Windows);
     }
 
     if (normalizedName.includes('linux')) {
-      return faLinux;
+      return brandImage(Linux);
     }
   }
 
@@ -504,20 +592,27 @@ function categoryLabel(key: GroupKey, name: string): string {
           <svg
             v-if="mapFeatures"
             class="world-map"
-            viewBox="0 0 860 360"
+            viewBox="0 0 400 400"
             role="group"
             aria-labelledby="audience-map-title"
             aria-describedby="audience-map-instructions"
             preserveAspectRatio="xMidYMid meet"
             tabindex="0"
-            @focus="showFirstMapTooltip"
-            @blur="clearKeyboardMapTooltip"
+            @pointerdown="startDrag"
+            @pointermove="rotateGlobe"
+            @pointerup="drag = undefined"
+            @pointercancel="drag = undefined"
+            @pointerleave="
+              drag = undefined;
+              mapTooltipShape = null;
+            "
             @keydown="handleMapKeydown"
           >
+            <circle cx="200" cy="200" r="196" fill="#f5f9ff" stroke="#d7e1ed" />
             <path
-              v-for="shape in mapShapes"
+              v-for="{ shape, d } in globePaths"
               :key="shape.key"
-              :d="shape.path"
+              :d="d"
               :fill="countryFill(shape.views)"
               :data-country-code="shape.code"
               class="map-country"
@@ -526,12 +621,22 @@ function categoryLabel(key: GroupKey, name: string): string {
               @pointerleave="clearMapPointerTooltip"
               @click.stop="showMapTapTooltip(shape, $event)"
             ></path>
+            <circle
+              v-if="highlighted && !rotating"
+              cx="200"
+              cy="200"
+              r="4"
+              fill="var(--ink)"
+              stroke="white"
+              stroke-width="1.8"
+              pointer-events="none"
+            />
           </svg>
           <div v-else class="map-loading" role="status">
             <span>{{ mapLoadFailed ? 'Map unavailable' : 'Loading map…' }}</span>
           </div>
           <p id="audience-map-instructions" class="sr-only">
-            Focus the map and use the arrow keys to inspect countries with page views. On a touch screen, tap a country.
+            Drag to rotate or use the arrow keys to inspect countries with page views. Tap a country for details.
           </p>
           <div
             v-if="mapTooltipShape"
@@ -547,6 +652,10 @@ function categoryLabel(key: GroupKey, name: string): string {
           </div>
         </div>
 
+        <p class="globe-label" role="status">
+          <strong v-if="highlighted">{{ highlighted.name }} · {{ formatNumber(highlighted.views) }} views</strong>
+          <span>Drag to rotate</span>
+        </p>
         <div class="map-legend" role="img" aria-label="Map colour scale from fewer to more views">
           <span>Fewer</span>
           <span
@@ -571,6 +680,7 @@ function categoryLabel(key: GroupKey, name: string): string {
         title="Top countries"
         description="Page views by country"
         kind="country"
+        @preview="centerCountry"
         :icon="GlobeAltIcon"
         :rows="countryRows"
         :total-views="data.summary.views"
@@ -648,7 +758,7 @@ function categoryLabel(key: GroupKey, name: string): string {
 
 .audience-card-icon {
   flex: 0 0 auto;
-  color: var(--accent);
+  color: var(--ink);
 }
 
 .audience-card-title {
@@ -668,7 +778,10 @@ function categoryLabel(key: GroupKey, name: string): string {
 .map-frame {
   position: relative;
   width: 100%;
-  aspect-ratio: 860 / 360;
+  height: clamp(265px, 32vw, 390px);
+  margin-block: auto;
+  display: grid;
+  place-items: center;
   overflow: hidden;
   border-radius: 4px;
   background: var(--panel);
@@ -676,8 +789,10 @@ function categoryLabel(key: GroupKey, name: string): string {
 
 .world-map {
   display: block;
-  width: 100%;
-  height: 100%;
+  width: min(100%, clamp(265px, 32vw, 390px));
+  aspect-ratio: 1;
+  touch-action: pan-y;
+  cursor: grab;
   border-radius: 4px;
   outline: none;
 }
@@ -700,8 +815,19 @@ function categoryLabel(key: GroupKey, name: string): string {
   stroke-width: 1.6px;
 }
 
-.map-country {
-  cursor: crosshair;
+.world-map:active {
+  cursor: grabbing;
+}
+.globe-label {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.globe-label strong {
+  color: var(--ink);
 }
 
 .map-tooltip {
@@ -743,6 +869,7 @@ function categoryLabel(key: GroupKey, name: string): string {
 
 .map-legend {
   display: flex;
+  justify-content: center;
   align-items: center;
   gap: 5px;
   margin-top: 8px;
@@ -757,7 +884,7 @@ function categoryLabel(key: GroupKey, name: string): string {
 }
 
 .map-attribution {
-  margin-top: auto;
+  margin-top: 10px;
   padding-top: 6px;
   color: var(--subtle);
   font-size: 9px;
