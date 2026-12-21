@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Check, ChevronDown } from 'lucide-vue-next';
+import { CheckIcon, ChevronDownIcon } from '@heroicons/vue/24/outline';
 import {
   SelectContent,
   SelectIcon,
@@ -34,10 +34,6 @@ function updateSite(siteId: string | undefined) {
 function siteName(site: Site): string {
   return site.name || site.domain;
 }
-
-function showDomain(site: Site): boolean {
-  return Boolean(site.name && site.name !== site.domain);
-}
 </script>
 
 <template>
@@ -45,12 +41,9 @@ function showDomain(site: Site): boolean {
     <SelectTrigger class="site-select-trigger" aria-label="Choose a site">
       <span class="site-select-trigger-copy">
         <span class="site-select-name">{{ selectedSite ? siteName(selectedSite) : 'Choose a site' }}</span>
-        <span v-if="selectedSite && showDomain(selectedSite)" class="site-select-domain">
-          {{ selectedSite.domain }}
-        </span>
       </span>
       <SelectIcon class="site-select-chevron">
-        <ChevronDown :size="16" aria-hidden="true" />
+        <ChevronDownIcon class="icon-16" aria-hidden="true" />
       </SelectIcon>
     </SelectTrigger>
     <SelectPortal>
@@ -59,10 +52,10 @@ function showDomain(site: Site): boolean {
           <SelectItem v-for="site in sites" :key="site.id" :value="site.id" class="site-select-item">
             <SelectItemText as="div" class="site-select-item-copy">
               <span class="site-select-item-name">{{ siteName(site) }}</span>
-              <span v-if="showDomain(site)" class="site-select-item-domain">{{ site.domain }}</span>
+              <span class="site-select-item-domain">{{ site.domain }}</span>
             </SelectItemText>
             <SelectItemIndicator class="site-select-check">
-              <Check :size="16" aria-hidden="true" />
+              <CheckIcon class="icon-16" aria-hidden="true" />
             </SelectItemIndicator>
           </SelectItem>
         </SelectViewport>

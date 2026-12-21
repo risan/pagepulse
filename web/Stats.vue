@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { BarChart3, Clock3, Eye, Heart, MousePointerClick, UsersRound, Waves } from 'lucide-vue-next';
+import {
+  ArrowUturnLeftIcon,
+  ClockIcon,
+  CursorArrowRaysIcon,
+  EyeIcon,
+  HeartIcon,
+  InformationCircleIcon,
+  UsersIcon,
+} from '@heroicons/vue/24/outline';
 import type { Component } from 'vue';
 import type { Breakdown, Totals } from '../src/types';
 import {
@@ -31,12 +39,12 @@ const emit = defineEmits<{
 const route = useRoute();
 const numberFormatter = new Intl.NumberFormat('en-US');
 const metricIcons: Record<MetricKey, Component> = {
-  visitors: UsersRound,
-  views: Eye,
-  views_per_visitor: MousePointerClick,
-  bounce_rate: Waves,
-  avg_engaged_seconds: Clock3,
-  likes: Heart,
+  visitors: UsersIcon,
+  views: EyeIcon,
+  views_per_visitor: CursorArrowRaysIcon,
+  bounce_rate: ArrowUturnLeftIcon,
+  avg_engaged_seconds: ClockIcon,
+  likes: HeartIcon,
 };
 const metricCards: MetricCard[] = metricDefinitions.map((metric) => ({
   ...metric,
@@ -45,12 +53,7 @@ const metricCards: MetricCard[] = metricDefinitions.map((metric) => ({
 const routeMetricWasSelected = ref(false);
 let lastRouteMetric = route.query.metric;
 
-const likesVisible = computed(() =>
-  canShowLikes({
-    channel: route.query.channel,
-    referrer: route.query.referrer,
-  }),
-);
+const likesVisible = computed(() => canShowLikes(route.query));
 
 const visibleMetrics = computed(() =>
   likesVisible.value ? metricCards : metricCards.filter((metric) => metric.key !== 'likes'),
@@ -60,25 +63,26 @@ const selectedMetric = computed(() =>
   resolveMetric(props.data, route.query.metric, routeMetricWasSelected.value, likesVisible.value),
 );
 
-const coverageSummary = computed(() => {
-  if (props.data.summary.views <= 0) {
-    return null;
+const coverageDetails = computed<Partial<Record<MetricKey, string>>>(() => {
+  const views = props.data.summary.views;
+  if (views <= 0) {
+    return {};
   }
 
-  const notes: string[] = [];
+  const details: Partial<Record<MetricKey, string>> = {};
   const visitorCoverage = visitorCoveragePercent(props.data.summary);
   const measuredTimeViews = props.data.engagement?.total ?? 0;
   const timeCoverage = Math.max(0, Math.min(100, Math.round((measuredTimeViews / props.data.summary.views) * 100)));
 
   if (visitorCoverage < 100) {
-    notes.push(`Visitor IDs on ${visitorCoverage}% of views`);
+    details.visitors = `Visitor IDs are available for ${visitorCoverage}% of page views.`;
   }
 
   if (timeCoverage < 100) {
-    notes.push(`Time data on ${timeCoverage}% of views`);
+    details.avg_engaged_seconds = `Time on page is available for ${numberFormatter.format(measuredTimeViews)} of ${numberFormatter.format(views)} page views (${timeCoverage}%).`;
   }
 
-  return notes.length > 0 ? notes.join(' · ') : null;
+  return details;
 });
 
 watch(
@@ -131,7 +135,7 @@ function sparkline(metric: MetricKey): { path: string; x: number; y: number } | 
     .map((point) => point[metric])
     .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
 
-  if (values.length === 0) {
+  if (values.length < 2) {
     return null;
   }
 
@@ -139,7 +143,7 @@ function sparkline(metric: MetricKey): { path: string; x: number; y: number } | 
   const max = Math.max(...values);
   const span = max - min || 1;
   const points = values.map((value, index) => ({
-    x: values.length === 1 ? 24 : (index / (values.length - 1)) * 48,
+    x: (index / (values.length - 1)) * 48,
     y: 14 - ((value - min) / span) * 12,
   }));
 
@@ -175,15 +179,7 @@ function selectMetric(metric: MetricKey) {
 </script>
 
 <template>
-  <section class="panel stats-panel" aria-labelledby="overview-stats-title">
-    <div class="stats-heading">
-      <h2 id="overview-stats-title" class="section-title">
-        <BarChart3 class="section-title-icon" :size="17" aria-hidden="true" />
-        Overview
-      </h2>
-      <span class="stats-heading-actions">Choose a metric to update the chart</span>
-    </div>
-
+  <section class="stats-section" aria-label="Key metrics">
     <div class="stats-grid" role="group" aria-label="Overview metrics">
       <button
         v-for="metric in visibleMetrics"
@@ -192,12 +188,19 @@ function selectMetric(metric: MetricKey) {
         type="button"
         :aria-pressed="selectedMetric === metric.key"
         :aria-label="`${metric.label}: ${formatValue(valueFor(data.summary, metric.key), metric.key)}`"
-        :title="`Show ${metric.label.toLowerCase()} in the chart`"
+        :aria-describedby="coverageDetails[metric.key] ? `metric-coverage-${metric.key}` : undefined"
         @click="selectMetric(metric.key)"
       >
         <span class="stat-card-top">
-          <span class="stat-label">{{ metric.label }}</span>
-          <component :is="metric.icon" class="stat-icon" :size="15" aria-hidden="true" />
+          <span class="stat-label-group">
+            <component :is="metric.icon" class="stat-icon h-4 w-4" aria-hidden="true" />
+            <span class="stat-label">{{ metric.label }}</span>
+            <InformationCircleIcon
+              v-if="coverageDetails[metric.key]"
+              class="stat-help-icon h-3.5 w-3.5"
+              aria-hidden="true"
+            />
+          </span>
         </span>
         <span class="stat-value">{{ formatValue(valueFor(data.summary, metric.key), metric.key) }}</span>
         <span v-if="sparkline(metric.key)" class="stat-sparkline" aria-hidden="true">
@@ -212,47 +215,140 @@ function selectMetric(metric: MetricKey) {
           </span>
           <span>from {{ comparison(metric)?.previous }}</span>
         </span>
+        <span v-if="coverageDetails[metric.key]" class="stat-tooltip" role="tooltip" aria-hidden="true">
+          {{ coverageDetails[metric.key] }}
+        </span>
+        <span v-if="coverageDetails[metric.key]" :id="`metric-coverage-${metric.key}`" class="sr-only">
+          {{ coverageDetails[metric.key] }}
+        </span>
       </button>
     </div>
-    <p v-if="coverageSummary" class="coverage-line">{{ coverageSummary }}</p>
   </section>
 </template>
 
 <style scoped>
+.stat-card {
+  position: relative;
+  min-height: 84px;
+  gap: 5px;
+  padding: 9px 10px;
+  border-color: var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.stat-card:hover {
+  z-index: 1;
+  border-color: var(--line-strong);
+  background: var(--panel);
+}
+
+.stat-card[aria-pressed='true'] {
+  border-color: var(--blue);
+  background: var(--blue-wash);
+  box-shadow: none;
+}
+
+.stat-card[aria-pressed='true']:hover {
+  background: var(--blue-wash);
+}
+
+.stat-card:focus-visible {
+  z-index: 2;
+}
+
+.stat-card-top {
+  justify-content: flex-start;
+}
+
+.stat-label-group {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+}
+
+.stat-label {
+  min-width: 0;
+}
+
+.stat-icon,
+.stat-help-icon {
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.stat-card[aria-pressed='true'] .stat-icon {
+  color: var(--blue-dark);
+}
+
+.stat-help-icon {
+  color: var(--subtle);
+}
+
+.stat-value {
+  font-size: clamp(18px, 1.45vw, 22px);
+}
+
 .stat-sparkline {
   display: block;
-  height: 16px;
-  margin-top: -3px;
+  height: 12px;
+  margin-top: -2px;
 }
 
 .stat-sparkline svg {
   display: block;
   width: 48px;
-  height: 16px;
+  height: 12px;
   overflow: visible;
 }
 
 .stat-sparkline path {
   fill: none;
-  stroke: #9aa9c0;
+  stroke: var(--line-strong);
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-width: 1.35;
 }
 
 .stat-card[aria-pressed='true'] .stat-sparkline path {
-  stroke: #2563eb;
+  stroke: var(--blue);
 }
 
 .stat-sparkline circle {
-  fill: #2563eb;
+  fill: var(--blue);
 }
 
-.coverage-line {
-  margin: 12px 0 0;
-  padding-top: 10px;
-  border-top: 1px solid #e3e8f0;
-  color: #667085;
-  font-size: 11px;
+.stat-tooltip {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 6px);
+  left: 0;
+  display: none;
+  width: max-content;
+  max-width: min(240px, calc(100vw - 32px));
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  white-space: normal;
+}
+
+.stat-card:hover .stat-tooltip,
+.stat-card:focus .stat-tooltip {
+  display: block;
+}
+
+@media (max-width: 600px) {
+  .stat-card:nth-child(even) .stat-tooltip {
+    right: 0;
+    left: auto;
+  }
 }
 </style>

@@ -26,6 +26,16 @@ export interface BreakdownFilters {
   device?: string | null;
   browser?: string | null;
   os?: string | null;
+  country?: string | null;
+  city?: string | null;
+  excludePage?: string | null;
+  excludeChannel?: SourceGroup | null;
+  excludeReferrer?: string | null;
+  excludeDevice?: string | null;
+  excludeBrowser?: string | null;
+  excludeOs?: string | null;
+  excludeCountry?: string | null;
+  excludeCity?: string | null;
 }
 
 export interface Totals {

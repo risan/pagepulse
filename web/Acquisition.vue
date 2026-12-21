@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
 import { useRoute } from 'vue-router';
-import { FileText, Heart, Radio, TrendingUp } from 'lucide-vue-next';
+import { ArrowTrendingUpIcon, DocumentTextIcon, HeartIcon, RadioIcon } from '@heroicons/vue/24/outline';
 import type { Breakdown, PageBreakdown, SourceGroup } from '../src/types';
 import AnalyticsGrid from './components/AnalyticsGrid.vue';
+import RowActions from './components/RowActions.vue';
 import type { GridColumn, GridSort } from './components/data-grid';
 
 type PageMode = 'all' | 'entry';
@@ -21,9 +22,34 @@ const route = useRoute();
 const pageMode = ref<PageMode>('all');
 const sourceMode = ref<SourceMode>('channels');
 
+const filterState = computed<Record<string, string | null>>(() => ({
+  page: queryValue(route.query.page),
+  channel: queryValue(route.query.channel),
+  referrer: queryValue(route.query.referrer),
+  device: queryValue(route.query.device),
+  browser: queryValue(route.query.browser),
+  os: queryValue(route.query.os),
+  country: queryValue(route.query.country),
+  city: queryValue(route.query.city),
+  excludePage: queryValue(route.query.excludePage),
+  excludeChannel: queryValue(route.query.excludeChannel),
+  excludeReferrer: queryValue(route.query.excludeReferrer),
+  excludeDevice: queryValue(route.query.excludeDevice),
+  excludeBrowser: queryValue(route.query.excludeBrowser),
+  excludeOs: queryValue(route.query.excludeOs),
+  excludeCountry: queryValue(route.query.excludeCountry),
+  excludeCity: queryValue(route.query.excludeCity),
+}));
+
 const pageRows = computed(() => (pageMode.value === 'all' ? props.data.pages : props.data.entry_pages));
 const canCompare = computed(() => props.data.period !== 'all' && props.data.previous.views > 0);
-const canShowLikes = computed(() => !route.query.channel && !route.query.referrer);
+const canShowLikes = computed(
+  () =>
+    !filterState.value.channel &&
+    !filterState.value.referrer &&
+    !filterState.value.excludeChannel &&
+    !filterState.value.excludeReferrer,
+);
 const pageScope = computed(() => {
   if (pageMode.value === 'entry') {
     return props.data.entry_pages.length >= 50
@@ -71,21 +97,21 @@ const pageColumns = computed<GridColumn<PageBreakdown>[]>(() => {
       label: 'Page',
       value: (row) => row.path,
       searchValue: (row) => `${row.path} ${row.slug}`,
-      width: 'minmax(12rem, 2fr)',
+      width: 'minmax(8rem, 1.5fr)',
     },
     {
       id: 'visitors',
       label: 'Visitors',
       value: (row) => trackedCount(row.visitors),
       align: 'end',
-      width: 'minmax(5rem, 0.8fr)',
+      width: 'minmax(3.2rem, 0.6fr)',
     },
     {
       id: 'views',
       label: 'Views',
       value: (row) => row.views,
       align: 'end',
-      width: 'minmax(5rem, 0.8fr)',
+      width: 'minmax(3.2rem, 0.6fr)',
     },
   ];
 
@@ -96,7 +122,7 @@ const pageColumns = computed<GridColumn<PageBreakdown>[]>(() => {
       value: pageChangeValue,
       searchValue: pageChangeText,
       align: 'end',
-      width: 'minmax(5rem, 0.8fr)',
+      width: 'minmax(3.2rem, 0.6fr)',
     });
   }
 
@@ -106,14 +132,14 @@ const pageColumns = computed<GridColumn<PageBreakdown>[]>(() => {
       label: 'Avg. time',
       value: (row) => finiteValue(row.avg_engaged_seconds),
       align: 'end',
-      width: 'minmax(5.5rem, 0.9fr)',
+      width: 'minmax(4rem, 0.75fr)',
     },
     {
       id: 'scroll',
       label: 'Avg. scroll',
       value: (row) => finiteValue(row.avg_scroll_depth),
       align: 'end',
-      width: 'minmax(5.5rem, 0.9fr)',
+      width: 'minmax(4rem, 0.75fr)',
     },
   );
 
@@ -123,7 +149,7 @@ const pageColumns = computed<GridColumn<PageBreakdown>[]>(() => {
       label: 'Likes',
       value: (row) => finiteValue(row.likes),
       align: 'end',
-      width: 'minmax(4rem, 0.65fr)',
+      width: 'minmax(3rem, 0.5fr)',
     });
   }
 
@@ -136,35 +162,35 @@ const channelColumns: GridColumn<ChannelRow>[] = [
     label: 'Channel',
     value: (row) => channelName(row.channel),
     searchValue: (row) => `${channelName(row.channel)} ${row.channel}`,
-    width: 'minmax(10rem, 1.6fr)',
+    width: 'minmax(8rem, 1.5fr)',
   },
   {
     id: 'views',
     label: 'Views',
     value: (row) => row.views,
     align: 'end',
-    width: 'minmax(5rem, 0.8fr)',
+    width: 'minmax(3.2rem, 0.6fr)',
   },
   {
     id: 'share',
     label: 'Share',
     value: (row) => shareValue(row.views, props.data.summary.external_views),
     align: 'end',
-    width: 'minmax(5rem, 0.8fr)',
+    width: 'minmax(3.2rem, 0.6fr)',
   },
   {
     id: 'visitors',
     label: 'Visitors',
     value: (row) => trackedCount(row.visitors),
     align: 'end',
-    width: 'minmax(5rem, 0.8fr)',
+    width: 'minmax(3.2rem, 0.6fr)',
   },
   {
     id: 'time',
     label: 'Avg. time',
     value: (row) => finiteValue(row.avg_engaged_seconds),
     align: 'end',
-    width: 'minmax(5.5rem, 0.9fr)',
+    width: 'minmax(4rem, 0.75fr)',
   },
 ];
 
@@ -174,20 +200,20 @@ const referrerColumns: GridColumn<ReferrerRow>[] = [
     label: 'Website or app',
     value: (row) => row.name,
     searchValue: (row) => `${row.name} ${channelName(row.channel)} ${row.channel}`,
-    width: 'minmax(12rem, 1.8fr)',
+    width: 'minmax(8.5rem, 1.5fr)',
   },
   {
     id: 'channel',
     label: 'Channel',
     value: (row) => channelName(row.channel),
-    width: 'minmax(8rem, 1fr)',
+    width: 'minmax(5rem, 0.9fr)',
   },
   {
     id: 'views',
     label: 'Views',
     value: (row) => row.views,
     align: 'end',
-    width: 'minmax(5rem, 0.75fr)',
+    width: 'minmax(3.5rem, 0.6fr)',
   },
   {
     id: 'new',
@@ -195,7 +221,7 @@ const referrerColumns: GridColumn<ReferrerRow>[] = [
     value: (row) => (canCompare.value ? row.previous_views : null),
     searchValue: (row) => (canCompare.value && row.previous_views === 0 ? 'new' : String(row.previous_views)),
     align: 'end',
-    width: 'minmax(7rem, 0.9fr)',
+    width: 'minmax(4.5rem, 0.8fr)',
     sortable: false,
   },
 ];
@@ -206,28 +232,28 @@ const campaignColumns: GridColumn<CampaignRow>[] = [
     label: 'Source',
     value: (row) => row.source,
     searchValue: campaignSearchValue,
-    width: 'minmax(8rem, 1.2fr)',
+    width: 'minmax(6rem, 1fr)',
   },
   {
     id: 'medium',
     label: 'Medium',
     value: (row) => row.medium,
     searchValue: campaignSearchValue,
-    width: 'minmax(8rem, 1.2fr)',
+    width: 'minmax(6rem, 1fr)',
   },
   {
     id: 'campaign',
     label: 'Campaign',
     value: (row) => row.campaign,
     searchValue: campaignSearchValue,
-    width: 'minmax(10rem, 1.5fr)',
+    width: 'minmax(8rem, 1.3fr)',
   },
   {
     id: 'views',
     label: 'Views',
     value: (row) => row.views,
     align: 'end',
-    width: 'minmax(5rem, 0.8fr)',
+    width: 'minmax(3.5rem, 0.6fr)',
   },
 ];
 
@@ -376,217 +402,249 @@ function onSourceTabKeydown(event: KeyboardEvent): void {
   }
 }
 
-function filterPage(row: PageBreakdown): void {
-  emit('filter', { page: row.slug });
+function forwardFilter(patch: Record<string, string | null>): void {
+  emit('filter', patch);
 }
 
-function filterChannel(row: ChannelRow): void {
-  emit('filter', { channel: row.channel, referrer: null });
+function queryValue(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
 }
 
-function filterReferrer(row: ReferrerRow): void {
-  emit('filter', { channel: row.channel, referrer: row.name });
+function rowViews(row: { views: number }): number {
+  return row.views;
 }
 </script>
 
 <template>
-  <section class="panel acquisition-panel" aria-label="Acquisition">
-    <h2 class="section-title"><TrendingUp :size="18" aria-hidden="true" /> Acquisition</h2>
+  <section class="acquisition-section" aria-labelledby="acquisition-heading">
+    <h2 id="acquisition-heading" class="section-title">
+      <ArrowTrendingUpIcon class="size-[18px] shrink-0" aria-hidden="true" />
+      Acquisition
+    </h2>
 
-    <section class="acquisition-list" aria-labelledby="pages-heading">
-      <div class="acquisition-list-heading">
-        <div>
-          <h3 id="pages-heading" class="section-title"><FileText :size="16" aria-hidden="true" /> Pages</h3>
-          <p class="muted acquisition-scope">{{ pageScope }}</p>
-        </div>
-        <div class="tabs" role="tablist" aria-label="Page list" @keydown="onPageTabKeydown">
-          <button
-            id="page-tab-all"
-            class="tab"
-            type="button"
-            role="tab"
-            aria-controls="page-tabpanel"
-            :aria-selected="pageMode === 'all'"
-            :tabindex="pageMode === 'all' ? 0 : -1"
-            @click="setPageMode('all')"
-          >
-            All pages
-          </button>
-          <button
-            id="page-tab-entry"
-            class="tab"
-            type="button"
-            role="tab"
-            aria-controls="page-tabpanel"
-            :aria-selected="pageMode === 'entry'"
-            :tabindex="pageMode === 'entry' ? 0 : -1"
-            @click="setPageMode('entry')"
-          >
-            Entry pages
-          </button>
-        </div>
-      </div>
-
-      <div id="page-tabpanel" role="tabpanel" :aria-labelledby="`page-tab-${pageMode}`">
-        <AnalyticsGrid
-          :rows="pageRows"
-          :columns="pageColumns"
-          :initial-sort="pageSort"
-          label="pages"
-          :empty-text="
-            pageMode === 'entry' ? 'No visits began on a page in this period.' : 'No page views in this period.'
-          "
-        >
-          <template #cell-path="{ row }">
-            <button class="acquisition-link" type="button" :title="`Show only ${row.path}`" @click="filterPage(row)">
-              {{ row.path }}
+    <div class="acquisition-layout">
+      <section class="panel acquisition-card" aria-labelledby="pages-heading">
+        <div class="acquisition-list-heading">
+          <div>
+            <h3 id="pages-heading" class="section-title">
+              <DocumentTextIcon class="size-4 shrink-0" aria-hidden="true" />
+              Pages
+            </h3>
+            <p class="muted acquisition-scope">{{ pageScope }}</p>
+          </div>
+          <div class="tabs" role="tablist" aria-label="Page list" @keydown="onPageTabKeydown">
+            <button
+              id="page-tab-all"
+              class="tab"
+              type="button"
+              role="tab"
+              aria-controls="page-tabpanel"
+              :aria-selected="pageMode === 'all'"
+              :tabindex="pageMode === 'all' ? 0 : -1"
+              @click="setPageMode('all')"
+            >
+              All pages
             </button>
-          </template>
-          <template #cell-visitors="{ value }">{{ value ?? '—' }}</template>
-          <template #cell-change="{ row }">
-            <span :class="{ 'acquisition-new': pageChangeValue(row) === Number.POSITIVE_INFINITY }">
-              {{ pageChangeText(row) }}
-            </span>
-          </template>
-          <template #cell-time="{ value }">{{ formatDuration(value) }}</template>
-          <template #cell-scroll="{ value }">{{ formatScroll(value) }}</template>
-          <template #cell-likes="{ value }">
-            <span class="acquisition-likes"><Heart :size="13" aria-hidden="true" /> {{ value ?? '—' }}</span>
-          </template>
-        </AnalyticsGrid>
-      </div>
-    </section>
-
-    <section class="acquisition-list" aria-labelledby="sources-heading">
-      <div class="acquisition-list-heading">
-        <div>
-          <h3 id="sources-heading" class="section-title"><Radio :size="16" aria-hidden="true" /> Sources</h3>
-          <p class="muted acquisition-scope">{{ sourceScope }}</p>
+            <button
+              id="page-tab-entry"
+              class="tab"
+              type="button"
+              role="tab"
+              aria-controls="page-tabpanel"
+              :aria-selected="pageMode === 'entry'"
+              :tabindex="pageMode === 'entry' ? 0 : -1"
+              @click="setPageMode('entry')"
+            >
+              Entry pages
+            </button>
+          </div>
         </div>
-        <div class="tabs" role="tablist" aria-label="Source list" @keydown="onSourceTabKeydown">
-          <button
-            id="source-tab-channels"
-            class="tab"
-            type="button"
-            role="tab"
-            aria-controls="source-tabpanel"
-            :aria-selected="sourceMode === 'channels'"
-            :tabindex="sourceMode === 'channels' ? 0 : -1"
-            @click="setSourceMode('channels')"
-          >
-            Channels
-          </button>
-          <button
-            id="source-tab-referrers"
-            class="tab"
-            type="button"
-            role="tab"
-            aria-controls="source-tabpanel"
-            :aria-selected="sourceMode === 'referrers'"
-            :tabindex="sourceMode === 'referrers' ? 0 : -1"
-            @click="setSourceMode('referrers')"
-          >
-            Websites &amp; apps
-          </button>
-          <button
-            id="source-tab-campaigns"
-            class="tab"
-            type="button"
-            role="tab"
-            aria-controls="source-tabpanel"
-            :aria-selected="sourceMode === 'campaigns'"
-            :tabindex="sourceMode === 'campaigns' ? 0 : -1"
-            @click="setSourceMode('campaigns')"
-          >
-            Campaigns
-          </button>
-        </div>
-      </div>
 
-      <div id="source-tabpanel" role="tabpanel" :aria-labelledby="`source-tab-${sourceMode}`">
-        <template v-if="sourceMode === 'channels'">
+        <div id="page-tabpanel" role="tabpanel" :aria-labelledby="`page-tab-${pageMode}`">
           <AnalyticsGrid
-            :rows="sourceRows as ChannelRow[]"
-            :columns="channelColumns"
-            :initial-sort="channelSort"
-            label="channels"
-            empty-text="No external visits in this period."
+            :rows="pageRows"
+            :columns="pageColumns"
+            :initial-sort="pageSort"
+            :row-fill="rowViews"
+            label="pages"
+            :empty-text="
+              pageMode === 'entry' ? 'No visits began on a page in this period.' : 'No page views in this period.'
+            "
           >
-            <template #cell-channel="{ row }">
-              <button class="acquisition-link" type="button" @click="filterChannel(row)">
-                {{ channelName(row.channel) }}
-              </button>
+            <template #cell-path="{ row }">
+              <span class="acquisition-value">{{ row.path }}</span>
+              <RowActions
+                kind="page"
+                :value="row.slug"
+                :label="row.path"
+                :filters="filterState"
+                @filter="forwardFilter"
+              />
             </template>
-            <template #cell-share="{ value }">{{ formatShare(value) }}</template>
             <template #cell-visitors="{ value }">{{ value ?? '—' }}</template>
+            <template #cell-change="{ row }">
+              <span :class="{ 'acquisition-new': pageChangeValue(row) === Number.POSITIVE_INFINITY }">
+                {{ pageChangeText(row) }}
+              </span>
+            </template>
             <template #cell-time="{ value }">{{ formatDuration(value) }}</template>
-          </AnalyticsGrid>
-        </template>
-
-        <template v-else-if="sourceMode === 'referrers'">
-          <AnalyticsGrid
-            :rows="sourceRows as ReferrerRow[]"
-            :columns="referrerColumns"
-            :initial-sort="referrerSort"
-            label="referrers"
-            empty-text="No other website or app sent visitors in this period."
-          >
-            <template #cell-name="{ row }">
-              <button class="acquisition-link" type="button" @click="filterReferrer(row)">
-                {{ row.name }}
-              </button>
-            </template>
-            <template #cell-channel="{ row }">{{ channelName(row.channel) }}</template>
-            <template #cell-new="{ row }">
-              <span v-if="canCompare && row.previous_views === 0" class="acquisition-new"> New </span>
-              <span v-else>{{ canCompare ? row.previous_views : '—' }}</span>
+            <template #cell-scroll="{ value }">{{ formatScroll(value) }}</template>
+            <template #cell-likes="{ value }">
+              <span class="acquisition-likes"
+                ><HeartIcon class="size-3 shrink-0" aria-hidden="true" /> {{ value ?? '—' }}</span
+              >
             </template>
           </AnalyticsGrid>
-        </template>
+        </div>
+      </section>
 
-        <template v-else>
-          <p v-if="sourceRows.length === 0" class="campaign-empty">
-            Add tracking tags to links you share, for example
-            <code>?utm_source=newsletter&amp;utm_medium=email&amp;utm_campaign=weekly-update</code>. Visits from those
-            links will appear here.
-          </p>
-          <AnalyticsGrid
-            v-else
-            :rows="sourceRows as CampaignRow[]"
-            :columns="campaignColumns"
-            :initial-sort="campaignSort"
-            label="campaigns"
-            empty-text="No tagged campaign visits in this period."
-          />
-        </template>
-      </div>
-    </section>
+      <section class="panel acquisition-card" aria-labelledby="sources-heading">
+        <div class="acquisition-list-heading">
+          <div>
+            <h3 id="sources-heading" class="section-title">
+              <RadioIcon class="size-4 shrink-0" aria-hidden="true" />
+              Sources
+            </h3>
+            <p class="muted acquisition-scope">{{ sourceScope }}</p>
+          </div>
+          <div class="tabs" role="tablist" aria-label="Source list" @keydown="onSourceTabKeydown">
+            <button
+              id="source-tab-channels"
+              class="tab"
+              type="button"
+              role="tab"
+              aria-controls="source-tabpanel"
+              :aria-selected="sourceMode === 'channels'"
+              :tabindex="sourceMode === 'channels' ? 0 : -1"
+              @click="setSourceMode('channels')"
+            >
+              Channels
+            </button>
+            <button
+              id="source-tab-referrers"
+              class="tab"
+              type="button"
+              role="tab"
+              aria-controls="source-tabpanel"
+              :aria-selected="sourceMode === 'referrers'"
+              :tabindex="sourceMode === 'referrers' ? 0 : -1"
+              @click="setSourceMode('referrers')"
+            >
+              Websites &amp; apps
+            </button>
+            <button
+              id="source-tab-campaigns"
+              class="tab"
+              type="button"
+              role="tab"
+              aria-controls="source-tabpanel"
+              :aria-selected="sourceMode === 'campaigns'"
+              :tabindex="sourceMode === 'campaigns' ? 0 : -1"
+              @click="setSourceMode('campaigns')"
+            >
+              Campaigns
+            </button>
+          </div>
+        </div>
+
+        <div id="source-tabpanel" role="tabpanel" :aria-labelledby="`source-tab-${sourceMode}`">
+          <template v-if="sourceMode === 'channels'">
+            <AnalyticsGrid
+              :rows="sourceRows as ChannelRow[]"
+              :columns="channelColumns"
+              :initial-sort="channelSort"
+              :row-fill="rowViews"
+              label="channels"
+              empty-text="No external visits in this period."
+            >
+              <template #cell-channel="{ row }">
+                <span class="acquisition-value">{{ channelName(row.channel) }}</span>
+                <RowActions
+                  kind="channel"
+                  :value="row.channel"
+                  :label="channelName(row.channel)"
+                  :filters="filterState"
+                  @filter="forwardFilter"
+                />
+              </template>
+              <template #cell-share="{ value }">{{ formatShare(value) }}</template>
+              <template #cell-visitors="{ value }">{{ value ?? '—' }}</template>
+              <template #cell-time="{ value }">{{ formatDuration(value) }}</template>
+            </AnalyticsGrid>
+          </template>
+
+          <template v-else-if="sourceMode === 'referrers'">
+            <AnalyticsGrid
+              :rows="sourceRows as ReferrerRow[]"
+              :columns="referrerColumns"
+              :initial-sort="referrerSort"
+              :row-fill="rowViews"
+              label="referrers"
+              empty-text="No other website or app sent visitors in this period."
+            >
+              <template #cell-name="{ row }">
+                <span class="acquisition-value">{{ row.name }}</span>
+                <RowActions
+                  kind="referrer"
+                  :value="row.name"
+                  :channel="row.channel"
+                  :label="row.name"
+                  :filters="filterState"
+                  @filter="forwardFilter"
+                />
+              </template>
+              <template #cell-channel="{ row }">{{ channelName(row.channel) }}</template>
+              <template #cell-new="{ row }">
+                <span v-if="canCompare && row.previous_views === 0" class="acquisition-new"> New </span>
+                <span v-else>{{ canCompare ? row.previous_views : '—' }}</span>
+              </template>
+            </AnalyticsGrid>
+          </template>
+
+          <template v-else>
+            <p v-if="sourceRows.length === 0" class="campaign-empty">
+              Add tracking tags to links you share, for example
+              <code>?utm_source=newsletter&amp;utm_medium=email&amp;utm_campaign=weekly-update</code>. Visits from those
+              links will appear here.
+            </p>
+            <AnalyticsGrid
+              v-else
+              :rows="sourceRows as CampaignRow[]"
+              :columns="campaignColumns"
+              :initial-sort="campaignSort"
+              :row-fill="rowViews"
+              label="campaigns"
+              empty-text="No tagged campaign visits in this period."
+            />
+          </template>
+        </div>
+      </section>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.acquisition-panel {
+.acquisition-section {
   display: grid;
-  gap: 1.4rem;
+  gap: 0.55rem;
   min-width: 0;
 }
 
-.acquisition-list {
+.acquisition-layout {
   display: grid;
-  gap: 0.7rem;
+  gap: 0.75rem;
   min-width: 0;
 }
 
-.acquisition-list + .acquisition-list {
-  padding-top: 1.25rem;
-  border-top: 1px solid #e2e8f0;
+.acquisition-card {
+  display: grid;
+  align-content: start;
+  gap: 0.65rem;
 }
 
 .acquisition-list-heading {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 1rem;
+  display: grid;
+  gap: 0.5rem;
   min-width: 0;
 }
 
@@ -598,41 +656,76 @@ function filterReferrer(row: ReferrerRow): void {
   margin: 0;
 }
 
-.acquisition-scope {
-  margin: 0.28rem 0 0;
-  font-size: 0.82rem;
+.tabs {
+  display: inline-flex;
+  align-items: stretch;
+  justify-self: start;
+  max-width: 100%;
+  overflow-x: auto;
+  gap: 1px;
+  border-bottom: 1px solid var(--line);
+  scrollbar-width: thin;
 }
 
-.acquisition-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: #2563eb;
-  text-align: left;
-  font: inherit;
+.tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.55rem;
+  padding: 0 0.45rem;
+  border: 1px solid transparent;
+  border-radius: 4px 4px 0 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.74rem;
   font-weight: 550;
-  text-decoration: none;
+  line-height: 1.2;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.acquisition-link:hover {
-  color: #1d4ed8;
-  text-decoration: underline;
-  text-underline-offset: 0.15em;
+.tab:hover {
+  color: var(--ink);
 }
 
-.acquisition-link:focus-visible {
-  outline: 2px solid #2563eb;
-  outline-offset: 3px;
-  border-radius: 2px;
+.tab[aria-selected='true'] {
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  margin-bottom: -1px;
+  border-bottom-color: var(--panel);
+  box-shadow: 0 1px 1px color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+.acquisition-scope {
+  margin: 0.15rem 0 0;
+  font-size: 0.72rem;
+}
+
+.acquisition-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 0.81rem;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  white-space: normal;
 }
 
 .acquisition-new {
   display: inline-flex;
   padding: 0.12rem 0.38rem;
-  border-radius: 999px;
-  background: #eff6ff;
-  color: #1d4ed8;
+  border-radius: 4px;
+  background: var(--blue-wash);
+  color: var(--blue);
   font-size: 0.67rem;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -644,39 +737,47 @@ function filterReferrer(row: ReferrerRow): void {
   align-items: center;
   justify-content: flex-end;
   gap: 0.25rem;
-  color: #64748b;
+  color: var(--muted);
 }
 
 .campaign-empty {
   margin: 0;
-  padding: 1rem;
-  border: 1px dashed #cbd5e1;
-  border-radius: 0.65rem;
-  background: #f8fafc;
-  color: #475569;
-  font-size: 0.9rem;
-  line-height: 1.6;
+  padding: 0.75rem;
+  border: 1px dashed var(--line-strong);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--canvas) 70%, var(--panel));
+  color: var(--muted);
+  font-size: 0.79rem;
+  line-height: 1.5;
 }
 
 .campaign-empty code {
-  padding: 0.1rem 0.3rem;
-  border-radius: 0.3rem;
-  background: #eef2f7;
-  color: #0f172a;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 0.76rem;
+  padding: 0.08rem 0.2rem;
+  border-radius: 3px;
+  background: var(--blue-wash);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.7rem;
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 800px) {
-  .acquisition-list-heading {
-    align-items: flex-start;
-    flex-direction: column;
+@media (min-width: 1280px) {
+  .acquisition-layout {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .acquisition-card {
+    gap: 0.55rem;
   }
 
-  .acquisition-list-heading .tabs {
-    max-width: 100%;
-    overflow-x: auto;
+  .acquisition-list-heading {
+    gap: 0.4rem;
+  }
+
+  .tab {
+    padding-inline: 0.35rem;
   }
 }
 </style>

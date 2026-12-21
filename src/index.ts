@@ -472,12 +472,72 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
     return adminJson({ error: 'Unknown operating system' }, 400);
   }
 
+  const country = parseCountryFilter(url.searchParams.get('country'));
+  if (!country.valid) {
+    return adminJson({ error: 'Unknown country' }, 400);
+  }
+
+  const city = parseCityFilter(url.searchParams.get('city'));
+  if (!city.valid) {
+    return adminJson({ error: 'Unknown city' }, 400);
+  }
+
+  const excludePage = parseBreakdownDimensionFilter(url.searchParams.get('excludePage'));
+  if (!excludePage.valid) {
+    return adminJson({ error: 'Unknown page exclusion' }, 400);
+  }
+
+  const excludeChannel = parseChannelFilter(url.searchParams.get('excludeChannel'));
+  if (!excludeChannel.valid) {
+    return adminJson({ error: 'Unknown channel exclusion' }, 400);
+  }
+
+  const excludeReferrer = parseReferrerExclusion(url.searchParams.get('excludeReferrer'));
+  if (!excludeReferrer.valid) {
+    return adminJson({ error: 'Unknown referrer exclusion' }, 400);
+  }
+
+  const excludeDevice = parseBreakdownDimensionFilter(url.searchParams.get('excludeDevice'));
+  if (!excludeDevice.valid) {
+    return adminJson({ error: 'Unknown device exclusion' }, 400);
+  }
+
+  const excludeBrowser = parseBreakdownDimensionFilter(url.searchParams.get('excludeBrowser'));
+  if (!excludeBrowser.valid) {
+    return adminJson({ error: 'Unknown browser exclusion' }, 400);
+  }
+
+  const excludeOs = parseBreakdownDimensionFilter(url.searchParams.get('excludeOs'));
+  if (!excludeOs.valid) {
+    return adminJson({ error: 'Unknown operating system exclusion' }, 400);
+  }
+
+  const excludeCountry = parseCountryFilter(url.searchParams.get('excludeCountry'));
+  if (!excludeCountry.valid) {
+    return adminJson({ error: 'Unknown country exclusion' }, 400);
+  }
+
+  const excludeCity = parseCityFilter(url.searchParams.get('excludeCity'));
+  if (!excludeCity.valid) {
+    return adminJson({ error: 'Unknown city exclusion' }, 400);
+  }
+
   const filters = {
     channel: channel.value,
     referrer: referrer.value,
     device: device.value,
     browser: browser.value,
     os: os.value,
+    country: country.value,
+    city: city.value,
+    excludePage: excludePage.value,
+    excludeChannel: excludeChannel.value,
+    excludeReferrer: excludeReferrer.value,
+    excludeDevice: excludeDevice.value,
+    excludeBrowser: excludeBrowser.value,
+    excludeOs: excludeOs.value,
+    excludeCountry: excludeCountry.value,
+    excludeCity: excludeCity.value,
   };
 
   const pageParam = parsePageParam(url.searchParams.get('page'));
@@ -524,6 +584,60 @@ function parseBreakdownDimensionFilter(raw: string | null): { value: string | nu
   }
 
   return { value: raw, valid: true };
+}
+
+function parseCountryFilter(raw: string | null): { value: string | null; valid: boolean } {
+  if (raw === null || raw === '') {
+    return { value: null, valid: true };
+  }
+
+  if (raw !== 'Unknown' && !/^[A-Z]{2}$/.test(raw)) {
+    return { value: null, valid: false };
+  }
+
+  return { value: raw, valid: true };
+}
+
+function parseCityFilter(raw: string | null): { value: string | null; valid: boolean } {
+  if (raw === null || raw === '') {
+    return { value: null, valid: true };
+  }
+
+  const colon = raw.indexOf(':');
+  if (colon < 1 || colon === raw.length - 1 || raw.length > 193 || /[\u0000-\u001f\u007f-\u009f]/.test(raw)) {
+    return { value: null, valid: false };
+  }
+
+  const country = parseCountryFilter(raw.slice(0, colon));
+  const city = raw.slice(colon + 1);
+  if (!country.valid || country.value === null || city.length > 128) {
+    return { value: null, valid: false };
+  }
+
+  return { value: raw, valid: true };
+}
+
+function parseReferrerExclusion(raw: string | null): { value: string | null; valid: boolean } {
+  if (raw === null || raw === '') {
+    return { value: null, valid: true };
+  }
+
+  const colon = raw.indexOf(':');
+  if (colon < 1 || colon === raw.length - 1 || raw.length > 262) {
+    return { value: null, valid: false };
+  }
+
+  const channel = parseChannelFilter(raw.slice(0, colon));
+  if (!channel.valid || channel.value === null) {
+    return { value: null, valid: false };
+  }
+
+  const referrer = parseReferrerFilter(raw.slice(colon + 1), channel.value);
+  if (!referrer.valid || referrer.value === null) {
+    return { value: null, valid: false };
+  }
+
+  return { value: `${channel.value}:${referrer.value}`, valid: true };
 }
 
 async function routeAdmin(

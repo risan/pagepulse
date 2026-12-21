@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { Building2, ExternalLink, Plus } from 'lucide-vue-next';
+import { ArrowTopRightOnSquareIcon, BuildingOffice2Icon, PlusIcon } from '@heroicons/vue/24/outline';
 import type { Site } from '../src/types';
 import AnalyticsGrid from './components/AnalyticsGrid.vue';
 import SiteInstallDialog from './components/SiteInstallDialog.vue';
@@ -98,7 +98,7 @@ function externalUrl(site: Site): string {
 
 <template>
   <section class="panel sites-panel" aria-label="Sites">
-    <h2 class="section-title"><Building2 :size="18" aria-hidden="true" /> Sites</h2>
+    <h2 class="section-title"><BuildingOffice2Icon class="size-[18px] shrink-0" aria-hidden="true" /> Sites</h2>
 
     <form class="sites-form" @submit.prevent="addSite">
       <label class="sites-field">
@@ -119,7 +119,7 @@ function externalUrl(site: Site): string {
         <input v-model.trim="name" type="text" name="name" maxlength="64" autocomplete="off" placeholder="My blog" />
       </label>
       <button class="btn btn-primary sites-add-button" type="submit" :disabled="submitting">
-        <Plus :size="16" aria-hidden="true" />
+        <PlusIcon class="size-4 shrink-0" aria-hidden="true" />
         {{ submitting ? 'Adding…' : 'Add site' }}
       </button>
     </form>
@@ -138,7 +138,7 @@ function externalUrl(site: Site): string {
       <template #cell-domain="{ row }">
         <a class="site-domain-link" :href="externalUrl(row)" target="_blank" rel="noopener noreferrer">
           {{ row.domain }}
-          <ExternalLink :size="13" aria-hidden="true" />
+          <ArrowTopRightOnSquareIcon class="size-[13px] shrink-0" aria-hidden="true" />
         </a>
       </template>
       <template #cell-actions="{ row }">
@@ -153,9 +153,13 @@ function externalUrl(site: Site): string {
 
 <style scoped>
 .sites-panel {
+  --sites-accent: #0f766e;
+
   display: grid;
-  gap: 1rem;
+  gap: 0.8rem;
   min-width: 0;
+  padding: 0.9rem;
+  border-radius: 6px;
 }
 
 .sites-panel > .section-title {
@@ -166,47 +170,58 @@ function externalUrl(site: Site): string {
   display: grid;
   grid-template-columns: minmax(12rem, 1.25fr) minmax(12rem, 1fr) auto;
   align-items: end;
-  gap: 0.75rem;
-  padding: 0.85rem;
-  border: 1px solid #e2e8f0;
-  border-radius: 0.7rem;
-  background: #f8fafc;
+  gap: 0.6rem;
+  padding: 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #f6f8fb;
 }
 
 .sites-field {
   display: grid;
-  gap: 0.35rem;
+  gap: 0.3rem;
   min-width: 0;
-  color: #475569;
-  font-size: 0.76rem;
+  color: var(--ink);
+  font-size: 0.75rem;
   font-weight: 600;
 }
 
 .sites-field input {
   width: 100%;
-  min-height: 2.35rem;
-  padding: 0.5rem 0.65rem;
-  border: 1px solid #cbd5e1;
-  border-radius: 0.5rem;
+  min-height: 2.25rem;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
   outline: 0;
   background: #fff;
-  color: #0f172a;
+  color: var(--ink);
   font: inherit;
   font-weight: 400;
 }
 
 .sites-field input:focus {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgb(37 99 235 / 12%);
+  border-color: var(--sites-accent);
+  box-shadow: 0 0 0 3px rgb(15 118 110 / 12%);
 }
 
 .sites-add-button {
   display: inline-flex;
-  min-height: 2.35rem;
+  min-height: 2.25rem;
   align-items: center;
   justify-content: center;
-  gap: 0.35rem;
+  gap: 0.3rem;
+  padding: 0.4rem 0.65rem;
+  border-color: var(--sites-accent);
+  border-radius: 6px;
+  background: var(--sites-accent);
+  color: #fff;
   white-space: nowrap;
+}
+
+.sites-add-button:hover:not(:disabled) {
+  border-color: #0b625c;
+  background: #0b625c;
+  color: #fff;
 }
 
 .sites-add-button:disabled {
@@ -217,7 +232,7 @@ function externalUrl(site: Site): string {
 .sites-message,
 .sites-help {
   margin: 0;
-  font-size: 0.8rem;
+  font-size: 0.75rem;
 }
 
 .sites-message.is-error {
@@ -232,20 +247,20 @@ function externalUrl(site: Site): string {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  color: #2563eb;
+  color: var(--sites-accent);
   font-weight: 550;
   text-decoration: none;
 }
 
 .site-domain-link:hover {
-  color: #1d4ed8;
+  color: #0b625c;
   text-decoration: underline;
   text-underline-offset: 0.15em;
 }
 
 .site-domain-link:focus-visible,
 .site-view-button:focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 2px solid var(--sites-accent);
   outline-offset: 2px;
 }
 
@@ -257,8 +272,9 @@ function externalUrl(site: Site): string {
 }
 
 .site-view-button {
-  padding: 0.35rem 0.5rem;
-  color: #2563eb;
+  padding: 0.3rem 0.45rem;
+  border-radius: 6px;
+  color: var(--sites-accent);
   font-size: 0.73rem;
   white-space: nowrap;
 }

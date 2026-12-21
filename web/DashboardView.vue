@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { defineAsyncComponent } from 'vue';
 import Stats from './Stats.vue';
 import Overview from './Overview.vue';
 import Acquisition from './Acquisition.vue';
 import Engagement from './Engagement.vue';
-import Audience from './Audience.vue';
 import type { Breakdown } from '../src/types';
+
+const Audience = defineAsyncComponent(() => import('./Audience.vue'));
 
 defineProps<{
   data: Breakdown;

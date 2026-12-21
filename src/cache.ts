@@ -24,6 +24,16 @@ export function breakdownCacheKey(
     device: filters.device ?? '',
     browser: filters.browser ?? '',
     os: filters.os ?? '',
+    country: filters.country ?? '',
+    city: filters.city ?? '',
+    excludePage: filters.excludePage ?? '',
+    excludeChannel: filters.excludeChannel ?? '',
+    excludeReferrer: filters.excludeReferrer ?? '',
+    excludeDevice: filters.excludeDevice ?? '',
+    excludeBrowser: filters.excludeBrowser ?? '',
+    excludeOs: filters.excludeOs ?? '',
+    excludeCountry: filters.excludeCountry ?? '',
+    excludeCity: filters.excludeCity ?? '',
   });
   return new Request(`${origin}/dashboard/api/breakdown/cache/${BREAKDOWN_CACHE_VERSION}?${query.toString()}`);
 }

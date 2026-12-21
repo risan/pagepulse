@@ -26,6 +26,7 @@ interface Seed {
   group?: string;
   utm?: [string, string | null, string | null];
   country?: string | null;
+  city?: string | null;
   device?: string;
   browser?: string;
   os?: string;
@@ -41,9 +42,9 @@ async function seed(rows: Seed[]): Promise<void> {
   await env.DB.batch(
     rows.map((row) =>
       env.DB.prepare(
-        `INSERT INTO events (site, type, slug, path, referrer, source_group, country, browser, os, device,
+        `INSERT INTO events (site, type, slug, path, referrer, source_group, country, city, browser, os, device,
           visitor_hash, value, engaged_ms, scroll_depth, utm_source, utm_medium, utm_campaign, created_at)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)`,
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)`,
       ).bind(
         row.site ?? 'example.com',
         row.type ?? 'view',
@@ -52,6 +53,7 @@ async function seed(rows: Seed[]): Promise<void> {
         row.referrer ?? 'direct',
         row.group ?? 'direct',
         row.country === undefined ? 'ID' : row.country,
+        row.city === undefined ? null : row.city,
         row.browser ?? 'Chrome',
         row.os ?? 'Windows',
         row.device ?? 'desktop',
@@ -83,6 +85,16 @@ async function purgeCachedBreakdown(query: string): Promise<void> {
       device: params.get('device'),
       browser: params.get('browser'),
       os: params.get('os'),
+      country: params.get('country'),
+      city: params.get('city'),
+      excludePage: params.get('excludePage'),
+      excludeChannel: params.get('excludeChannel') as BreakdownFilters['excludeChannel'],
+      excludeReferrer: params.get('excludeReferrer'),
+      excludeDevice: params.get('excludeDevice'),
+      excludeBrowser: params.get('excludeBrowser'),
+      excludeOs: params.get('excludeOs'),
+      excludeCountry: params.get('excludeCountry'),
+      excludeCity: params.get('excludeCity'),
     },
   );
   await caches.default.delete(key);
@@ -1026,6 +1038,7 @@ describe('all-time and source filters', () => {
       slug: 'country-' + index,
       hash: 'country-' + index,
       country,
+      city: 'City ' + country,
       device: 'tablet',
     }));
     await seed([
@@ -1037,12 +1050,37 @@ describe('all-time and source filters', () => {
         group: 'search',
         referrer: 'google.com',
         country: 'US',
+        city: 'Boston',
         device: 'desktop',
         browser: 'Chrome',
         os: 'Windows',
       },
       {
         at: '2026-12-20 11:02:00',
+        slug: 'target',
+        hash: 'target-canada',
+        group: 'search',
+        referrer: 'google.com',
+        country: 'CA',
+        city: 'Boston',
+        device: 'desktop',
+        browser: 'Chrome',
+        os: 'Windows',
+      },
+      {
+        at: '2026-12-20 11:03:00',
+        slug: 'target',
+        hash: 'target-seattle',
+        group: 'search',
+        referrer: 'google.com',
+        country: 'US',
+        city: 'Seattle',
+        device: 'desktop',
+        browser: 'Chrome',
+        os: 'Windows',
+      },
+      {
+        at: '2026-12-20 11:04:00',
         slug: 'target',
         hash: 'target-social',
         group: 'social',
@@ -1053,7 +1091,7 @@ describe('all-time and source filters', () => {
         os: 'Windows',
       },
       {
-        at: '2026-12-20 11:03:00',
+        at: '2026-12-20 11:05:00',
         slug: 'other-browser',
         hash: 'other-browser',
         group: 'campaign',
@@ -1064,7 +1102,7 @@ describe('all-time and source filters', () => {
         os: 'Other',
       },
       {
-        at: '2026-12-20 11:04:00',
+        at: '2026-12-20 11:06:00',
         slug: 'mobile-page',
         hash: 'mobile',
         group: 'search',
@@ -1075,7 +1113,7 @@ describe('all-time and source filters', () => {
         os: 'iOS',
       },
       {
-        at: '2026-12-20 11:05:00',
+        at: '2026-12-20 11:07:00',
         type: 'like',
         slug: 'target',
         group: 'direct',
@@ -1094,11 +1132,15 @@ describe('all-time and source filters', () => {
     const osOther = await breakdown('site=example.com&period=7d&os=Other');
     const desktop = await breakdown('site=example.com&period=7d&device=desktop');
     const composed = await breakdown(
-      'site=example.com&period=7d&page=target&channel=search&referrer=Google&device=desktop&browser=Chrome&os=Windows',
+      'site=example.com&period=7d&page=target&channel=search&referrer=Google&device=desktop&browser=Chrome&os=Windows&country=US&city=US%3ABoston',
     );
 
     expect(all.countries).toHaveLength(11);
     expect(all.countries.map(({ code }) => code)).toContain('SG');
+    expect(all.cities.length).toBeGreaterThan(10);
+    expect(all.cities).toContainEqual({ city: 'City SG', country: 'SG', views: 1 });
+    expect(all.cities).toContainEqual({ city: 'Boston', country: 'US', views: 1 });
+    expect(all.cities).toContainEqual({ city: 'Boston', country: 'CA', views: 1 });
     expect(mobile.summary.views).toBe(1);
     expect(mobile.pages.map(({ slug }) => slug)).toEqual(['mobile-page']);
     expect(mobile.devices).toEqual([{ name: 'mobile', views: 1, timed_views: 0, avg_engaged_seconds: null }]);
@@ -1106,7 +1148,7 @@ describe('all-time and source filters', () => {
     expect(browserOther.browsers).toEqual([{ name: 'Other', views: 1 }]);
     expect(osOther.summary.views).toBe(1);
     expect(osOther.operating_systems).toEqual([{ name: 'Other', views: 1 }]);
-    expect(desktop.summary).toMatchObject({ views: 2, likes: 3 });
+    expect(desktop.summary).toMatchObject({ views: 4, likes: 3 });
     expect(composed.summary).toMatchObject({ views: 1, likes: 0 });
     expect(composed.pages.map(({ slug }) => slug)).toEqual(['target']);
     expect(composed.channels.map(({ channel }) => channel)).toEqual(['search']);
@@ -1114,6 +1156,185 @@ describe('all-time and source filters', () => {
     expect(composed.devices.map(({ name }) => name)).toEqual(['desktop']);
     expect(composed.browsers.map(({ name }) => name)).toEqual(['Chrome']);
     expect(composed.operating_systems.map(({ name }) => name)).toEqual(['Windows']);
+    expect(composed.countries).toEqual([{ code: 'US', views: 1 }]);
+    expect(composed.cities).toEqual([{ city: 'Boston', country: 'US', views: 1 }]);
+  });
+
+  it('applies every report exclusion and exact referrer pairs, including unknown geography', async () => {
+    await seed([
+      {
+        at: '2026-12-20 11:00:00',
+        slug: 'keep-direct',
+        hash: 'keep-direct',
+        group: 'direct',
+        referrer: 'direct',
+        country: 'US',
+        city: 'Boston',
+      },
+      {
+        at: '2026-12-20 11:01:00',
+        slug: 'blocked-page',
+        hash: 'blocked-page',
+        group: 'search',
+        referrer: 'google.com',
+        country: 'US',
+        city: 'Boston',
+      },
+      {
+        at: '2026-12-20 11:02:00',
+        slug: 'internal-page',
+        hash: 'internal-page',
+        group: 'internal',
+        referrer: 'example.com',
+        country: 'US',
+        city: 'Boston',
+      },
+      {
+        at: '2026-12-20 11:03:00',
+        slug: 'search-google',
+        hash: 'search-google',
+        group: 'search',
+        referrer: 'google.com',
+        country: 'US',
+        city: 'Boston',
+      },
+      {
+        at: '2026-12-20 11:04:00',
+        slug: 'campaign-google',
+        hash: 'campaign-google',
+        group: 'campaign',
+        referrer: 'Google',
+        country: 'US',
+        city: 'Boston',
+      },
+      {
+        at: '2026-12-20 11:05:00',
+        slug: 'mobile-page',
+        hash: 'mobile-page',
+        group: 'social',
+        referrer: 'reddit.com',
+        country: 'US',
+        city: 'Boston',
+        device: 'mobile',
+        browser: 'Safari',
+        os: 'iOS',
+      },
+      {
+        at: '2026-12-20 11:06:00',
+        slug: 'firefox-page',
+        hash: 'firefox-page',
+        group: 'social',
+        referrer: 'reddit.com',
+        country: 'US',
+        city: 'Boston',
+        device: 'tablet',
+        browser: 'Firefox',
+        os: 'Windows',
+      },
+      {
+        at: '2026-12-20 11:07:00',
+        slug: 'linux-page',
+        hash: 'linux-page',
+        group: 'social',
+        referrer: 'reddit.com',
+        country: 'US',
+        city: 'Boston',
+        device: 'desktop',
+        browser: 'Chrome',
+        os: 'Linux',
+      },
+      {
+        at: '2026-12-20 11:08:00',
+        slug: 'canada-page',
+        hash: 'canada-page',
+        group: 'social',
+        referrer: 'reddit.com',
+        country: 'CA',
+        city: 'Boston',
+      },
+      {
+        at: '2026-12-20 11:09:00',
+        slug: 'seattle-page',
+        hash: 'seattle-page',
+        group: 'social',
+        referrer: 'reddit.com',
+        country: 'US',
+        city: 'Seattle',
+      },
+      {
+        at: '2026-12-20 11:10:00',
+        slug: 'unknown-page',
+        hash: 'unknown-page',
+        group: 'social',
+        referrer: 'reddit.com',
+        country: null,
+        city: null,
+        device: 'tablet',
+        browser: 'Other',
+        os: 'Other',
+      },
+      {
+        at: '2026-12-20 11:11:00',
+        type: 'like',
+        slug: 'keep-direct',
+        hash: 'keep-direct-like',
+        value: 7,
+        group: 'direct',
+        referrer: 'direct',
+        country: 'US',
+        city: 'Boston',
+      },
+      {
+        at: '2026-12-10 11:00:00',
+        slug: 'blocked-page',
+        hash: 'previous-blocked-page',
+        group: 'search',
+        referrer: 'google.com',
+        country: 'US',
+        city: 'Boston',
+      },
+      {
+        at: '2026-12-11 11:00:00',
+        slug: 'campaign-google',
+        hash: 'previous-campaign-google',
+        group: 'campaign',
+        referrer: 'Google',
+        country: 'US',
+        city: 'Boston',
+      },
+    ]);
+
+    const filtered = await breakdown(
+      'site=example.com&period=7d&excludePage=blocked-page&excludeChannel=internal&excludeReferrer=search%3AGoogle&excludeDevice=mobile&excludeBrowser=Firefox&excludeOs=Linux&excludeCountry=CA&excludeCity=US%3ASeattle',
+    );
+    const unknownExcluded = await breakdown(
+      'site=example.com&period=7d&excludeCountry=Unknown&excludeCity=Unknown%3AUnknown',
+    );
+    const unknownIncluded = await breakdown('site=example.com&period=7d&country=Unknown&city=Unknown%3AUnknown');
+
+    expect(filtered.summary).toMatchObject({ views: 3, visitors: 3, likes: 0 });
+    expect(filtered.previous.views).toBe(1);
+    expect(filtered.pages).toContainEqual(expect.objectContaining({ slug: 'campaign-google', previous_views: 1 }));
+    expect(filtered.pages.map(({ slug }) => slug)).toEqual(['campaign-google', 'keep-direct', 'unknown-page']);
+    expect(filtered.channels.map(({ channel }) => channel)).toEqual(['campaign', 'direct', 'social']);
+    expect(filtered.channels).toContainEqual(expect.objectContaining({ channel: 'campaign', previous_views: 1 }));
+    expect(filtered.referrers).toContainEqual({ name: 'Google', channel: 'campaign', views: 1, previous_views: 1 });
+    expect(filtered.referrers).not.toContainEqual(expect.objectContaining({ name: 'Google', channel: 'search' }));
+    expect(filtered.countries).toEqual([
+      { code: 'US', views: 2 },
+      { code: 'Unknown', views: 1 },
+    ]);
+    expect(filtered.cities).toContainEqual({ city: 'Boston', country: 'US', views: 2 });
+    expect(filtered.cities).toContainEqual({ city: 'Unknown', country: 'Unknown', views: 1 });
+    expect(filtered.devices.map(({ name }) => name)).toEqual(['desktop', 'tablet']);
+    expect(filtered.browsers.map(({ name }) => name)).toEqual(['Chrome', 'Other']);
+    expect(filtered.operating_systems.map(({ name }) => name)).toEqual(['Windows', 'Other']);
+    expect(filtered.series.points.reduce((views, point) => views + point.views, 0)).toBe(3);
+    expect(filtered.series.previous.reduce((views, point) => views + point.views, 0)).toBe(1);
+    expect(unknownExcluded.summary.views).toBe(10);
+    expect(unknownExcluded.pages.map(({ slug }) => slug)).not.toContain('unknown-page');
+    expect(unknownIncluded.summary.views).toBe(1);
+    expect(unknownIncluded.pages.map(({ slug }) => slug)).toEqual(['unknown-page']);
   });
 
   it('rejects oversized or control-character dimension filters', async () => {
@@ -1122,6 +1343,12 @@ describe('all-time and source filters', () => {
       `site=example.com&device=${tooLong}`,
       'site=example.com&browser=Chrome%00',
       'site=example.com&os=Windows%7F',
+      'site=example.com&country=USA',
+      'site=example.com&city=Boston',
+      'site=example.com&city=US%3A',
+      'site=example.com&excludeCountry=US%0A',
+      'site=example.com&excludeCity=US%3A',
+      'site=example.com&excludeReferrer=not-a-channel%3AGoogle',
     ];
 
     for (const query of invalidQueries) {

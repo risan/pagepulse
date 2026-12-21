@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Download, X } from 'lucide-vue-next';
+import { ArrowDownTrayIcon, XMarkIcon } from '@heroicons/vue/24/outline';
 import { computed, onMounted, ref, watch } from 'vue';
 import { csvText } from '../chart-logic';
 
@@ -71,77 +71,220 @@ onMounted(() => syncDialog(props.open));
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
-    class="m-auto max-h-[88vh] w-[min(94vw,72rem)] rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/40"
-    :aria-labelledby="titleId"
-    @close="onClose"
-    @click.self="closeDialog"
-  >
-    <div class="flex items-start justify-between gap-6 border-b border-slate-200 px-5 py-4 sm:px-6">
+  <dialog ref="dialog" class="chart-data-dialog" :aria-labelledby="titleId" @close="onClose" @click.self="closeDialog">
+    <div class="chart-data-heading">
       <div>
-        <h2 :id="titleId" class="text-base font-semibold tracking-tight text-slate-900">{{ title }}</h2>
-        <p class="mt-1 text-sm text-slate-500">{{ rows.length.toLocaleString('en-US') }} rows</p>
+        <h2 :id="titleId" class="chart-data-title">{{ title }}</h2>
+        <p class="chart-data-count">{{ rows.length.toLocaleString('en-US') }} rows</p>
       </div>
-      <button
-        type="button"
-        class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-        aria-label="Close data table"
-        @click="closeDialog"
-      >
-        <X :size="17" aria-hidden="true" />
+      <button type="button" class="chart-data-icon-button" aria-label="Close data table" @click="closeDialog">
+        <XMarkIcon class="size-[18px]" aria-hidden="true" />
       </button>
     </div>
 
-    <div class="max-h-[calc(88vh-9rem)] overflow-auto px-5 py-4 sm:px-6">
-      <table class="w-full min-w-max border-collapse text-left text-sm">
+    <div class="chart-data-table-wrap">
+      <table class="chart-data-table">
         <caption class="sr-only">
           {{ title }}
           data
         </caption>
-        <thead class="sticky top-0 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+        <thead>
           <tr>
-            <th
-              v-for="header in headers"
-              :key="header"
-              scope="col"
-              class="border-b border-slate-200 px-3 py-2.5 font-medium"
-            >
+            <th v-for="header in headers" :key="header" scope="col" class="chart-data-table-header">
               {{ header }}
             </th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(row, rowIndex) in rows" :key="rowIndex" class="even:bg-slate-50/70">
-            <td
-              v-for="(cell, cellIndex) in row"
-              :key="cellIndex"
-              class="border-b border-slate-100 px-3 py-2.5 text-slate-700"
-            >
+          <tr v-for="(row, rowIndex) in rows" :key="rowIndex">
+            <td v-for="(cell, cellIndex) in row" :key="cellIndex" class="chart-data-table-cell">
               {{ cell ?? '—' }}
             </td>
           </tr>
           <tr v-if="rows.length === 0">
-            <td :colspan="Math.max(headers.length, 1)" class="px-3 py-8 text-center text-slate-500">
-              No data for this period.
-            </td>
+            <td :colspan="Math.max(headers.length, 1)" class="chart-data-empty">No data for this period.</td>
           </tr>
         </tbody>
       </table>
     </div>
 
-    <div
-      class="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-slate-50/70 px-5 py-3 sm:px-6"
-    >
-      <button
-        type="button"
-        class="inline-flex min-h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-        @click="downloadCsv"
-      >
-        <Download :size="15" aria-hidden="true" />
+    <div class="chart-data-footer">
+      <button type="button" class="chart-data-button" @click="downloadCsv">
+        <ArrowDownTrayIcon class="size-4 shrink-0" aria-hidden="true" />
         Download CSV
       </button>
-      <button type="button" class="btn btn-primary min-h-9 px-4" @click="closeDialog">Done</button>
+      <button type="button" class="chart-data-button chart-data-button-primary" @click="closeDialog">Done</button>
     </div>
   </dialog>
 </template>
+
+<style scoped>
+.chart-data-dialog {
+  --chart-accent: #0f766e;
+
+  width: min(94vw, 72rem);
+  max-height: 88vh;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 24px 60px rgb(23 32 51 / 22%);
+}
+
+.chart-data-dialog:not([open]) {
+  display: none;
+}
+
+.chart-data-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.chart-data-dialog::backdrop {
+  background: rgb(23 32 51 / 45%);
+}
+
+.chart-data-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.8rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.chart-data-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+.chart-data-count {
+  margin: 0.2rem 0 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.chart-data-icon-button {
+  display: inline-flex;
+  width: 2rem;
+  height: 2rem;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chart-data-icon-button:hover {
+  border-color: var(--line);
+  background: #f6f8fb;
+  color: var(--chart-accent);
+}
+
+.chart-data-table-wrap {
+  max-height: calc(88vh - 8rem);
+  overflow: auto;
+  padding: 0.5rem 1rem;
+}
+
+.chart-data-table {
+  width: 100%;
+  min-width: max-content;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.8rem;
+}
+
+.chart-data-table thead {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: #f6f8fb;
+  color: var(--muted);
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.chart-data-table-header,
+.chart-data-table-cell {
+  padding: 0.55rem 0.7rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.chart-data-table-header {
+  font-weight: 600;
+}
+
+.chart-data-table-cell {
+  color: var(--ink);
+}
+
+.chart-data-table tbody tr:nth-child(even) {
+  background: #f8fafc;
+}
+
+.chart-data-empty {
+  padding: 2rem 0.75rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.chart-data-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0.65rem 1rem;
+  border-top: 1px solid var(--line);
+  background: #f8fafc;
+}
+
+.chart-data-button {
+  display: inline-flex;
+  min-height: 2rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chart-data-button:hover {
+  border-color: var(--chart-accent);
+  color: var(--chart-accent);
+}
+
+.chart-data-button-primary {
+  border-color: var(--chart-accent);
+  background: var(--chart-accent);
+  color: #fff;
+}
+
+.chart-data-button-primary:hover {
+  border-color: #0b625c;
+  background: #0b625c;
+  color: #fff;
+}
+
+.chart-data-icon-button:focus-visible,
+.chart-data-button:focus-visible {
+  outline: 2px solid var(--chart-accent);
+  outline-offset: 2px;
+}
+</style>

@@ -2,7 +2,24 @@ import type { LocationQuery, LocationQueryRaw } from 'vue-router';
 import type { Period } from '../src/types';
 
 const PERIODS: Period[] = ['24h', '7d', '30d', '90d', '12mo', 'all'];
-const BREAKDOWN_FILTER_KEYS = ['page', 'channel', 'referrer', 'device', 'browser', 'os'] as const;
+export const BREAKDOWN_FILTER_KEYS = [
+  'page',
+  'channel',
+  'referrer',
+  'device',
+  'browser',
+  'os',
+  'country',
+  'city',
+  'excludePage',
+  'excludeChannel',
+  'excludeReferrer',
+  'excludeDevice',
+  'excludeBrowser',
+  'excludeOs',
+  'excludeCountry',
+  'excludeCity',
+] as const;
 
 type DashboardQuery = Record<string, string | string[] | null | undefined>;
 
@@ -75,6 +92,16 @@ export function patchQuery(
   }
 
   return next;
+}
+
+export function clearBreakdownFilters(query: DashboardQuery | LocationQuery): LocationQueryRaw {
+  const patch: Record<string, null> = {};
+
+  for (const key of BREAKDOWN_FILTER_KEYS) {
+    patch[key] = null;
+  }
+
+  return patchQuery(query, patch);
 }
 
 export function buildBreakdownUrl(query: DashboardQuery | LocationQuery, tzOffset: number): string {

@@ -1,21 +1,22 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import {
-  Activity,
-  BarChart3,
-  Building2,
-  CalendarDays,
-  Globe2,
-  LoaderCircle,
-  LogOut,
-  RefreshCw,
-  X,
-} from 'lucide-vue-next';
+  ArrowPathIcon,
+  ArrowRightOnRectangleIcon,
+  ArrowTopRightOnSquareIcon,
+  BuildingOffice2Icon,
+  CalendarDaysIcon,
+  ChartBarIcon,
+  GlobeAltIcon,
+  XMarkIcon,
+} from '@heroicons/vue/24/outline';
 import SiteSelect from './SiteSelect.vue';
 import {
+  BREAKDOWN_FILTER_KEYS,
   breakdownRequestKey,
   buildBreakdownUrl,
+  clearBreakdownFilters,
   createRequestSequence,
   normalizedPeriod,
   patchQuery,
@@ -63,15 +64,27 @@ const channelNames: Record<string, string> = {
   other: 'Other websites',
   internal: 'Internal',
 };
-const filterLabels: Record<string, string> = {
+type ReportFilterKey = (typeof BREAKDOWN_FILTER_KEYS)[number];
+
+const filterLabels: Record<ReportFilterKey, string> = {
   page: 'Page',
   channel: 'Channel',
   referrer: 'Source',
   device: 'Device',
   browser: 'Browser',
   os: 'OS',
+  country: 'Country',
+  city: 'City',
+  excludePage: 'Excluded page',
+  excludeChannel: 'Excluded channel',
+  excludeReferrer: 'Excluded source',
+  excludeDevice: 'Excluded device',
+  excludeBrowser: 'Excluded browser',
+  excludeOs: 'Excluded OS',
+  excludeCountry: 'Excluded country',
+  excludeCity: 'Excluded city',
 };
-const filterKeys = ['page', 'channel', 'referrer', 'device', 'browser', 'os'] as const;
+const filterKeys = BREAKDOWN_FILTER_KEYS;
 const requestSequence = createRequestSequence();
 const numberFormatter = new Intl.NumberFormat('en-US');
 
@@ -82,6 +95,9 @@ const ready = ref(false);
 const loading = ref(false);
 const loadError = ref<string | null>(null);
 const shellError = ref<string | null>(null);
+const dataLoadedAt = ref<number | null>(null);
+const currentTime = ref(Date.now());
+let clockTimer: number | null = null;
 
 const isSitesPage = computed(() => route.path === '/dashboard/sites');
 const isDashboardPage = computed(() => route.path === '/dashboard');
@@ -91,14 +107,13 @@ const activeSite = computed(() => {
   return sites.value.find((site) => site.id === value || site.domain === value) ?? null;
 });
 const reportFilters = computed(() => {
-  const filters: { key: (typeof filterKeys)[number]; label: string }[] = [];
+  const filters: { key: ReportFilterKey; label: string }[] = [];
 
   for (const key of filterKeys) {
     const value = queryString(route.query, key);
 
     if (value) {
-      const displayValue = key === 'channel' ? (channelNames[value] ?? value) : value;
-      filters.push({ key, label: `${filterLabels[key]}: ${displayValue}` });
+      filters.push({ key, label: `${filterLabels[key]}: ${displayFilterValue(key, value)}` });
     }
   }
 
@@ -118,72 +133,99 @@ const reportRange = computed(() => {
     return '';
   }
 
-  const offset = data.value.tz_offset ?? localTimezoneOffset();
-  const from = dateAtOffset(data.value.range.from, offset);
-  const to = dateAtOffset(data.value.range.to, offset);
+  const from = new Date(data.value.range.from);
+  const toExclusive = new Date(data.value.range.to);
 
-  if (!from || !to) {
+  if (!Number.isFinite(from.getTime()) || !Number.isFinite(toExclusive.getTime())) {
     return '';
   }
 
-  const dateFormat = new Intl.DateTimeFormat('en-US', {
+  const to = new Date(toExclusive.getTime() - 1);
+  const monthDay = new Intl.DateTimeFormat('en-US', {
     month: 'short',
     day: 'numeric',
-    year: 'numeric',
-    timeZone: 'UTC',
   });
+  const year = new Intl.DateTimeFormat('en-US', { year: 'numeric' });
 
-  return `${dateFormat.format(from)} – ${dateFormat.format(to)}`;
+  if (from.getFullYear() === to.getFullYear() && from.getMonth() === to.getMonth()) {
+    return `${monthDay.format(from)}–${to.getDate()}, ${year.format(to)}`;
+  }
+
+  if (from.getFullYear() === to.getFullYear()) {
+    return `${monthDay.format(from)} – ${monthDay.format(to)}, ${year.format(to)}`;
+  }
+
+  const fullDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  return `${fullDate.format(from)} – ${fullDate.format(to)}`;
 });
 const updatedAt = computed(() => {
-  if (!data.value) {
+  if (!data.value || dataLoadedAt.value === null) {
     return '';
   }
 
-  const offset = data.value.tz_offset ?? localTimezoneOffset();
-  const updated = dateAtOffset(data.value.range.to, offset);
+  const elapsedMinutes = Math.max(0, Math.floor((currentTime.value - dataLoadedAt.value) / 60_000));
 
-  if (!updated) {
-    return 'Update time unavailable';
+  if (elapsedMinutes < 1) {
+    return 'Updated just now';
   }
 
-  const label = new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone: 'UTC',
-  }).format(updated);
+  if (elapsedMinutes < 60) {
+    return `Updated ${elapsedMinutes}m ago`;
+  }
 
-  return `Updated ${label}`;
+  const elapsedHours = Math.floor(elapsedMinutes / 60);
+  if (elapsedHours < 24) {
+    return `Updated ${elapsedHours}h ago`;
+  }
+
+  return `Updated ${Math.floor(elapsedHours / 24)}d ago`;
 });
-const timezone = computed(() => timezoneLabel(data.value?.tz_offset ?? localTimezoneOffset()));
 
 function localTimezoneOffset(): number {
   return -new Date().getTimezoneOffset();
 }
 
-function dateAtOffset(value: string, offset: number): Date | null {
-  const timestamp = new Date(value).getTime();
-
-  if (!Number.isFinite(timestamp)) {
-    return null;
+function displayFilterValue(key: ReportFilterKey, value: string): string {
+  if (key === 'page' || key === 'excludePage') {
+    return value.startsWith('/') ? value : `/${value}`;
   }
 
-  return new Date(timestamp + offset * 60_000);
+  if (key === 'channel' || key === 'excludeChannel') {
+    return channelNames[value] ?? value;
+  }
+
+  if (key === 'country' || key === 'excludeCountry') {
+    return countryName(value);
+  }
+
+  if (key === 'city' || key === 'excludeCity') {
+    const separator = value.indexOf(':');
+    if (separator >= 0) {
+      const city = value.slice(separator + 1);
+      if (city) {
+        return `${city}, ${countryName(value.slice(0, separator))}`;
+      }
+    }
+  }
+
+  if (key === 'excludeReferrer') {
+    const separator = value.indexOf(':');
+    if (separator >= 0) {
+      const channel = channelNames[value.slice(0, separator)] ?? value.slice(0, separator);
+      return `${value.slice(separator + 1)} (${channel})`;
+    }
+  }
+
+  return value;
 }
 
-function timezoneLabel(minutes: number): string {
-  if (minutes === 0) {
-    return 'UTC';
+function countryName(code: string): string {
+  const normalized = code.toUpperCase();
+  if (!/^[A-Z]{2}$/.test(normalized)) {
+    return code;
   }
 
-  const sign = minutes > 0 ? '+' : '−';
-  const absolute = Math.abs(minutes);
-  const hours = Math.floor(absolute / 60);
-  const rest = absolute % 60;
-
-  return `UTC${sign}${hours}${rest ? `:${String(rest).padStart(2, '0')}` : ''}`;
+  return new Intl.DisplayNames(['en'], { type: 'region' }).of(normalized) ?? normalized;
 }
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -253,6 +295,7 @@ async function loadBreakdown(): Promise<void> {
 
   if (data.value && data.value.site !== activeSite.value?.id) {
     data.value = null;
+    dataLoadedAt.value = null;
   }
 
   const request = requestSequence.begin();
@@ -267,6 +310,8 @@ async function loadBreakdown(): Promise<void> {
     }
 
     data.value = breakdown;
+    const rangeEnd = Date.parse(breakdown.range.to);
+    dataLoadedAt.value = Number.isFinite(rangeEnd) ? rangeEnd : Date.now();
     loading.value = false;
   } catch (error) {
     if (!requestSequence.isCurrent(request)) {
@@ -274,6 +319,7 @@ async function loadBreakdown(): Promise<void> {
     }
 
     data.value = null;
+    dataLoadedAt.value = null;
     loading.value = false;
     loadError.value = error instanceof Error ? error.message : 'Could not load the dashboard data.';
   }
@@ -322,21 +368,29 @@ function updateFilter(patch: Record<string, string | null>) {
   void router.push(navigation);
 }
 
-function clearFilter(key: (typeof filterKeys)[number]) {
-  updateFilter({ [key]: null });
+function clearFilter(filter: { key: ReportFilterKey }) {
+  const patch: Record<string, string | null> = { [filter.key]: null };
+  if (filter.key === 'channel') {
+    patch.referrer = null;
+  }
+
+  updateFilter(patch);
+}
+
+function clearAllFilters() {
+  void router.push({ path: route.path, query: clearBreakdownFilters(route.query) });
+}
+
+function dashboardQueryWithoutFilters() {
+  const query = clearBreakdownFilters(route.query);
+  delete query.view;
+  return query;
 }
 
 function selectSite(siteId: string) {
-  const query = patchQuery(route.query, {
-    site: siteId,
-    page: null,
-    channel: null,
-    referrer: null,
-    device: null,
-    browser: null,
-    os: null,
-    view: null,
-  });
+  const query = clearBreakdownFilters(route.query);
+  query.site = siteId;
+  delete query.view;
 
   void router.push({ path: '/dashboard', query });
 }
@@ -383,7 +437,16 @@ watch(
 
 onMounted(async () => {
   await router.isReady();
+  clockTimer = window.setInterval(() => {
+    currentTime.value = Date.now();
+  }, 15_000);
   void initialize();
+});
+
+onBeforeUnmount(() => {
+  if (clockTimer !== null) {
+    window.clearInterval(clockTimer);
+  }
 });
 </script>
 
@@ -393,22 +456,11 @@ onMounted(async () => {
       <div class="topbar-inner">
         <RouterLink
           class="brand"
-          :to="{
-            path: '/dashboard',
-            query: patchQuery(route.query, {
-              page: null,
-              channel: null,
-              referrer: null,
-              device: null,
-              browser: null,
-              os: null,
-              view: null,
-            }),
-          }"
+          :to="{ path: '/dashboard', query: dashboardQueryWithoutFilters() }"
           aria-label="Pagepulse dashboard"
         >
-          <span class="brand-mark"><BarChart3 :size="17" aria-hidden="true" /></span>
-          <span>Pagepulse</span>
+          <span class="brand-mark"><ChartBarIcon class="icon-17" aria-hidden="true" /></span>
+          <span class="brand-label">Pagepulse</span>
         </RouterLink>
 
         <div v-if="!isSitesPage && sites.length > 0" class="site-select-wrap">
@@ -429,21 +481,20 @@ onMounted(async () => {
         </nav>
 
         <div class="topbar-actions">
+          <span v-if="email" class="user-email" :title="email">{{ email }}</span>
+
           <span
             v-if="isDashboardPage && data"
-            class="online-status"
+            class="online-status topbar-live-status"
             :data-zero="data.summary.live_visitors === 0"
             :aria-label="`${numberFormatter.format(data.summary.live_visitors)} visitors online in the last five minutes`"
             title="Visitors in the last five minutes"
             aria-live="polite"
           >
-            <Activity :size="15" aria-hidden="true" />
-            <span class="numeric">{{ numberFormatter.format(data.summary.live_visitors) }}</span>
-            <span>online</span>
             <span class="online-dot" aria-hidden="true" />
+            <span class="numeric">{{ numberFormatter.format(data.summary.live_visitors) }}</span>
+            <span>live</span>
           </span>
-
-          <span v-if="email" class="user-email" :title="email">{{ email }}</span>
 
           <RouterLink
             class="nav-link"
@@ -451,7 +502,7 @@ onMounted(async () => {
             aria-label="Stats"
             :aria-current="isDashboardPage ? 'page' : undefined"
           >
-            <BarChart3 class="nav-link-icon" :size="16" aria-hidden="true" />
+            <ChartBarIcon class="nav-link-icon icon-16" aria-hidden="true" />
             <span class="nav-link-label">Stats</span>
           </RouterLink>
 
@@ -459,26 +510,17 @@ onMounted(async () => {
             class="nav-link"
             :to="{
               path: '/dashboard/sites',
-              query: patchQuery(route.query, {
-                page: null,
-                channel: null,
-                referrer: null,
-                device: null,
-                browser: null,
-                os: null,
-                view: null,
-              }),
+              query: dashboardQueryWithoutFilters(),
             }"
             aria-label="Sites"
             :aria-current="isSitesPage ? 'page' : undefined"
           >
-            <Globe2 class="nav-link-icon" :size="16" aria-hidden="true" />
+            <GlobeAltIcon class="nav-link-icon icon-16" aria-hidden="true" />
             <span class="nav-link-label">Sites</span>
           </RouterLink>
 
-          <a class="sign-out" href="/cdn-cgi/access/logout" aria-label="Sign out">
-            <LogOut :size="16" aria-hidden="true" />
-            <span class="sign-out-label">Sign out</span>
+          <a class="sign-out" href="/cdn-cgi/access/logout" aria-label="Sign out" title="Sign out">
+            <ArrowRightOnRectangleIcon class="icon-17" aria-hidden="true" />
           </a>
         </div>
       </div>
@@ -486,7 +528,7 @@ onMounted(async () => {
 
     <main class="app-main">
       <div v-if="!ready" class="loading-state" role="status" aria-live="polite">
-        <LoaderCircle class="loading-spinner" :size="19" aria-hidden="true" />
+        <ArrowPathIcon class="loading-spinner icon-19" aria-hidden="true" />
         <span>Loading dashboard…</span>
       </div>
 
@@ -498,7 +540,7 @@ onMounted(async () => {
       <template v-else-if="isDashboardPage">
         <template v-if="!data && loading">
           <div class="loading-state" role="status" aria-live="polite">
-            <LoaderCircle class="loading-spinner" :size="19" aria-hidden="true" />
+            <ArrowPathIcon class="loading-spinner icon-19" aria-hidden="true" />
             <span>Loading the numbers…</span>
           </div>
         </template>
@@ -509,7 +551,7 @@ onMounted(async () => {
         </div>
 
         <div v-else-if="sites.length === 0" class="message-panel">
-          <Building2 :size="22" class="section-title-icon" aria-hidden="true" />
+          <BuildingOffice2Icon class="section-title-icon icon-22" aria-hidden="true" />
           <h1 class="message-title">Add your first site to start tracking</h1>
           <p class="message-copy">Register a domain, then add the analytics script to your site.</p>
           <div><RouterLink class="btn btn-primary" to="/dashboard/sites">Manage sites</RouterLink></div>
@@ -517,29 +559,47 @@ onMounted(async () => {
 
         <template v-else-if="data">
           <div class="main-heading">
-            <div class="main-heading-copy">
-              <h1 class="page-title">{{ activeSite?.name || activeSite?.domain || 'Pagepulse' }}</h1>
-              <p v-if="activeSite?.name && activeSite.name !== activeSite.domain" class="page-subtitle">
-                {{ activeSite.domain }}
-              </p>
-              <div class="report-meta" aria-label="Report details">
-                <span class="report-meta-item"
-                  ><CalendarDays :size="14" aria-hidden="true" />{{ periodWords[currentPeriod] }}</span
-                >
-                <span v-if="reportRange" class="report-meta-item">{{ reportRange }}</span>
-                <span class="report-meta-item" :title="`Report times use ${timezone}`">{{ timezone }}</span>
-                <span v-if="updatedAt" class="report-meta-item">{{ updatedAt }}</span>
-              </div>
-            </div>
+            <h1 class="page-title">
+              <a
+                v-if="activeSite"
+                class="site-domain-link"
+                :href="`https://${activeSite.domain}`"
+                :aria-label="`Open ${activeSite.domain} in a new tab`"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span class="site-domain-text">{{ activeSite.domain }}</span>
+                <ArrowTopRightOnSquareIcon class="icon-14" aria-hidden="true" />
+              </a>
+            </h1>
             <button
               class="btn"
               type="button"
               title="Request the latest dashboard data. A recent cached response may be returned."
               @click="retryLoad"
             >
-              <RefreshCw :size="14" aria-hidden="true" />
+              <ArrowPathIcon class="icon-14" aria-hidden="true" />
               Refresh
             </button>
+          </div>
+
+          <div class="report-meta" aria-label="Report details">
+            <span v-if="reportRange" class="report-range">{{ reportRange }}</span>
+            <div class="report-meta-status">
+              <span
+                v-if="data"
+                class="online-status report-live-status"
+                :data-zero="data.summary.live_visitors === 0"
+                :aria-label="`${numberFormatter.format(data.summary.live_visitors)} visitors online in the last five minutes`"
+                title="Visitors in the last five minutes"
+                aria-live="polite"
+              >
+                <span class="online-dot" aria-hidden="true" />
+                <span class="numeric">{{ numberFormatter.format(data.summary.live_visitors) }}</span>
+                <span>live</span>
+              </span>
+              <span v-if="updatedAt" class="report-updated">{{ updatedAt }}</span>
+            </div>
           </div>
 
           <div v-if="reportFilters.length > 0" class="filter-chips" aria-label="Active filters">
@@ -550,20 +610,21 @@ onMounted(async () => {
                 type="button"
                 :aria-label="`Clear ${filterLabels[filter.key].toLowerCase()} filter`"
                 :title="`Clear ${filterLabels[filter.key].toLowerCase()} filter`"
-                @click="clearFilter(filter.key)"
+                @click="clearFilter(filter)"
               >
-                <X :size="13" aria-hidden="true" />
+                <XMarkIcon class="icon-13" aria-hidden="true" />
               </button>
             </span>
+            <button class="filter-reset" type="button" @click="clearAllFilters">Clear all</button>
           </div>
 
           <div v-if="loading" class="loading-inline" role="status" aria-live="polite">
-            <LoaderCircle class="loading-spinner" :size="14" aria-hidden="true" />
+            <ArrowPathIcon class="loading-spinner icon-14" aria-hidden="true" />
             <span>Updating report…</span>
           </div>
 
           <div v-if="noReportData" class="message-panel" role="status">
-            <CalendarDays :size="21" class="section-title-icon" aria-hidden="true" />
+            <CalendarDaysIcon class="section-title-icon icon-21" aria-hidden="true" />
             <h2 class="message-title">No page views in this period</h2>
             <p class="message-copy">
               Choose another period or check that the analytics script is installed on your site.

@@ -5,24 +5,29 @@ import type { GeometryCollection, Topology } from 'topojson-specification';
 import type { FeatureCollection } from 'geojson';
 import isoCountries from 'i18n-iso-countries';
 import englishLocale from 'i18n-iso-countries/langs/en.json';
+import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import {
-  Apple,
-  Chrome,
-  Compass,
-  Cpu,
-  Flame,
-  Globe,
-  Laptop,
-  MapPin,
-  Monitor,
-  PanelsTopLeft,
-  Smartphone,
-  Tablet,
-  Terminal,
-  Users,
-  ChevronDown,
-  ChevronUp,
-} from 'lucide-vue-next';
+  faAndroid,
+  faApple,
+  faChrome,
+  faEdge,
+  faFirefoxBrowser,
+  faLinux,
+  faOpera,
+  faSafari,
+  faWindows,
+} from '@fortawesome/free-brands-svg-icons';
+import {
+  ComputerDesktopIcon,
+  CpuChipIcon,
+  DevicePhoneMobileIcon,
+  DeviceTabletIcon,
+  GlobeAltIcon,
+  MapPinIcon,
+  UsersIcon,
+  WindowIcon,
+} from '@heroicons/vue/24/outline';
+import AudienceRows, { type AudienceRow } from './components/AudienceRows.vue';
 import type { Breakdown } from '../src/types';
 
 const props = defineProps<{ data: Breakdown }>();
@@ -44,21 +49,8 @@ interface AudienceGroup {
   key: GroupKey;
   filter: FilterKey;
   title: string;
-  description: string;
   icon: Component;
   items: AudienceItem[];
-}
-
-interface DonutSegment {
-  name: string;
-  color: string;
-  dasharray: string;
-  dashoffset: string;
-}
-
-interface DonutGroup extends AudienceGroup {
-  total: number;
-  segments: DonutSegment[];
 }
 
 interface MapShape {
@@ -74,28 +66,15 @@ type CountryFeature = FeatureCollection['features'][number];
 isoCountries.registerLocale(englishLocale);
 
 const route = useRoute();
-const numberFormatter = new Intl.NumberFormat();
-const palette = [
-  '#2563eb',
-  '#60a5fa',
-  '#93c5fd',
-  '#38bdf8',
-  '#818cf8',
-  '#a78bfa',
-  '#34d399',
-  '#fbbf24',
-  '#f97316',
-  '#94a3b8',
-  '#c084fc',
-];
-const choroplethPalette = ['#dbeafe', '#bfdbfe', '#93c5fd', '#60a5fa', '#2563eb'];
-const ringRadius = 42;
-const ringCircumference = 2 * Math.PI * ringRadius;
+const numberFormatter = new Intl.NumberFormat('en-US');
+const countryNames = new Intl.DisplayNames(['en'], { type: 'region' });
+const choroplethPalette = ['#e8f2f0', '#c4dfdb', '#91c4bd', '#5ca69b', 'var(--blue)'];
 const mapFeatures = ref<FeatureCollection | null>(null);
 const mapPathGenerator = shallowRef<((country: CountryFeature) => string | null) | null>(null);
 const mapLoadFailed = ref(false);
-const showAllCountries = ref(false);
-const showAllCities = ref(false);
+const mapTooltipShape = ref<MapShape | null>(null);
+const mapTooltipPosition = ref({ left: 8, top: 8 });
+const mapTooltipSource = ref<'pointer' | 'keyboard' | 'tap' | null>(null);
 
 const flagAssets = import.meta.glob<string>('../node_modules/country-flag-emoji-json/dist/images/*.svg', {
   eager: true,
@@ -105,28 +84,48 @@ const flagAssets = import.meta.glob<string>('../node_modules/country-flag-emoji-
 
 onMounted(async () => {
   try {
-    const [{ default: world }, { feature }, { geoEqualEarth, geoPath }] = await Promise.all([
+    const [{ default: world }, { feature }, { geoNaturalEarth1, geoPath }] = await Promise.all([
       import('world-atlas/countries-110m.json'),
       import('topojson-client'),
       import('d3-geo'),
     ]);
     const worldTopology = world as unknown as Topology;
-    const features = feature(worldTopology, worldTopology.objects.countries as GeometryCollection) as FeatureCollection;
+    const worldFeatures = feature(
+      worldTopology,
+      worldTopology.objects.countries as GeometryCollection,
+    ) as FeatureCollection;
+    const mapCountries = worldFeatures.features.filter(
+      (country) => String(country.id ?? '').padStart(3, '0') !== '010',
+    );
+    const visibleWorld: FeatureCollection = { ...worldFeatures, features: mapCountries };
 
-    mapPathGenerator.value = geoPath(geoEqualEarth().fitSize([860, 360], features));
-    mapFeatures.value = features;
+    mapPathGenerator.value = geoPath(
+      geoNaturalEarth1().fitExtent(
+        [
+          [10, 10],
+          [850, 350],
+        ],
+        visibleWorld,
+      ),
+    );
+    mapFeatures.value = visibleWorld;
   } catch {
     mapLoadFailed.value = true;
   }
 });
+
+const filters = computed<Record<string, string | null>>(() =>
+  Object.fromEntries(
+    Object.entries(route.query).map(([key, value]) => [key, typeof value === 'string' ? value : null]),
+  ),
+);
 
 const groups = computed<AudienceGroup[]>(() => [
   {
     key: 'devices',
     filter: 'device',
     title: 'Devices',
-    description: 'Device mix and average time',
-    icon: Monitor,
+    icon: ComputerDesktopIcon,
     items: props.data.devices.map((item) => ({
       name: item.name,
       views: item.views,
@@ -138,8 +137,7 @@ const groups = computed<AudienceGroup[]>(() => [
     key: 'browsers',
     filter: 'browser',
     title: 'Browsers',
-    description: 'Views by browser',
-    icon: Globe,
+    icon: GlobeAltIcon,
     items: props.data.browsers.map((item) => ({
       name: item.name,
       views: item.views,
@@ -149,8 +147,7 @@ const groups = computed<AudienceGroup[]>(() => [
     key: 'operating_systems',
     filter: 'os',
     title: 'Operating systems',
-    description: 'Views by platform',
-    icon: Cpu,
+    icon: CpuChipIcon,
     items: props.data.operating_systems.map((item) => ({
       name: item.name,
       views: item.views,
@@ -158,44 +155,46 @@ const groups = computed<AudienceGroup[]>(() => [
   },
 ]);
 
-const donutGroups = computed<DonutGroup[]>(() =>
-  groups.value.map((group) => {
-    const items = [...group.items].sort((a, b) => b.views - a.views);
-    const total = items.reduce((sum, item) => sum + Math.max(0, item.views), 0);
-    let offset = 0;
-
-    const segments =
-      total > 0
-        ? items.map((item, index) => {
-            const arc = (Math.max(0, item.views) / total) * ringCircumference;
-            const segment: DonutSegment = {
-              name: item.name,
-              color: palette[index % palette.length] ?? '#2563eb',
-              dasharray: `${Math.max(0, arc - 1.5)} ${ringCircumference}`,
-              dashoffset: `${-offset}`,
-            };
-            offset += arc;
-
-            return segment;
-          })
-        : [];
-
-    return { ...group, items, total, segments };
-  }),
+const countryRows = computed<AudienceRow[]>(() =>
+  props.data.countries.map((country) => ({
+    key: country.code,
+    value: country.code,
+    name: countryName(country.code),
+    flagSource: flagSource(country.code),
+    icon: GlobeAltIcon,
+    views: country.views,
+  })),
 );
 
-const countriesByViews = computed(() => [...props.data.countries].sort((a, b) => b.views - a.views));
-
-const citiesByViews = computed(() => [...props.data.cities].sort((a, b) => b.views - a.views));
-
-const rankedCountries = computed(() =>
-  showAllCountries.value ? countriesByViews.value : countriesByViews.value.slice(0, 6),
+const cityRows = computed<AudienceRow[]>(() =>
+  props.data.cities.map((city) => ({
+    key: `${city.country}:${city.city}`,
+    value: `${city.country}:${city.city}`,
+    name: city.city,
+    detail: countryName(city.country),
+    flagSource: flagSource(city.country),
+    icon: MapPinIcon,
+    views: city.views,
+  })),
 );
 
-const rankedCities = computed(() => (showAllCities.value ? citiesByViews.value : citiesByViews.value.slice(0, 6)));
-
-const maxCountryViews = computed(() => rankedCountries.value[0]?.views ?? 0);
-const maxCityViews = computed(() => rankedCities.value[0]?.views ?? 0);
+const breakdownRows = computed(() =>
+  groups.value.map((group) => ({
+    key: group.key,
+    title: group.title,
+    icon: group.icon,
+    kind: group.filter,
+    rows: group.items.map((item) => ({
+      key: item.name,
+      value: item.name,
+      name: categoryLabel(group.key, item.name),
+      detail: group.key === 'devices' ? `Average ${formatEngagedTime(item.avg_engaged_seconds)}` : undefined,
+      icon: categoryIcon(group.key, item.name),
+      brandIcon: categoryBrandIcon(group.key, item.name),
+      views: item.views,
+    })),
+  })),
+);
 
 const mapShapes = computed<MapShape[]>(() => {
   if (!mapFeatures.value || !mapPathGenerator.value) {
@@ -234,7 +233,7 @@ const mapShapes = computed<MapShape[]>(() => {
 });
 
 const mapMaximum = computed(() => mapShapes.value.reduce((maximum, shape) => Math.max(maximum, shape.views), 0));
-
+const mappedCountries = computed(() => mapShapes.value.filter((shape) => shape.views > 0));
 const countryTotalViews = computed(() =>
   props.data.countries.reduce((total, item) => total + Math.max(0, item.views), 0),
 );
@@ -243,10 +242,10 @@ function countryName(code: string): string {
   const normalizedCode = code.trim().toUpperCase();
 
   if (normalizedCode.length === 2) {
-    return isoCountries.getName(normalizedCode, 'en') ?? normalizedCode;
+    return countryNames.of(normalizedCode) ?? isoCountries.getName(normalizedCode, 'en') ?? normalizedCode;
   }
 
-  return code;
+  return normalizedCode === 'UNKNOWN' ? 'Unknown' : code;
 }
 
 function flagSource(code: string): string | undefined {
@@ -277,6 +276,97 @@ function formatPercent(value: number, total: number): string {
   return `${percentage}%`;
 }
 
+function showMapPointerTooltip(shape: MapShape, event: PointerEvent): void {
+  if (event.pointerType === 'touch') {
+    return;
+  }
+
+  positionMapTooltip(shape, event.clientX, event.clientY, 'pointer', event.currentTarget);
+}
+
+function showMapTapTooltip(shape: MapShape, event: MouseEvent): void {
+  positionMapTooltip(shape, event.clientX, event.clientY, 'tap', event.currentTarget);
+}
+
+function positionMapTooltip(
+  shape: MapShape,
+  clientX: number,
+  clientY: number,
+  source: 'pointer' | 'keyboard' | 'tap',
+  target?: EventTarget | null,
+): void {
+  mapTooltipShape.value = shape;
+  mapTooltipSource.value = source;
+
+  if (target instanceof Element) {
+    const frame = target.closest('.map-frame');
+
+    if (frame) {
+      const bounds = frame.getBoundingClientRect();
+      const maxLeft = Math.max(8, bounds.width - 228);
+      const maxTop = Math.max(8, bounds.height - 76);
+
+      mapTooltipPosition.value = {
+        left: Math.min(maxLeft, Math.max(8, clientX - bounds.left + 10)),
+        top: Math.min(maxTop, Math.max(8, clientY - bounds.top + 10)),
+      };
+    }
+  }
+}
+
+function clearMapPointerTooltip(): void {
+  if (mapTooltipSource.value === 'pointer') {
+    mapTooltipShape.value = null;
+    mapTooltipSource.value = null;
+  }
+}
+
+function showFirstMapTooltip(): void {
+  const firstCountry = mappedCountries.value[0];
+
+  if (firstCountry) {
+    mapTooltipShape.value = firstCountry;
+    mapTooltipPosition.value = { left: 8, top: 8 };
+    mapTooltipSource.value = 'keyboard';
+  }
+}
+
+function handleMapKeydown(event: KeyboardEvent): void {
+  const isBackward = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
+  const isForward = event.key === 'ArrowRight' || event.key === 'ArrowDown';
+
+  if (!isBackward && !isForward) {
+    return;
+  }
+
+  event.preventDefault();
+  const countries = mappedCountries.value;
+
+  if (countries.length === 0) {
+    return;
+  }
+
+  const currentIndex = mapTooltipShape.value
+    ? countries.findIndex((shape) => shape.key === mapTooltipShape.value?.key)
+    : -1;
+  const direction = isBackward ? -1 : 1;
+  const nextIndex = (currentIndex + direction + countries.length) % countries.length;
+  const nextCountry = countries[nextIndex];
+
+  if (nextCountry) {
+    mapTooltipShape.value = nextCountry;
+    mapTooltipPosition.value = { left: 8, top: 8 };
+    mapTooltipSource.value = 'keyboard';
+  }
+}
+
+function clearKeyboardMapTooltip(): void {
+  if (mapTooltipSource.value === 'keyboard') {
+    mapTooltipShape.value = null;
+    mapTooltipSource.value = null;
+  }
+}
+
 function formatEngagedTime(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined) {
     return 'No time data';
@@ -294,17 +384,9 @@ function formatEngagedTime(seconds: number | null | undefined): string {
   return remainingSeconds > 0 ? `${minutes}m ${remainingSeconds}s` : `${minutes}m`;
 }
 
-function rowWidth(views: number, maximum: number): string {
-  if (maximum <= 0 || views <= 0) {
-    return '0%';
-  }
-
-  return `${Math.max(6, Math.round((views / maximum) * 100))}%`;
-}
-
 function countryFill(views: number): string {
   if (views <= 0 || mapMaximum.value <= 0) {
-    return '#dce4ef';
+    return '#eff3f2';
   }
 
   const intensity = Math.sqrt(views / mapMaximum.value);
@@ -313,7 +395,7 @@ function countryFill(views: number): string {
     Math.max(0, Math.ceil(intensity * choroplethPalette.length) - 1),
   );
 
-  return choroplethPalette[paletteIndex] ?? '#2563eb';
+  return choroplethPalette[paletteIndex] ?? 'var(--blue)';
 }
 
 function categoryIcon(key: GroupKey, name: string): Component {
@@ -321,57 +403,67 @@ function categoryIcon(key: GroupKey, name: string): Component {
 
   if (key === 'devices') {
     if (normalizedName.includes('mobile') || normalizedName.includes('phone')) {
-      return Smartphone;
+      return DevicePhoneMobileIcon;
     }
 
     if (normalizedName.includes('tablet')) {
-      return Tablet;
+      return DeviceTabletIcon;
     }
 
     if (normalizedName.includes('desktop')) {
-      return Monitor;
+      return ComputerDesktopIcon;
     }
 
-    return Laptop;
+    return WindowIcon;
   }
 
-  if (key === 'operating_systems' && normalizedName.includes('android')) {
-    return Smartphone;
+  return key === 'browsers' ? GlobeAltIcon : CpuChipIcon;
+}
+
+function categoryBrandIcon(key: GroupKey, name: string): IconDefinition | undefined {
+  const normalizedName = name.toLowerCase();
+
+  if (key === 'browsers') {
+    if (normalizedName.includes('chrome') || normalizedName.includes('chromium')) {
+      return faChrome;
+    }
+
+    if (normalizedName.includes('edge')) {
+      return faEdge;
+    }
+
+    if (normalizedName.includes('firefox')) {
+      return faFirefoxBrowser;
+    }
+
+    if (normalizedName.includes('safari')) {
+      return faSafari;
+    }
+
+    if (normalizedName.includes('opera')) {
+      return faOpera;
+    }
   }
 
-  if (key === 'operating_systems' && normalizedName.includes('ios')) {
-    return Tablet;
+  if (key === 'operating_systems') {
+    if (normalizedName.includes('android')) {
+      return faAndroid;
+    }
+
+    if (normalizedName.includes('ios') || normalizedName.includes('ipados') || normalizedName.includes('mac')) {
+      return faApple;
+    }
+
+    if (normalizedName.includes('windows')) {
+      return faWindows;
+    }
+
+    if (normalizedName.includes('linux')) {
+      return faLinux;
+    }
   }
 
-  if (key === 'operating_systems' && normalizedName.includes('windows')) {
-    return PanelsTopLeft;
-  }
-
-  if (key === 'operating_systems' && normalizedName.includes('mac')) {
-    return Apple;
-  }
-
-  if (key === 'operating_systems' && normalizedName.includes('linux')) {
-    return Terminal;
-  }
-
-  if (key === 'browsers' && normalizedName.includes('chrome')) {
-    return Chrome;
-  }
-
-  if (key === 'browsers' && normalizedName.includes('safari')) {
-    return Compass;
-  }
-
-  if (key === 'browsers' && normalizedName.includes('firefox')) {
-    return Flame;
-  }
-
-  if (key === 'browsers' && normalizedName.includes('edge')) {
-    return PanelsTopLeft;
-  }
-
-  return key === 'browsers' ? Globe : Cpu;
+  return undefined;
 }
 
 function categoryLabel(key: GroupKey, name: string): string {
@@ -395,49 +487,23 @@ function categoryLabel(key: GroupKey, name: string): string {
 
   return name;
 }
-
-function selectedFilter(key: FilterKey, value: string): boolean {
-  const selected = route.query[key];
-  return typeof selected === 'string' && selected === value;
-}
-
-function toggleFilter(key: FilterKey, value: string): void {
-  emit('filter', {
-    [key]: selectedFilter(key, value) ? null : value,
-  });
-}
 </script>
 
 <template>
-  <section class="panel audience-panel" aria-labelledby="audience-heading">
-    <header class="audience-heading-row">
-      <div>
-        <h2 id="audience-heading" class="section-title">
-          <Users :size="18" :stroke-width="1.8" aria-hidden="true" />
-          Audience
-        </h2>
-        <p class="muted audience-subtitle">Where visitors come from and how they browse</p>
-      </div>
-      <span class="audience-total">{{ formatNumber(countryTotalViews) }} page views</span>
-    </header>
+  <section class="audience-section" aria-labelledby="audience-heading">
+    <h2 id="audience-heading" class="audience-section-title">
+      <UsersIcon class="h-5 w-5" aria-hidden="true" />
+      Audience
+    </h2>
 
-    <div class="audience-geography">
-      <figure class="audience-map" aria-labelledby="audience-map-title">
-        <div class="audience-subheading">
-          <div>
-            <h3 id="audience-map-title">Page views by country</h3>
-            <p class="muted">A complete view of reported locations</p>
+    <div class="audience-geography-grid">
+      <figure class="panel audience-card audience-map-card" aria-labelledby="audience-map-title">
+        <div class="audience-card-heading">
+          <div class="audience-card-title-row">
+            <GlobeAltIcon class="h-4 w-4 audience-card-icon" aria-hidden="true" />
+            <h3 id="audience-map-title" class="audience-card-title">Page views by country</h3>
           </div>
-          <div class="map-legend" aria-label="Map colour scale from fewer to more views">
-            <span>Fewer</span>
-            <span
-              v-for="color in choroplethPalette"
-              :key="color"
-              class="map-legend-step"
-              :style="{ backgroundColor: color }"
-            />
-            <span>More</span>
-          </div>
+          <p class="audience-card-description">{{ formatNumber(countryTotalViews) }} reported page views</p>
         </div>
 
         <div class="map-frame">
@@ -445,23 +511,57 @@ function toggleFilter(key: FilterKey, value: string): void {
             v-if="mapFeatures"
             class="world-map"
             viewBox="0 0 860 360"
-            role="img"
-            aria-label="World map of page views by country"
+            role="group"
+            aria-labelledby="audience-map-title"
+            aria-describedby="audience-map-instructions"
             preserveAspectRatio="xMidYMid meet"
+            tabindex="0"
+            @focus="showFirstMapTooltip"
+            @blur="clearKeyboardMapTooltip"
+            @keydown="handleMapKeydown"
           >
             <path
               v-for="shape in mapShapes"
               :key="shape.key"
               :d="shape.path"
               :fill="countryFill(shape.views)"
+              :data-country-code="shape.code"
               class="map-country"
-            >
-              <title>{{ shape.name }} · {{ formatNumber(shape.views) }} views</title>
-            </path>
+              @pointerenter="showMapPointerTooltip(shape, $event)"
+              @pointermove="showMapPointerTooltip(shape, $event)"
+              @pointerleave="clearMapPointerTooltip"
+              @click.stop="showMapTapTooltip(shape, $event)"
+            ></path>
           </svg>
           <div v-else class="map-loading" role="status">
             <span>{{ mapLoadFailed ? 'Map unavailable' : 'Loading map…' }}</span>
           </div>
+          <p id="audience-map-instructions" class="sr-only">
+            Focus the map and use the arrow keys to inspect countries with page views. On a touch screen, tap a country.
+          </p>
+          <div
+            v-if="mapTooltipShape"
+            class="map-tooltip"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            :style="{ left: `${mapTooltipPosition.left}px`, top: `${mapTooltipPosition.top}px` }"
+          >
+            <strong>{{ mapTooltipShape.name }}</strong>
+            <span>{{ formatNumber(mapTooltipShape.views) }} page views</span>
+            <span>{{ formatPercent(mapTooltipShape.views, data.summary.views) }} of all views</span>
+          </div>
+        </div>
+
+        <div class="map-legend" role="img" aria-label="Map colour scale from fewer to more views">
+          <span>Fewer</span>
+          <span
+            v-for="color in choroplethPalette"
+            :key="color"
+            class="map-legend-step"
+            :style="{ backgroundColor: color }"
+          />
+          <span>More</span>
         </div>
 
         <figcaption class="map-attribution">
@@ -473,766 +573,261 @@ function toggleFilter(key: FilterKey, value: string): void {
         </figcaption>
       </figure>
 
-      <div class="audience-rankings">
-        <section class="ranking-list" aria-labelledby="country-ranking-title">
-          <div class="ranking-heading">
-            <h3 id="country-ranking-title">Top countries</h3>
-            <span class="muted">by page views</span>
-          </div>
+      <AudienceRows
+        title="Top countries"
+        description="Page views by country"
+        kind="country"
+        :icon="GlobeAltIcon"
+        :rows="countryRows"
+        :total-views="data.summary.views"
+        :filters="filters"
+        empty-text="No country data for this period."
+        @filter="emit('filter', $event)"
+      />
 
-          <ol
-            v-if="rankedCountries.length"
-            id="country-ranking-list"
-            class="rank-rows"
-            :class="{ 'is-expanded': showAllCountries }"
-          >
-            <li v-for="(country, index) in rankedCountries" :key="country.code" class="rank-row">
-              <div class="rank-row-main">
-                <span class="rank-index">{{ String(index + 1).padStart(2, '0') }}</span>
-                <img
-                  v-if="flagSource(country.code)"
-                  :src="flagSource(country.code)"
-                  :alt="`${countryName(country.code)} flag`"
-                  class="country-flag"
-                  width="22"
-                  height="16"
-                  loading="lazy"
-                  decoding="async"
-                />
-                <span v-else class="country-flag country-flag-fallback" aria-hidden="true">•</span>
-                <span class="rank-name">{{ countryName(country.code) }}</span>
-                <span class="rank-count">
-                  {{ formatNumber(country.views) }} · {{ formatPercent(country.views, data.summary.views) }}
-                </span>
-              </div>
-              <span class="rank-track" aria-hidden="true">
-                <span class="rank-fill" :style="{ width: rowWidth(country.views, maxCountryViews) }" />
-              </span>
-            </li>
-          </ol>
-          <p v-else class="ranking-empty">No country data for this period.</p>
-          <button
-            v-if="countriesByViews.length > 6"
-            type="button"
-            class="audience-expand-button"
-            aria-controls="country-ranking-list"
-            :aria-expanded="showAllCountries"
-            @click="showAllCountries = !showAllCountries"
-          >
-            <component :is="showAllCountries ? ChevronUp : ChevronDown" :size="14" aria-hidden="true" />
-            {{ showAllCountries ? 'Show top 6' : `Show all ${countriesByViews.length} countries` }}
-          </button>
-        </section>
-
-        <section class="ranking-list" aria-labelledby="city-ranking-title">
-          <div class="ranking-heading">
-            <h3 id="city-ranking-title">Top cities</h3>
-            <span class="muted">by page views</span>
-          </div>
-
-          <ol
-            v-if="rankedCities.length"
-            id="city-ranking-list"
-            class="rank-rows"
-            :class="{ 'is-expanded': showAllCities }"
-          >
-            <li v-for="(city, index) in rankedCities" :key="`${city.city}-${city.country}`" class="rank-row">
-              <div class="rank-row-main">
-                <span class="rank-index">{{ String(index + 1).padStart(2, '0') }}</span>
-                <img
-                  v-if="flagSource(city.country)"
-                  :src="flagSource(city.country)"
-                  :alt="`${countryName(city.country)} flag`"
-                  class="country-flag"
-                  width="22"
-                  height="16"
-                  loading="lazy"
-                  decoding="async"
-                />
-                <span v-else class="country-flag country-flag-fallback" aria-hidden="true"><MapPin :size="12" /></span>
-                <span class="rank-city-copy">
-                  <span class="rank-name">{{ city.city }}</span>
-                  <span class="rank-country">{{ countryName(city.country) }}</span>
-                </span>
-                <span class="rank-count">
-                  {{ formatNumber(city.views) }} · {{ formatPercent(city.views, data.summary.views) }}
-                </span>
-              </div>
-              <span class="rank-track" aria-hidden="true">
-                <span class="rank-fill" :style="{ width: rowWidth(city.views, maxCityViews) }" />
-              </span>
-            </li>
-          </ol>
-          <p v-else class="ranking-empty">No city data for this period.</p>
-          <button
-            v-if="citiesByViews.length > 6"
-            type="button"
-            class="audience-expand-button"
-            aria-controls="city-ranking-list"
-            :aria-expanded="showAllCities"
-            @click="showAllCities = !showAllCities"
-          >
-            <component :is="showAllCities ? ChevronUp : ChevronDown" :size="14" aria-hidden="true" />
-            {{ showAllCities ? 'Show top 6' : `Show all ${citiesByViews.length} cities` }}
-          </button>
-        </section>
-      </div>
-    </div>
-
-    <div class="audience-breakdown-heading">
-      <div>
-        <h3>Devices and software</h3>
-        <p class="muted">Select a category to filter the report</p>
-      </div>
-      <span class="muted">{{ formatNumber(donutGroups[0]?.total ?? 0) }} device page views</span>
+      <AudienceRows
+        title="Top cities"
+        description="Page views by city"
+        kind="city"
+        :icon="MapPinIcon"
+        :rows="cityRows"
+        :total-views="data.summary.views"
+        :filters="filters"
+        empty-text="No city data for this period."
+        @filter="emit('filter', $event)"
+      />
     </div>
 
     <div class="audience-breakdown-grid">
-      <section
-        v-for="group in donutGroups"
+      <AudienceRows
+        v-for="group in breakdownRows"
         :key="group.key"
-        class="audience-breakdown-card"
-        :aria-labelledby="`${group.key}-heading`"
-      >
-        <div class="breakdown-card-heading">
-          <component :is="group.icon" :size="16" :stroke-width="1.8" aria-hidden="true" />
-          <div>
-            <h4 :id="`${group.key}-heading`">{{ group.title }}</h4>
-            <p class="muted">{{ group.description }}</p>
-          </div>
-        </div>
-
-        <div class="breakdown-chart-layout">
-          <div class="donut-visual">
-            <svg
-              class="donut-chart"
-              viewBox="0 0 112 112"
-              role="img"
-              :aria-label="`${group.title} distribution, ${formatNumber(group.total)} views`"
-            >
-              <circle class="donut-track" cx="56" cy="56" :r="ringRadius" />
-              <circle
-                v-for="segment in group.segments"
-                :key="segment.name"
-                class="donut-segment"
-                cx="56"
-                cy="56"
-                :r="ringRadius"
-                :stroke="segment.color"
-                :stroke-dasharray="segment.dasharray"
-                :stroke-dashoffset="segment.dashoffset"
-                transform="rotate(-90 56 56)"
-              >
-                <title>{{ segment.name }}</title>
-              </circle>
-            </svg>
-            <div class="donut-center" aria-hidden="true">
-              <strong>{{ formatNumber(group.total) }}</strong>
-              <span>views</span>
-            </div>
-          </div>
-
-          <div v-if="group.items.length" class="breakdown-legend" role="group" :aria-label="`${group.title} filters`">
-            <button
-              v-for="(item, index) in group.items"
-              :key="item.name"
-              type="button"
-              class="legend-filter"
-              :class="{
-                'is-selected': selectedFilter(group.filter, item.name),
-                'is-muted': route.query[group.filter] && !selectedFilter(group.filter, item.name),
-              }"
-              :aria-pressed="selectedFilter(group.filter, item.name)"
-              :aria-label="`${item.name}, ${formatNumber(item.views)} views${group.key === 'devices' ? `, average time ${formatEngagedTime(item.avg_engaged_seconds)}` : ''}`"
-              @click="toggleFilter(group.filter, item.name)"
-            >
-              <component
-                :is="categoryIcon(group.key, item.name)"
-                :size="14"
-                :stroke-width="1.8"
-                class="legend-icon"
-                aria-hidden="true"
-              />
-              <span class="legend-name">{{ categoryLabel(group.key, item.name) }}</span>
-              <span class="legend-metric">
-                <span class="legend-count">
-                  {{ formatNumber(item.views) }} · {{ formatPercent(item.views, data.summary.views) }}
-                </span>
-                <span v-if="group.key === 'devices'" class="legend-average">
-                  avg {{ formatEngagedTime(item.avg_engaged_seconds) }}
-                </span>
-              </span>
-              <span
-                class="legend-swatch"
-                :style="{ backgroundColor: palette[index % palette.length] }"
-                aria-hidden="true"
-              />
-            </button>
-          </div>
-          <p v-else class="breakdown-empty">No {{ group.title.toLowerCase() }} data for this period.</p>
-        </div>
-      </section>
+        :title="group.title"
+        description="Filter page views by category"
+        :kind="group.kind"
+        :icon="group.icon"
+        :rows="group.rows"
+        :total-views="data.summary.views"
+        :filters="filters"
+        :empty-text="`No ${group.title.toLowerCase()} data for this period.`"
+        @filter="emit('filter', $event)"
+      />
     </div>
   </section>
 </template>
 
 <style scoped>
-.audience-panel {
-  min-width: 0;
+.audience-section {
   display: grid;
-  gap: 20px;
-  border-radius: 12px;
-  padding: 18px;
-  color: #172033;
-  background: #fff;
+  gap: 12px;
+  min-width: 0;
 }
 
-.audience-heading-row,
-.audience-subheading,
-.ranking-heading,
-.audience-breakdown-heading {
+.audience-section-title {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.audience-heading-row {
-  align-items: flex-start;
-}
-
-.audience-heading-row .section-title {
-  display: inline-flex;
-  align-items: center;
   gap: 8px;
-  color: #172033;
+  color: var(--ink);
   font-size: 16px;
   font-weight: 650;
 }
 
-.audience-heading-row .section-title :deep(svg) {
-  color: #2563eb;
+.audience-section-title svg {
+  color: var(--blue);
 }
 
-.audience-subtitle,
-.audience-subheading p,
-.ranking-heading .muted,
-.audience-breakdown-heading .muted,
-.breakdown-card-heading .muted {
-  margin-top: 3px;
-  color: #64748b;
-  font-size: 12px;
-}
-
-.audience-total {
-  flex-shrink: 0;
-  color: #64748b;
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.audience-geography {
+.audience-geography-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
-}
-
-.audience-map {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
   min-width: 0;
 }
 
-.audience-subheading {
-  align-items: flex-start;
+.audience-map-card {
+  grid-column: span 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border-radius: 6px;
+}
+
+.audience-card-heading {
   margin-bottom: 8px;
 }
 
-.audience-subheading h3,
-.ranking-heading h3,
-.audience-breakdown-heading h3 {
-  color: #172033;
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.map-legend {
+.audience-card-title-row {
   display: flex;
   align-items: center;
-  gap: 4px;
-  color: #64748b;
-  font-size: 12px;
-  white-space: nowrap;
+  gap: 7px;
+  min-width: 0;
 }
 
-.map-legend-step {
-  width: 10px;
-  height: 8px;
-  border-radius: 2px;
+.audience-card-icon {
+  flex: 0 0 auto;
+  color: var(--blue);
+}
+
+.audience-card-title {
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.audience-card-description {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .map-frame {
+  position: relative;
   width: 100%;
+  aspect-ratio: 860 / 360;
   overflow: hidden;
-  border: 1px solid #e7edf5;
-  border-radius: 9px;
-  background: #f8fafc;
-}
-
-.map-loading {
-  display: grid;
-  min-height: 220px;
-  place-items: center;
-  color: #94a3b8;
-  font-size: 11px;
+  border-radius: 4px;
+  background: var(--panel);
 }
 
 .world-map {
   display: block;
   width: 100%;
-  height: auto;
-  min-height: 210px;
-  max-height: 290px;
+  height: 100%;
+  border-radius: 4px;
+  outline: none;
+}
+
+.world-map:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -3px;
 }
 
 .map-country {
-  stroke: #fff;
-  stroke-width: 0.75px;
+  stroke: var(--panel);
+  stroke-width: 0.8px;
   stroke-linejoin: round;
+  outline: none;
 }
 
-.map-attribution {
-  margin-top: 7px;
-  color: #94a3b8;
-  font-size: 10px;
-  line-height: 1.45;
+.map-country:hover,
+.map-country:focus-visible {
+  stroke: var(--ink);
+  stroke-width: 1.6px;
 }
 
-.map-attribution a {
-  color: #64748b;
-  text-decoration: underline;
-  text-underline-offset: 2px;
+.map-country {
+  cursor: crosshair;
 }
 
-.audience-rankings {
+.map-tooltip {
+  position: absolute;
+  z-index: 2;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  min-width: 0;
+  gap: 2px;
+  max-width: min(220px, calc(100% - 16px));
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font-size: 11px;
+  line-height: 1.25;
+  pointer-events: none;
 }
 
-.ranking-list {
-  min-width: 0;
-}
-
-.ranking-heading {
-  margin: 2px 0 9px;
-}
-
-.ranking-rows,
-.rank-rows {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.rank-rows.is-expanded {
-  max-height: 320px;
-  overflow-y: auto;
-  padding-right: 4px;
-  scrollbar-color: #cbd5e1 transparent;
-  scrollbar-width: thin;
-}
-
-.rank-row {
-  min-width: 0;
-}
-
-.rank-row-main {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  min-height: 26px;
-}
-
-.rank-index {
-  width: 17px;
-  flex: 0 0 17px;
-  color: #94a3b8;
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+.map-tooltip strong {
   font-size: 12px;
+  font-weight: 650;
+}
+
+.map-tooltip span {
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
-.country-flag {
-  width: 22px;
-  height: 16px;
-  flex: 0 0 22px;
-  object-fit: cover;
-  border: 1px solid #e2e8f0;
+.map-loading {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  min-height: 150px;
+  place-items: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.map-legend {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.map-legend-step {
+  width: 12px;
+  height: 8px;
   border-radius: 2px;
 }
 
-.country-flag-fallback {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: #94a3b8;
-  background: #f1f5f9;
-  font-size: 12px;
-}
-
-.rank-name,
-.rank-count {
-  overflow: hidden;
-  color: #334155;
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.rank-name {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.rank-count {
-  flex: 0 0 auto;
-  color: #475569;
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.rank-city-copy {
-  display: grid;
-  min-width: 0;
-  flex: 1 1 auto;
-  line-height: 1.2;
-}
-
-.rank-country {
-  overflow: hidden;
-  margin-top: 2px;
-  color: #94a3b8;
+.map-attribution {
+  margin-top: auto;
+  padding-top: 6px;
+  color: var(--subtle);
   font-size: 9px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.4;
 }
 
-.audience-expand-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 8px;
-  padding: 3px 0;
-  color: #2563eb;
-  font-size: 12px;
-  font-weight: 550;
-  cursor: pointer;
-}
-
-.audience-expand-button:hover {
-  color: #1d4ed8;
+.map-attribution a {
+  color: var(--muted);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
-.audience-expand-button:focus-visible {
-  outline: 2px solid #2563eb;
-  outline-offset: 2px;
-  border-radius: 3px;
-}
-
-.rank-track {
-  display: block;
-  height: 3px;
-  margin: 5px 0 0 24px;
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
   overflow: hidden;
-  border-radius: 999px;
-  background: #eff4fa;
-}
-
-.rank-fill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: #93c5fd;
-}
-
-.ranking-empty,
-.breakdown-empty {
-  padding: 22px 8px;
-  color: #94a3b8;
-  font-size: 12px;
-  text-align: center;
-}
-
-.audience-breakdown-heading {
-  padding-top: 16px;
-  border-top: 1px solid #e8edf4;
-}
-
-.audience-breakdown-heading .muted {
-  margin-top: 3px;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .audience-breakdown-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
-}
-
-.audience-breakdown-card {
+  align-items: stretch;
   min-width: 0;
-  padding: 12px;
-  border: 1px solid #e7edf5;
-  border-radius: 9px;
-  background: #fbfcfe;
-}
-
-.breakdown-card-heading {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  color: #2563eb;
-}
-
-.breakdown-card-heading h4 {
-  color: #172033;
-  font-size: 12px;
-  font-weight: 650;
-  line-height: 1.25;
-}
-
-.breakdown-card-heading .muted {
-  margin-top: 2px;
-  line-height: 1.3;
-}
-
-.breakdown-chart-layout {
-  display: grid;
-  grid-template-columns: 104px minmax(0, 1fr);
-  gap: 12px;
-  align-items: center;
-  margin-top: 10px;
-}
-
-.donut-visual {
-  position: relative;
-  width: 104px;
-  height: 104px;
-}
-
-.donut-chart {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
-.donut-track,
-.donut-segment {
-  fill: none;
-  stroke-width: 16px;
-}
-
-.donut-track {
-  stroke: #e9eff7;
-}
-
-.donut-segment {
-  stroke-linecap: butt;
-}
-
-.donut-center {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  color: #172033;
-  pointer-events: none;
-}
-
-.donut-center strong {
-  max-width: 76px;
-  overflow: hidden;
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 15px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-}
-
-.donut-center span {
-  margin-top: 1px;
-  color: #94a3b8;
-  font-size: 12px;
-}
-
-.breakdown-legend {
-  display: grid;
-  gap: 1px;
-  max-height: 150px;
-  overflow-y: auto;
-  padding: 1px 2px 1px 0;
-  scrollbar-color: #cbd5e1 transparent;
-  scrollbar-width: thin;
-}
-
-.legend-filter {
-  display: grid;
-  grid-template-columns: 15px minmax(0, 1fr) auto 7px;
-  align-items: center;
-  gap: 5px;
-  width: 100%;
-  min-height: 36px;
-  padding: 3px 5px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  color: #475569;
-  background: transparent;
-  cursor: pointer;
-  text-align: left;
-  transition:
-    background-color 120ms ease,
-    border-color 120ms ease,
-    opacity 120ms ease;
-}
-
-.legend-filter:hover {
-  border-color: #dbeafe;
-  background: #eff6ff;
-}
-
-.legend-filter:focus-visible {
-  outline: 2px solid #2563eb;
-  outline-offset: 1px;
-}
-
-.legend-filter.is-selected {
-  border-color: #bfdbfe;
-  color: #1d4ed8;
-  background: #eff6ff;
-}
-
-.legend-filter.is-muted {
-  opacity: 0.48;
-}
-
-.legend-icon {
-  color: #64748b;
-}
-
-.legend-filter.is-selected .legend-icon {
-  color: #2563eb;
-}
-
-.legend-name {
-  min-width: 0;
-  overflow: hidden;
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.legend-metric {
-  display: grid;
-  justify-items: end;
-  min-width: 0;
-  line-height: 1.2;
-}
-
-.legend-count {
-  color: #334155;
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.legend-average {
-  margin-top: 1px;
-  color: #94a3b8;
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.legend-swatch {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
 }
 
 @media (max-width: 1100px) {
-  .audience-geography {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .audience-rankings {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .audience-breakdown-grid {
+  .audience-geography-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 700px) {
-  .audience-panel {
-    gap: 16px;
-    padding: 14px;
-  }
-
-  .audience-rankings,
+@media (max-width: 720px) {
+  .audience-geography-grid,
   .audience-breakdown-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .audience-rankings {
-    gap: 14px;
-  }
-
-  .audience-breakdown-heading {
-    align-items: flex-start;
-  }
-}
-
-@media (max-width: 420px) {
-  .audience-heading-row {
-    gap: 8px;
-  }
-
-  .audience-total {
-    max-width: 96px;
-    text-align: right;
-  }
-
-  .audience-subheading {
-    display: grid;
-    gap: 8px;
-  }
-
-  .map-legend {
-    justify-self: start;
-  }
-
-  .breakdown-chart-layout {
-    grid-template-columns: 90px minmax(0, 1fr);
-    gap: 8px;
-  }
-
-  .donut-visual {
-    width: 90px;
-    height: 90px;
+  .audience-map-card {
+    grid-column: auto;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .legend-filter {
+  .map-country {
     transition: none;
   }
 }

@@ -3,6 +3,7 @@ import {
   breakdownRequestKey,
   buildBreakdownUrl,
   canonicalDashboardPath,
+  clearBreakdownFilters,
   createRequestSequence,
   normalizedDashboardRoute,
   patchQuery,
@@ -38,6 +39,78 @@ describe('dashboard route data helpers', () => {
       browser: 'Safari',
       os: 'iOS',
     });
+  });
+
+  it('builds inclusive geography and exclusion filters with their API parameter names', () => {
+    const url = buildBreakdownUrl(
+      {
+        site: 'site-1',
+        period: '7d',
+        country: 'ID',
+        city: 'ID:Bandung',
+        excludePage: 'posts/old',
+        excludeChannel: 'social',
+        excludeReferrer: 'social:Hacker News',
+        excludeDevice: 'tablet',
+        excludeBrowser: 'Safari',
+        excludeOs: 'macOS',
+        excludeCountry: 'US',
+        excludeCity: 'US:New York',
+      },
+      420,
+    );
+    const parsed = new URL(url, 'https://stats.example.com');
+
+    expect(Object.fromEntries(parsed.searchParams)).toEqual({
+      site: 'site-1',
+      period: '7d',
+      tz: '420',
+      country: 'ID',
+      city: 'ID:Bandung',
+      excludePage: 'posts/old',
+      excludeChannel: 'social',
+      excludeReferrer: 'social:Hacker News',
+      excludeDevice: 'tablet',
+      excludeBrowser: 'Safari',
+      excludeOs: 'macOS',
+      excludeCountry: 'US',
+      excludeCity: 'US:New York',
+    });
+  });
+
+  it('includes geography and exclusion filters in the request key', () => {
+    const base = { site: 'site-1', period: '7d', country: 'ID', city: 'ID:Bandung' };
+
+    expect(breakdownRequestKey({ ...base, excludeChannel: 'social' })).not.toBe(
+      breakdownRequestKey({ ...base, excludeChannel: 'search' }),
+    );
+    expect(breakdownRequestKey(base)).not.toBe(breakdownRequestKey({ ...base, excludeCity: 'US:Boston' }));
+  });
+
+  it('clears every report filter while preserving the site, period, and chart metric', () => {
+    expect(
+      clearBreakdownFilters({
+        site: 'site-1',
+        period: '30d',
+        metric: 'views',
+        page: 'posts/intro',
+        channel: 'social',
+        referrer: 'Hacker News',
+        device: 'mobile',
+        browser: 'Safari',
+        os: 'iOS',
+        country: 'ID',
+        city: 'ID:Bandung',
+        excludePage: 'posts/old',
+        excludeChannel: 'search',
+        excludeReferrer: 'search:Google',
+        excludeDevice: 'tablet',
+        excludeBrowser: 'Chrome',
+        excludeOs: 'macOS',
+        excludeCountry: 'US',
+        excludeCity: 'US:Boston',
+      }),
+    ).toEqual({ site: 'site-1', period: '30d', metric: 'views' });
   });
 
   it('does not include a chart metric in the data request key', () => {

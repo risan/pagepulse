@@ -1,17 +1,13 @@
 <script setup lang="ts">
-import { Activity, Clock3, Grid3X3, MousePointer2 } from 'lucide-vue-next';
 import { computed, nextTick, ref } from 'vue';
 import { useRoute } from 'vue-router';
+import { ChartBarSquareIcon, ClockIcon, CursorArrowRaysIcon, Squares2X2Icon } from '@heroicons/vue/24/outline';
 import type { Breakdown } from '../src/types';
 import ChartDataDialog from './components/ChartDataDialog.vue';
 import { buildHeatmapGrid, heatLevel } from './chart-logic';
 
 const props = defineProps<{
   data: Breakdown;
-}>();
-
-defineEmits<{
-  filter: [patch: Record<string, string | null>];
 }>();
 
 const route = useRoute();
@@ -24,7 +20,6 @@ const activeHeatCell = ref({ day: 0, hour: 0 });
 const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const dayShort = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const heatmap = computed(() => buildHeatmapGrid(props.data.hours ?? []));
-const zone = computed(() => offsetLabel(props.data.tz_offset));
 const routeScope = computed(() => {
   const labels = [
     route.query.page ? 'page filtered' : null,
@@ -33,6 +28,12 @@ const routeScope = computed(() => {
     route.query.device ? 'device filtered' : null,
     route.query.browser ? 'browser filtered' : null,
     route.query.os ? 'operating system filtered' : null,
+    route.query.excludePage ? 'page excluded' : null,
+    route.query.excludeChannel ? 'channel excluded' : null,
+    route.query.excludeReferrer ? 'source excluded' : null,
+    route.query.excludeDevice ? 'device excluded' : null,
+    route.query.excludeBrowser ? 'browser excluded' : null,
+    route.query.excludeOs ? 'operating system excluded' : null,
   ].filter((label): label is string => label !== null);
 
   return labels.length > 0 ? labels.join(' · ') : '';
@@ -127,18 +128,6 @@ function onHeatPointer(day: number, hour: number): void {
   activeHeatCell.value = { day, hour };
 }
 
-function offsetLabel(minutes: number): string {
-  if (minutes === 0) {
-    return 'UTC';
-  }
-
-  const sign = minutes > 0 ? '+' : '−';
-  const absoluteMinutes = Math.abs(minutes);
-  const hours = Math.floor(absoluteMinutes / 60);
-  const remainder = absoluteMinutes % 60;
-  return `UTC${sign}${hours}${remainder ? `:${String(remainder).padStart(2, '0')}` : ''}`;
-}
-
 function integer(value: number): string {
   return new Intl.NumberFormat('en-US').format(Math.round(value));
 }
@@ -194,206 +183,165 @@ const periodWords: Record<Breakdown['period'], string> = {
 </script>
 
 <template>
-  <section class="panel space-y-6" aria-labelledby="engagement-title">
-    <header>
+  <section class="engagement-section" aria-labelledby="engagement-title">
+    <header class="engagement-heading">
       <div class="section-title">
-        <Activity :size="18" aria-hidden="true" />
+        <ChartBarSquareIcon class="h-[18px] w-[18px]" aria-hidden="true" />
         <h2 id="engagement-title">Engagement</h2>
       </div>
-      <p class="muted mt-1">When readers arrive, how long they stay, and how far they scroll.</p>
-      <p
-        v-if="routeScope"
-        class="mt-2 inline-flex rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700"
-      >
-        {{ routeScope }}
-      </p>
+      <p class="engagement-summary">When readers arrive, how long they stay, and how far they scroll.</p>
+      <p v-if="routeScope" class="route-scope">{{ routeScope }}</p>
     </header>
 
-    <section class="border-t border-slate-100 pt-5" aria-labelledby="arrival-title">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div class="section-title">
-            <Grid3X3 :size="16" aria-hidden="true" />
-            <h3 id="arrival-title">When readers arrive</h3>
-          </div>
-          <p class="muted mt-1 text-sm">Page views by weekday and hour, in your time ({{ zone }}).</p>
-        </div>
-        <button type="button" class="btn min-h-9 px-3" aria-haspopup="dialog" @click="heatTableOpen = true">
-          View data
-        </button>
-      </div>
-
-      <p
-        v-if="heatmap.total === 0"
-        class="muted mt-4 rounded-lg border border-dashed border-slate-200 px-4 py-7 text-center text-sm"
-      >
-        {{ data.period === 'all' ? 'No page views overall.' : `No page views in the ${periodWords[data.period]}.` }}
-      </p>
-      <div v-else class="mt-4">
-        <div class="overflow-x-auto rounded-lg border border-slate-100 bg-white">
-          <table
-            ref="heatTable"
-            class="w-full min-w-[980px] border-separate border-spacing-1.5 p-2 text-center text-xs"
-            role="grid"
-            :aria-label="`Page views by weekday and hour, ${zone}. Use arrow keys to inspect cells. ${routeScope}`"
-          >
-            <thead>
-              <tr role="row">
-                <th
-                  scope="col"
-                  role="columnheader"
-                  class="sticky left-0 z-10 w-16 bg-white px-2 py-2 text-left font-medium text-slate-500"
-                >
-                  Day
-                </th>
-                <th
-                  v-for="hour in 24"
-                  :key="hour"
-                  scope="col"
-                  role="columnheader"
-                  class="px-0.5 py-2 font-medium text-slate-400"
-                >
-                  {{ String(hour - 1).padStart(2, '0') }}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(row, day) in heatmap.rows" :key="day" role="row">
-                <th
-                  scope="row"
-                  role="rowheader"
-                  class="sticky left-0 z-10 bg-white px-2 py-1 text-left font-medium text-slate-600"
-                >
-                  {{ dayShort[day] }}
-                </th>
-                <td
-                  v-for="(views, hour) in row"
-                  :key="`${day}-${hour}`"
-                  role="gridcell"
-                  :data-heat-cell="`${day}-${hour}`"
-                  :tabindex="activeHeatCell.day === day && activeHeatCell.hour === hour ? 0 : -1"
-                  :aria-label="`${days[day]}, ${String(hour).padStart(2, '0')}:00 to ${String((hour + 1) % 24).padStart(2, '0')}:00, ${integer(views)} ${views === 1 ? 'page view' : 'page views'}`"
-                  :title="`${days[day]}, ${String(hour).padStart(2, '0')}:00–${String((hour + 1) % 24).padStart(2, '0')}:00 · ${integer(views)} ${views === 1 ? 'view' : 'views'}`"
-                  class="h-7 min-w-6 cursor-default rounded-md outline-none transition focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1"
-                  @focus="onHeatFocus(day, hour)"
-                  @pointerenter="onHeatPointer(day, hour)"
-                  @keydown="onHeatKeydown($event, day, hour)"
-                >
-                  <span
-                    class="block h-6 w-full rounded-[5px]"
-                    :class="`heat-level-${heatLevel(views, heatmap.percentileMax)}`"
-                    aria-hidden="true"
-                  />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
-          <p class="font-medium text-slate-700">{{ heatPeak }}</p>
-          <div class="flex items-center gap-2" aria-hidden="true">
-            <span>Fewer</span>
-            <span v-for="level in 5" :key="level" class="size-3 rounded-sm" :class="`heat-level-${level}`" />
-            <span>More</span>
-          </div>
-        </div>
-        <p class="sr-only" aria-live="polite">{{ activeHeatLabel }}</p>
-      </div>
-    </section>
-
-    <div class="grid grid-cols-1 gap-6 border-t border-slate-100 pt-5 lg:grid-cols-2">
-      <section aria-labelledby="time-title">
-        <div class="flex flex-wrap items-start justify-between gap-3">
+    <div class="engagement-grid">
+      <section class="panel engagement-card arrival-card" aria-labelledby="arrival-title">
+        <header class="engagement-card-heading">
           <div>
             <div class="section-title">
-              <Clock3 :size="16" aria-hidden="true" />
+              <Squares2X2Icon class="h-4 w-4" aria-hidden="true" />
+              <h3 id="arrival-title">When readers arrive</h3>
+            </div>
+            <p class="engagement-description">Page views by weekday and hour, in your local time.</p>
+          </div>
+          <button type="button" class="btn min-h-9 px-3" aria-haspopup="dialog" @click="heatTableOpen = true">
+            View data
+          </button>
+        </header>
+
+        <p v-if="heatmap.total === 0" class="empty-note">
+          {{ data.period === 'all' ? 'No page views overall.' : `No page views in the ${periodWords[data.period]}.` }}
+        </p>
+        <div v-else class="heatmap-content">
+          <div class="heatmap-scroll">
+            <table
+              ref="heatTable"
+              class="heatmap-table"
+              role="grid"
+              :aria-label="`Page views by weekday and hour in your local time. Use arrow keys to inspect cells. ${routeScope}`"
+            >
+              <thead>
+                <tr role="row">
+                  <th scope="col" role="columnheader" class="heatmap-day-heading">Day</th>
+                  <th v-for="hour in 24" :key="hour" scope="col" role="columnheader" class="heatmap-hour-heading">
+                    {{ String(hour - 1).padStart(2, '0') }}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(row, day) in heatmap.rows" :key="day" role="row">
+                  <th scope="row" role="rowheader" class="heatmap-day-heading heatmap-row-heading">
+                    {{ dayShort[day] }}
+                  </th>
+                  <td
+                    v-for="(views, hour) in row"
+                    :key="`${day}-${hour}`"
+                    role="gridcell"
+                    :data-heat-cell="`${day}-${hour}`"
+                    :tabindex="activeHeatCell.day === day && activeHeatCell.hour === hour ? 0 : -1"
+                    :aria-label="`${days[day]}, ${String(hour).padStart(2, '0')}:00 to ${String((hour + 1) % 24).padStart(2, '0')}:00, ${integer(views)} ${views === 1 ? 'page view' : 'page views'}`"
+                    :title="`${days[day]}, ${String(hour).padStart(2, '0')}:00–${String((hour + 1) % 24).padStart(2, '0')}:00 · ${integer(views)} ${views === 1 ? 'view' : 'views'}`"
+                    class="heatmap-cell"
+                    @focus="onHeatFocus(day, hour)"
+                    @pointerenter="onHeatPointer(day, hour)"
+                    @keydown="onHeatKeydown($event, day, hour)"
+                  >
+                    <span
+                      class="heatmap-cell-fill"
+                      :class="`heat-level-${heatLevel(views, heatmap.percentileMax)}`"
+                      aria-hidden="true"
+                    />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="heatmap-footer">
+            <p class="heatmap-peak">{{ heatPeak }}</p>
+            <div class="heatmap-legend" aria-hidden="true">
+              <span>Fewer</span>
+              <span v-for="level in 5" :key="level" class="heatmap-legend-swatch" :class="`heat-level-${level}`" />
+              <span>More</span>
+            </div>
+          </div>
+          <p class="sr-only" aria-live="polite">{{ activeHeatLabel }}</p>
+        </div>
+      </section>
+
+      <section class="panel engagement-card" aria-labelledby="time-title">
+        <header class="engagement-card-heading">
+          <div>
+            <div class="section-title">
+              <ClockIcon class="h-4 w-4" aria-hidden="true" />
               <h3 id="time-title">How long they stay</h3>
             </div>
-            <p class="muted mt-1 text-sm">Time each page stayed open and visible.</p>
+            <p class="engagement-description">Time each page stayed open and visible.</p>
           </div>
           <button type="button" class="btn min-h-9 px-3" aria-haspopup="dialog" @click="timeTableOpen = true">
             View data
           </button>
-        </div>
+        </header>
 
-        <p v-if="timeTotal === 0" class="muted mt-4 rounded-lg border border-dashed border-slate-200 px-4 py-7 text-sm">
-          {{ emptyTimeText }}
-        </p>
+        <p v-if="timeTotal === 0" class="empty-note">{{ emptyTimeText }}</p>
         <template v-else>
-          <p class="muted mt-3 text-xs">For {{ integer(timeTotal) }} page views with time data.</p>
-          <p class="mt-3 rounded-lg bg-blue-50/70 px-3.5 py-3 text-sm leading-6 text-slate-700">
-            <strong class="font-semibold text-slate-900">{{ share(longReadViews, timeTotal) }}</strong> of page views
-            lasted a minute or more.
-            <span class="text-slate-500">{{ share(quickViews, timeTotal) }} ended within 10 seconds.</span>
+          <p class="engagement-caption">For {{ integer(timeTotal) }} page views with time data.</p>
+          <p class="engagement-note">
+            <strong>{{ share(longReadViews, timeTotal) }}</strong> of page views lasted a minute or more.
+            <span>{{ share(quickViews, timeTotal) }} ended within 10 seconds.</span>
           </p>
-          <ol class="mt-4 space-y-3">
-            <li
-              v-for="bin in timeBins"
-              :key="bin.label"
-              class="grid grid-cols-[4.5rem_minmax(0,1fr)_3rem_2.5rem] items-center gap-2 text-xs sm:grid-cols-[5.5rem_minmax(0,1fr)_3.5rem_2.5rem]"
-            >
-              <span class="text-slate-600">{{ bin.label }}</span>
-              <span class="h-2 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+          <ol class="distribution-list">
+            <li v-for="bin in timeBins" :key="bin.label" class="distribution-row">
+              <span class="distribution-label">{{ bin.label }}</span>
+              <span class="distribution-track" aria-hidden="true">
                 <span
-                  class="block h-full rounded-full"
-                  :class="bin.min_seconds >= 60 ? 'bg-blue-600' : 'bg-slate-300'"
+                  class="distribution-fill"
+                  :class="bin.min_seconds >= 60 ? 'distribution-fill-accent' : 'distribution-fill-neutral'"
                   :style="{ width: barWidth(bin.views, timeMaximum) }"
                 />
               </span>
-              <span class="text-right font-medium tabular-nums text-slate-700">{{ integer(bin.views) }}</span>
-              <span class="text-right tabular-nums text-slate-400">{{ share(bin.views, timeTotal) }}</span>
+              <span class="distribution-count">{{ integer(bin.views) }}</span>
+              <span class="distribution-share">{{ share(bin.views, timeTotal) }}</span>
             </li>
           </ol>
         </template>
       </section>
 
-      <section aria-labelledby="scroll-title">
-        <div class="flex flex-wrap items-start justify-between gap-3">
+      <section class="panel engagement-card" aria-labelledby="scroll-title">
+        <header class="engagement-card-heading">
           <div>
             <div class="section-title">
-              <MousePointer2 :size="16" aria-hidden="true" />
+              <CursorArrowRaysIcon class="h-4 w-4" aria-hidden="true" />
               <h3 id="scroll-title">How far they scroll</h3>
             </div>
-            <p class="muted mt-1 text-sm">Farthest point readers reached on the page.</p>
+            <p class="engagement-description">Farthest point readers reached on the page.</p>
           </div>
           <button type="button" class="btn min-h-9 px-3" aria-haspopup="dialog" @click="scrollTableOpen = true">
             View data
           </button>
-        </div>
+        </header>
 
-        <p
-          v-if="scrollTotal === 0"
-          class="muted mt-4 rounded-lg border border-dashed border-slate-200 px-4 py-7 text-sm"
-        >
-          {{ emptyScrollText }}
-        </p>
+        <p v-if="scrollTotal === 0" class="empty-note">{{ emptyScrollText }}</p>
         <template v-else>
-          <p class="muted mt-3 text-xs">
+          <p class="engagement-caption">
             For {{ integer(scrollTotal) }} page views with scroll data. Color marks 75% or more.
           </p>
-          <p class="mt-3 rounded-lg bg-blue-50/70 px-3.5 py-3 text-sm leading-6 text-slate-700">
-            <strong class="font-semibold text-slate-900">{{ share(deepScrollViews, scrollTotal) }}</strong> of page
-            views reached 75% or more.
-            <span v-if="data.summary.avg_scroll_depth !== null" class="text-slate-500"
-              >Average depth: {{ percent(data.summary.avg_scroll_depth) }}.</span
-            >
+          <p class="engagement-note">
+            <strong>{{ share(deepScrollViews, scrollTotal) }}</strong> of page views reached 75% or more.
+            <span v-if="data.summary.avg_scroll_depth !== null">
+              Average depth: {{ percent(data.summary.avg_scroll_depth) }}.
+            </span>
           </p>
-          <ol class="mt-4 space-y-3">
-            <li
-              v-for="bin in scrollBins"
-              :key="bin.label"
-              class="grid grid-cols-[4.5rem_minmax(0,1fr)_3rem_2.5rem] items-center gap-2 text-xs sm:grid-cols-[5.5rem_minmax(0,1fr)_3.5rem_2.5rem]"
-            >
-              <span class="text-slate-600">{{ bin.label }}</span>
-              <span class="h-2 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+          <ol class="distribution-list">
+            <li v-for="bin in scrollBins" :key="bin.label" class="distribution-row">
+              <span class="distribution-label">{{ bin.label }}</span>
+              <span class="distribution-track" aria-hidden="true">
                 <span
-                  class="block h-full rounded-full"
-                  :class="bin.min_depth >= 75 ? 'bg-blue-600' : 'bg-slate-300'"
+                  class="distribution-fill"
+                  :class="bin.min_depth >= 75 ? 'distribution-fill-accent' : 'distribution-fill-neutral'"
                   :style="{ width: barWidth(bin.views, scrollMaximum) }"
                 />
               </span>
-              <span class="text-right font-medium tabular-nums text-slate-700">{{ integer(bin.views) }}</span>
-              <span class="text-right tabular-nums text-slate-400">{{ share(bin.views, scrollTotal) }}</span>
+              <span class="distribution-count">{{ integer(bin.views) }}</span>
+              <span class="distribution-share">{{ share(bin.views, scrollTotal) }}</span>
             </li>
           </ol>
         </template>
@@ -402,7 +350,7 @@ const periodWords: Record<Breakdown['period'], string> = {
 
     <ChartDataDialog
       :open="heatTableOpen"
-      :title="`When readers arrive · ${zone}`"
+      :title="'When readers arrive'"
       :file-name="`arrival-heatmap-${data.period}`"
       :headers="heatHeaders"
       :rows="heatRows"
@@ -428,27 +376,304 @@ const periodWords: Record<Breakdown['period'], string> = {
 </template>
 
 <style scoped>
+.engagement-section {
+  display: grid;
+  gap: 8px;
+}
+
+.engagement-heading {
+  display: grid;
+  gap: 3px;
+}
+
+.engagement-summary,
+.engagement-description,
+.engagement-caption {
+  margin: 0;
+  color: var(--muted);
+}
+
+.engagement-summary {
+  font-size: 13px;
+}
+
+.engagement-description,
+.engagement-caption {
+  font-size: 12px;
+}
+
+.route-scope {
+  width: fit-content;
+  margin: 2px 0 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--blue-wash);
+  color: var(--blue-dark);
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.engagement-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.engagement-card {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 12px;
+}
+
+.engagement-card-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.engagement-card-heading .btn {
+  margin-left: auto;
+}
+
+.engagement-card-heading .section-title {
+  font-size: 14px;
+}
+
+.empty-note {
+  margin: 0;
+  padding: 22px 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.heatmap-content {
+  min-width: 0;
+}
+
+.heatmap-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.heatmap-table {
+  width: 100%;
+  min-width: 680px;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 2px 4px;
+  padding: 6px;
+  text-align: center;
+  font-size: 11px;
+}
+
+.heatmap-day-heading {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 36px;
+  padding: 6px;
+  background: var(--panel);
+  color: var(--muted);
+  text-align: left;
+  font-weight: 550;
+}
+
+.heatmap-row-heading {
+  color: var(--ink);
+}
+
+.heatmap-hour-heading {
+  min-width: 0;
+  padding: 6px 1px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.heatmap-cell {
+  width: 100%;
+  height: 26px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  cursor: default;
+  outline: none;
+}
+
+.heatmap-cell:focus-visible {
+  outline: 2px solid var(--blue-dark);
+  outline-offset: 1px;
+}
+
+.heatmap-cell-fill {
+  display: block;
+  width: 100%;
+  height: 24px;
+  border-radius: 4px;
+}
+
+.heatmap-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.heatmap-peak {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.heatmap-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.heatmap-legend-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+}
+
+.engagement-note {
+  width: 100%;
+  margin: 0;
+  padding: 9px 10px;
+  border-radius: 6px;
+  background: var(--blue-wash);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.engagement-note strong {
+  color: var(--blue-dark);
+  font-weight: 650;
+}
+
+.engagement-note span {
+  color: var(--muted);
+}
+
+.distribution-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.distribution-row {
+  display: grid;
+  grid-template-columns: minmax(3.75rem, 5rem) minmax(1.5rem, 1fr) 2.75rem 2.25rem;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.distribution-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.distribution-track {
+  height: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.distribution-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.distribution-fill-accent {
+  background: var(--blue);
+}
+
+.distribution-fill-neutral {
+  background: var(--line-strong);
+}
+
+.distribution-count {
+  color: var(--ink);
+  font-weight: 550;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.distribution-share {
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .heat-level-0 {
-  background: #f8fafc;
+  background: var(--canvas);
 }
 
 .heat-level-1 {
-  background: #dbeafe;
+  background: color-mix(in srgb, var(--blue) 10%, var(--panel));
 }
 
 .heat-level-2 {
-  background: #bfdbfe;
+  background: color-mix(in srgb, var(--blue) 20%, var(--panel));
 }
 
 .heat-level-3 {
-  background: #93c5fd;
+  background: color-mix(in srgb, var(--blue) 35%, var(--panel));
 }
 
 .heat-level-4 {
-  background: #60a5fa;
+  background: color-mix(in srgb, var(--blue) 55%, var(--panel));
 }
 
 .heat-level-5 {
-  background: #2563eb;
+  background: var(--blue);
+}
+
+@media (min-width: 760px) {
+  .engagement-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .arrival-card {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 1280px) {
+  .engagement-grid {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .arrival-card {
+    grid-column: auto;
+  }
+
+  .heatmap-table {
+    min-width: 0;
+  }
 }
 </style>

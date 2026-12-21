@@ -238,21 +238,28 @@ routes. They will be removed once every site uses `/script.js`. `POST /api/v1/ev
 still works, but ad blockers block that name (it looks like other trackers' `/api/event`),
 so send browser page views to `/api/v1/views`.
 
-Dashboard API (Cloudflare Access only): `GET /dashboard/api/breakdown?site=&period=&page=&channel=&referrer=&device=&browser=&os=&tz=`,
+Dashboard API (Cloudflare Access only): `GET /dashboard/api/breakdown?site=&period=&tz=`,
 `GET /dashboard/api/sites`, `POST /dashboard/api/sites`, `GET /dashboard/api/me`. Periods are
 `24h`, `7d`, `30d`, `90d`, `12mo` and `all`. Recent periods compare with the period of the same
 length before them. `all` returns monthly buckets from the first retained event through the current
 month, with no comparison (`previous` totals are zero and `series.previous` is empty).
 
+Positive filters are `page`, `channel`, `referrer`, `device`, `browser`, `os`, `country`, and `city`.
 `page` accepts a page slug, path or URL. `channel` accepts a `SourceGroup`: `direct`, `internal`,
 `search`, `social`, `ai`, `campaign` or `other`. `referrer` accepts the grouped display name shown
 in the referrers list, including lowercased campaign source strings. `device`, `browser`, and `os`
-accept one exact value from the Audience breakdown. These filters can be combined with each other,
-with `page`, and with `channel` or `referrer`. Referrer values are grouped across known aliases
-such as `t.co` and `twitter.com`. `channel=direct` selects direct traffic. Likes have no source
-information, so the dashboard hides them when a channel or referrer filter is active. The country
-map and country/city lists are summaries, not filters; individual UTM campaign fields are not
-query filters. The page table searches the returned top 50 pages, rather than all retained pages.
+accept one exact value from the Audience breakdown. `country` accepts an ISO 3166-1 alpha-2 code or
+`Unknown`; `city` accepts `<CC>:<city name>` so city names stay scoped to a country.
+
+Negative filters are `excludePage`, `excludeChannel`, `excludeReferrer`, `excludeDevice`,
+`excludeBrowser`, `excludeOs`, `excludeCountry`, and `excludeCity`. They exclude the matching value
+using the same format as their positive counterpart, except `excludePage` accepts a slug only and
+`excludeReferrer` is channel-qualified as `<channel>:<name>`. `excludeCountry` also accepts
+`Unknown`; `excludeCity` uses `<CC>:<city name>`. Positive and negative filters can be combined.
+Referrer values are grouped across known aliases such as `t.co` and `twitter.com`.
+`channel=direct` selects direct traffic. Likes have no source information, so the dashboard hides
+them when a channel or referrer filter is active. Individual UTM campaign fields are not query
+filters. The page table searches the returned top 50 pages, rather than all retained pages.
 
 The `entry_pages` list counts non-internal page-view events that arrived directly or from another
 site. It counts events, not unique sessions or visitors. Internal navigation is excluded. Channel
