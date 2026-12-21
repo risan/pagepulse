@@ -14,8 +14,8 @@ the Cloudflare free plan.
   tracked automatically.
 - **No cookies**: visitors are counted with a hash that changes every day (see
   [Metrics and privacy](#metrics-and-privacy)).
-- **Dashboard**: monthly all-time and recent-period views; page, channel and referrer filters; entry pages;
-  searchable and sortable page tables; previous-period comparisons; channels, referrers, geography and devices.
+- **Dashboard**: recent and all-time reports; page, channel, referrer, device, browser, and operating-system
+  filters; searchable tables; previous-period comparisons; geography; and chart data downloads as CSV.
 - **Likes and counters**: exact, permanent view and like counts for your pages.
 - **Many sites** on one Worker and one database. Add them from the dashboard.
 - **Protected by Cloudflare Access**: no passwords or tokens to manage.
@@ -117,11 +117,41 @@ Keep the Access application on the `dashboard` path only. The tracker and the pu
 
 ### 4. Add a site
 
-In the dashboard, open **Sites**, enter the domain (for example `example.com`), and click
-**Add site**. Copy the script tag it shows.
+Open **Sites** in the dashboard (at `/dashboard/sites`). Enter the site's domain and, optionally,
+a display name, then choose **Add site**. In the new table row, open the code icon to see the
+installation and likes examples. Copy the install tag into the site's `<head>`:
+
+```html
+<script defer src="https://stats.example.com/script.js" data-site="example.com"></script>
+```
+
+The dialog also provides an optional page-view and likes example. Choose **View stats** in the
+site row to open that site's report.
 
 The Worker accepts page views for a site only from pages on that domain (with or without
 `www.`). Subdomains are separate sites.
+
+---
+
+## Dashboard
+
+The **Stats** page starts with the selected site's last seven days. Use the period tabs for the
+last 24 hours, 7, 30, or 90 days, 12 months, or all time. Recent periods compare with the previous
+period of the same length; all time has no previous-period comparison. The **Sites** route lets you
+add sites, open their installation examples, and choose **View stats**.
+
+Filter a report by choosing a page, channel, or referrer in **Acquisition**, or a device, browser,
+or operating system in **Audience**. Filters combine across these categories. Active filters appear
+as chips above the report; the current site, period, and filters are kept in the URL, so you can
+bookmark or share the filtered view. For example:
+
+```text
+/dashboard?site=example.com&period=30d&channel=search&device=mobile&browser=Chrome&os=Android
+```
+
+Choose **View data** on a chart to open its aggregate rows, then choose **Download CSV**. The CSV
+contains the chart's summarized values for the selected report; it does not contain visitor-level
+records.
 
 ---
 
@@ -208,7 +238,7 @@ routes. They will be removed once every site uses `/script.js`. `POST /api/v1/ev
 still works, but ad blockers block that name (it looks like other trackers' `/api/event`),
 so send browser page views to `/api/v1/views`.
 
-Dashboard API (Cloudflare Access only): `GET /dashboard/api/breakdown?site=&period=&page=&channel=&referrer=&tz=`,
+Dashboard API (Cloudflare Access only): `GET /dashboard/api/breakdown?site=&period=&page=&channel=&referrer=&device=&browser=&os=&tz=`,
 `GET /dashboard/api/sites`, `POST /dashboard/api/sites`, `GET /dashboard/api/me`. Periods are
 `24h`, `7d`, `30d`, `90d`, `12mo` and `all`. Recent periods compare with the period of the same
 length before them. `all` returns monthly buckets from the first retained event through the current
@@ -216,11 +246,13 @@ month, with no comparison (`previous` totals are zero and `series.previous` is e
 
 `page` accepts a page slug, path or URL. `channel` accepts a `SourceGroup`: `direct`, `internal`,
 `search`, `social`, `ai`, `campaign` or `other`. `referrer` accepts the grouped display name shown
-in the referrers list, including lowercased campaign source strings. These filters can be combined
-with each other and with `page`. Referrer values are grouped across known aliases such as `t.co`
-and `twitter.com`. `channel=direct` selects direct traffic. `channel` and `referrer` are validated
-and kept separate in the response cache. Likes have no source information. The dashboard hides
-them when a channel or referrer filter is active.
+in the referrers list, including lowercased campaign source strings. `device`, `browser`, and `os`
+accept one exact value from the Audience breakdown. These filters can be combined with each other,
+with `page`, and with `channel` or `referrer`. Referrer values are grouped across known aliases
+such as `t.co` and `twitter.com`. `channel=direct` selects direct traffic. Likes have no source
+information, so the dashboard hides them when a channel or referrer filter is active. The country
+map and country/city lists are summaries, not filters; individual UTM campaign fields are not
+query filters. The page table searches the returned top 50 pages, rather than all retained pages.
 
 The `entry_pages` list counts non-internal page-view events that arrived directly or from another
 site. It counts events, not unique sessions or visitors. Internal navigation is excluded. Channel
@@ -228,10 +260,8 @@ and referrer shares use the same non-internal view base. Page rows include `time
 with measured time on page) and `scroll_views` (views with a recorded scroll depth). Averages are
 based only on those measured views. Time comparisons require at least ten timed views in each
 group, and scroll notes appear after ten measured scroll views. The dashboard marks partial
-measurement coverage and mutes unavailable page metrics. Search appears when more than ten page
-rows are returned, up to the top 50 pages. Numeric columns can be sorted. Chart controls can show
-or hide the previous series, rescale the chart and show secondary metrics in tooltips. Referrer
-rows include their channel label.
+measurement coverage and mutes unavailable page metrics. Tables can be searched and sorted.
+Where comparison data is available, the activity chart can show or hide its previous-period series.
 
 `tz` is the viewer's offset in minutes east of UTC (Jakarta is `420`, range -720 to 840, default
 `0`); days, hours and months are counted in that time zone. One offset covers the whole period, so
@@ -292,12 +322,19 @@ short written notes (`insights`).
 ```bash
 npm ci                       # install dependencies
 npm run db:init:local        # create the local D1 database from schema.sql
-npm run dev                  # then open http://localhost:8787/dashboard
+npm run dev                  # builds the dashboard, then open http://localhost:8787/dashboard
+npm run preview              # build and validate a deployment without publishing it
 npm run typecheck
-npm test                     # vitest in the Workers runtime with a real local D1
+npm run lint
+npm run format:check
+npm test                     # build dashboard assets, then run Vitest with a real local D1
 ```
 
-`wrangler dev` simulates Cloudflare Access with the `access.dev` block in `wrangler.jsonc`
+`npm run build` bundles the Vue dashboard, styles, and local fonts into ignored `dist/`. Wrangler
+runs that build before `dev`, `preview`, and `deploy`. Dashboard pages, nested routes, and their
+assets stay behind the Worker’s Cloudflare Access check.
+
+Wrangler simulates Cloudflare Access in development with the `access.dev` block in `wrangler.jsonc`
 (signed in as `dev@localhost`). Production ignores that block.
 
 The tracker skips `localhost`. To test it locally, call the HTTP API, or open the site from
