@@ -19,19 +19,13 @@ describe('wrangler.jsonc', () => {
     });
   });
 
-  it('builds local dashboard assets and sends requests through the Worker first', () => {
+  it('does not route requests through the static asset handler before the Worker', () => {
     const config = parseJsonc(wranglerConfig);
 
     expect(config.build).toMatchObject({
       command: 'npm run build',
       watch_dir: ['./src', './web'],
     });
-    expect(config.assets).toMatchObject({
-      directory: './dist',
-      binding: 'ASSETS',
-      html_handling: 'none',
-      not_found_handling: 'none',
-      run_worker_first: true,
-    });
+    expect(config.assets).toBeUndefined();
   });
 });

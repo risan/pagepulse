@@ -1,5 +1,4 @@
 export interface Env {
-  ASSETS: Fetcher;
   DB: D1Database;
   EVENT_LIMITER: RateLimit;
   LIKE_LIMITER: RateLimit;

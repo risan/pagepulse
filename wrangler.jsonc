@@ -7,13 +7,6 @@
     "command": "npm run build",
     "watch_dir": ["./src", "./web"]
   },
-  "assets": {
-    "directory": "./dist",
-    "binding": "ASSETS",
-    "html_handling": "none",
-    "not_found_handling": "none",
-    "run_worker_first": true
-  },
   // Invocation logs would store every request's headers (IP address, user agent); keep only
   // what the code logs, which is errors.
   "observability": {
