@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import {
+  breakdownRequestKey,
+  buildBreakdownUrl,
+  canonicalDashboardPath,
+  createRequestSequence,
+  normalizedDashboardRoute,
+  patchQuery,
+} from '../web/dashboard-data';
+
+describe('dashboard route data helpers', () => {
+  it('builds a breakdown request with every active report filter and timezone', () => {
+    const url = buildBreakdownUrl(
+      {
+        site: 'site-1',
+        period: '30d',
+        page: 'posts/intro',
+        channel: 'social',
+        referrer: 'Hacker News',
+        device: 'mobile',
+        browser: 'Safari',
+        os: 'iOS',
+        metric: 'views',
+      },
+      420,
+    );
+    const parsed = new URL(url, 'https://stats.example.com');
+
+    expect(parsed.pathname).toBe('/dashboard/api/breakdown');
+    expect(Object.fromEntries(parsed.searchParams)).toEqual({
+      site: 'site-1',
+      period: '30d',
+      tz: '420',
+      page: 'posts/intro',
+      channel: 'social',
+      referrer: 'Hacker News',
+      device: 'mobile',
+      browser: 'Safari',
+      os: 'iOS',
+    });
+  });
+
+  it('does not include a chart metric in the data request key', () => {
+    const base = {
+      site: 'site-1',
+      period: '7d',
+      page: 'posts/intro',
+      channel: 'social',
+      referrer: null,
+      device: null,
+      browser: null,
+      os: null,
+    };
+
+    expect(breakdownRequestKey({ ...base, metric: 'visitors' })).toBe(
+      breakdownRequestKey({ ...base, metric: 'views' }),
+    );
+  });
+
+  it('patches a query while removing cleared filter keys', () => {
+    expect(
+      patchQuery(
+        { site: 'site-1', period: '7d', page: 'posts/intro', channel: 'social', metric: 'views' },
+        { page: null, channel: null, metric: 'bounce_rate' },
+      ),
+    ).toEqual({ site: 'site-1', period: '7d', metric: 'bounce_rate' });
+  });
+
+  it('normalizes dashboard and sites paths that end in a slash', () => {
+    expect(canonicalDashboardPath('/dashboard/')).toBe('/dashboard');
+    expect(canonicalDashboardPath('/dashboard/sites/')).toBe('/dashboard/sites');
+    expect(canonicalDashboardPath('/dashboard/unknown/')).toBeNull();
+  });
+
+  it('routes the legacy view query to the sites page and strips other view values', () => {
+    expect(normalizedDashboardRoute('/dashboard', { site: 'site-1', view: 'sites' })).toEqual({
+      path: '/dashboard/sites',
+      query: { site: 'site-1' },
+    });
+    expect(normalizedDashboardRoute('/dashboard', { view: 'stats' })).toEqual({
+      path: '/dashboard',
+      query: {},
+    });
+  });
+
+  it('keeps only the latest request current', () => {
+    const requests = createRequestSequence();
+    const first = requests.begin();
+    const second = requests.begin();
+
+    expect(requests.isCurrent(first)).toBe(false);
+    expect(requests.isCurrent(second)).toBe(true);
+
+    const invalidated = requests.invalidate();
+    expect(requests.isCurrent(second)).toBe(false);
+    expect(requests.isCurrent(invalidated)).toBe(true);
+  });
+});

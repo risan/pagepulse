@@ -36,7 +36,7 @@ import {
   resolvePageSlug,
   type EventContext,
 } from './db';
-import { dashboardFontResponse, renderDashboardHtml } from './dashboard';
+import { serveDashboardAsset } from './dashboard';
 import { TRACKER_JS } from './tracker';
 
 const MAX_ENGAGED_MS = 30 * 60 * 1000;
@@ -70,7 +70,7 @@ async function readIngest(
   request: Request,
   env: Env,
   limiter: RateLimit,
-  legacy: boolean
+  legacy: boolean,
 ): Promise<IngestRequest | Response> {
   const ip = clientIp(request);
   const { success } = await limiter.limit({ key: ip });
@@ -109,7 +109,7 @@ async function eventContext(
   env: Env,
   ingest: IngestRequest,
   slug: string,
-  path: string
+  path: string,
 ): Promise<EventContext> {
   const salt = await getDailySalt(env.DB, utcDay());
   const visitorHash = await hashVisitor(salt, ingest.site.id, ingest.ip, ingest.userAgent);
@@ -340,6 +340,7 @@ async function handlePublic(request: Request, env: Env, url: URL): Promise<Respo
 const ADMIN_HEADERS: Record<string, string> = {
   'Cache-Control': 'no-store',
   'X-Frame-Options': 'DENY',
+  'X-Content-Type-Options': 'nosniff',
   'Content-Security-Policy': "frame-ancestors 'none'",
 };
 
@@ -348,13 +349,15 @@ const HTML_HEADERS: Record<string, string> = {
   'Content-Type': 'text/html; charset=utf-8',
   'Content-Security-Policy': [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline'",
-    "style-src 'unsafe-inline'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
+    "font-src 'self' data:",
     "connect-src 'self'",
     "base-uri 'none'",
     "form-action 'self'",
     "frame-ancestors 'none'",
+    "object-src 'none'",
   ].join('; '),
 };
 
@@ -454,10 +457,31 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
     return adminJson({ error: 'Unknown referrer' }, 400);
   }
 
-  const filters = { channel: channel.value, referrer: referrer.value };
+  const device = parseBreakdownDimensionFilter(url.searchParams.get('device'));
+  if (!device.valid) {
+    return adminJson({ error: 'Unknown device' }, 400);
+  }
+
+  const browser = parseBreakdownDimensionFilter(url.searchParams.get('browser'));
+  if (!browser.valid) {
+    return adminJson({ error: 'Unknown browser' }, 400);
+  }
+
+  const os = parseBreakdownDimensionFilter(url.searchParams.get('os'));
+  if (!os.valid) {
+    return adminJson({ error: 'Unknown operating system' }, 400);
+  }
+
+  const filters = {
+    channel: channel.value,
+    referrer: referrer.value,
+    device: device.value,
+    browser: browser.value,
+    os: os.value,
+  };
 
   const pageParam = parsePageParam(url.searchParams.get('page'));
-  const cachePage = pageParam ? pageParam.path ?? pageParam.slug : null;
+  const cachePage = pageParam ? (pageParam.path ?? pageParam.slug) : null;
   const cache = typeof caches === 'undefined' ? null : caches.default;
   const cacheKey = breakdownCacheKey(url.origin, siteParam, period, cachePage, tzOffset, filters);
   const cached = await cache?.match(cacheKey);
@@ -490,18 +514,30 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
   return breakdownResponse(body);
 }
 
+function parseBreakdownDimensionFilter(raw: string | null): { value: string | null; valid: boolean } {
+  if (raw === null || raw === '') {
+    return { value: null, valid: true };
+  }
+
+  if (raw.length > 128 || /[\u0000-\u001f\u007f-\u009f]/.test(raw)) {
+    return { value: null, valid: false };
+  }
+
+  return { value: raw, valid: true };
+}
+
 async function routeAdmin(
   request: Request,
   env: Env,
   ctx: ExecutionContext,
   url: URL,
-  access: CloudflareAccessContext
+  access: CloudflareAccessContext,
 ): Promise<Response> {
   const { pathname } = url;
   const method = request.method;
 
   if (method === 'GET' && pathname === '/dashboard') {
-    return new Response(renderDashboardHtml(), { headers: HTML_HEADERS });
+    return serveDashboardAsset(request, env.ASSETS);
   }
 
   if (method === 'GET' && pathname === '/dashboard/api/me') {
@@ -521,9 +557,12 @@ async function routeAdmin(
     return handleBreakdown(url, env, ctx);
   }
 
-  const font = method === 'GET' ? dashboardFontResponse(pathname) : null;
-  if (font) {
-    return font;
+  if (pathname === '/dashboard/api' || pathname.startsWith('/dashboard/api/')) {
+    return adminJson({ error: 'Not found' }, 404);
+  }
+
+  if (method === 'GET') {
+    return serveDashboardAsset(request, env.ASSETS);
   }
 
   return adminJson({ error: 'Not found' }, 404);
@@ -536,7 +575,7 @@ async function handleAdmin(request: Request, env: Env, ctx: ExecutionContext, ur
     if (url.pathname.startsWith('/dashboard/api/')) {
       return adminJson(
         { error: 'This dashboard is protected by Cloudflare Access. Set up an Access application for /dashboard.' },
-        403
+        403,
       );
     }
 

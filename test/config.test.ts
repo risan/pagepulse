@@ -18,4 +18,20 @@ describe('wrangler.jsonc', () => {
       logs: { enabled: true, invocation_logs: false },
     });
   });
+
+  it('builds local dashboard assets and sends requests through the Worker first', () => {
+    const config = parseJsonc(wranglerConfig);
+
+    expect(config.build).toMatchObject({
+      command: 'npm run build',
+      watch_dir: ['./src', './web'],
+    });
+    expect(config.assets).toMatchObject({
+      directory: './dist',
+      binding: 'ASSETS',
+      html_handling: 'none',
+      not_found_handling: 'none',
+      run_worker_first: true,
+    });
+  });
 });

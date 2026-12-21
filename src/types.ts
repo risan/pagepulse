@@ -1,4 +1,5 @@
 export interface Env {
+  ASSETS: Fetcher;
   DB: D1Database;
   EVENT_LIMITER: RateLimit;
   LIKE_LIMITER: RateLimit;
@@ -23,6 +24,9 @@ export type Period = '24h' | '7d' | '30d' | '90d' | '12mo' | 'all';
 export interface BreakdownFilters {
   channel?: SourceGroup | null;
   referrer?: string | null;
+  device?: string | null;
+  browser?: string | null;
+  os?: string | null;
 }
 
 export interface Totals {

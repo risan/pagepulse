@@ -41,7 +41,7 @@ export async function insertSite(db: D1Database, domain: string, name: string): 
   return await db
     .prepare(
       `INSERT OR IGNORE INTO sites (id, name, domain, created_at) VALUES (?1, ?2, ?1, datetime('now'))
-      RETURNING id, name, domain, created_at`
+      RETURNING id, name, domain, created_at`,
     )
     .bind(domain, name)
     .first<Site>();
@@ -54,7 +54,11 @@ export async function findSite(db: D1Database, site: string): Promise<Site | nul
     .first<Site>();
 }
 
-export async function getPageStats(db: D1Database, site: string, slug: string): Promise<{ views: number; likes: number }> {
+export async function getPageStats(
+  db: D1Database,
+  site: string,
+  slug: string,
+): Promise<{ views: number; likes: number }> {
   const row = await db
     .prepare('SELECT views, likes FROM page_stats WHERE site = ?1 AND slug = ?2')
     .bind(site, slug)
@@ -65,7 +69,7 @@ export async function getPageStats(db: D1Database, site: string, slug: string): 
 export async function getBatchPageStats(
   db: D1Database,
   site: string,
-  slugs: string[]
+  slugs: string[],
 ): Promise<Record<string, { views: number; likes: number }>> {
   if (slugs.length === 0) {
     return {};
@@ -142,7 +146,7 @@ export interface ViewParams extends EventContext {
 
 export async function recordViewEvent(
   db: D1Database,
-  params: ViewParams
+  params: ViewParams,
 ): Promise<{ id: number; views: number; likes: number }> {
   // The hash changes every day, so a match here means "already viewed this page today".
   const seen = await db
@@ -158,7 +162,7 @@ export async function recordViewEvent(
           site, type, slug, path, referrer, source_group, country, city, region, timezone, colo,
           browser, os, device, visitor_hash, utm_source, utm_medium, utm_campaign, created_at
         ) VALUES (?1, 'view', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, datetime('now'))
-        RETURNING id`
+        RETURNING id`,
       )
       .bind(
         params.site,
@@ -177,14 +181,14 @@ export async function recordViewEvent(
         params.visitorHash,
         params.utmSource,
         params.utmMedium,
-        params.utmCampaign
+        params.utmCampaign,
       ),
     db
       .prepare(
         `INSERT INTO page_stats (site, slug, views, likes, updated_at)
         VALUES (?1, ?2, ?3, 0, datetime('now'))
         ON CONFLICT(site, slug) DO UPDATE SET views = views + ?3, updated_at = datetime('now')
-        RETURNING views, likes`
+        RETURNING views, likes`,
       )
       .bind(params.site, params.slug, increment),
   ]);
@@ -196,7 +200,7 @@ export async function recordViewEvent(
 
 export async function recordLikeEvent(
   db: D1Database,
-  params: EventContext & { count: number }
+  params: EventContext & { count: number },
 ): Promise<{ views: number; likes: number }> {
   const [, stats] = await db.batch([
     db
@@ -204,7 +208,7 @@ export async function recordLikeEvent(
         `INSERT INTO events (
           site, type, slug, path, referrer, source_group, country, city, region, timezone, colo,
           browser, os, device, visitor_hash, value, created_at
-        ) VALUES (?1, 'like', ?2, ?3, 'direct', 'direct', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, datetime('now'))`
+        ) VALUES (?1, 'like', ?2, ?3, 'direct', 'direct', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, datetime('now'))`,
       )
       .bind(
         params.site,
@@ -219,14 +223,14 @@ export async function recordLikeEvent(
         params.os,
         params.device,
         params.visitorHash,
-        params.count
+        params.count,
       ),
     db
       .prepare(
         `INSERT INTO page_stats (site, slug, views, likes, updated_at)
         VALUES (?1, ?2, 0, ?3, datetime('now'))
         ON CONFLICT(site, slug) DO UPDATE SET likes = likes + ?3, updated_at = datetime('now')
-        RETURNING views, likes`
+        RETURNING views, likes`,
       )
       .bind(params.site, params.slug, params.count),
   ]);
@@ -236,7 +240,7 @@ export async function recordLikeEvent(
 
 export async function recordEngagement(
   db: D1Database,
-  params: { site: string; id: number; visitorHash: string; engagedMs: number; scrollDepth?: number | null }
+  params: { site: string; id: number; visitorHash: string; engagedMs: number; scrollDepth?: number | null },
 ): Promise<void> {
   await db
     .prepare(
@@ -247,7 +251,7 @@ export async function recordEngagement(
           WHEN ?2 IS NULL THEN scroll_depth
           ELSE MAX(COALESCE(scroll_depth, 0), ?2)
         END
-      WHERE id = ?3 AND site = ?4 AND visitor_hash = ?5 AND type = 'view'`
+      WHERE id = ?3 AND site = ?4 AND visitor_hash = ?5 AND type = 'view'`,
     )
     .bind(params.engagedMs, params.scrollDepth ?? null, params.id, params.site, params.visitorHash)
     .run();
@@ -363,7 +367,7 @@ function effectiveSourceGroupSql(): string {
   return `CASE ${cases.join(' ')} ELSE source_group END`;
 }
 
-function sourceFilter(filters: BreakdownFilters, firstParameter: number): SqlFilter {
+function breakdownFilter(filters: BreakdownFilters, firstParameter: number): SqlFilter {
   const clauses: string[] = [];
   const params: (string | number)[] = [];
   let parameter = firstParameter;
@@ -402,7 +406,7 @@ function sourceFilter(filters: BreakdownFilters, firstParameter: number): SqlFil
       for (const root of matcher.countryRoots) {
         const suffixStart = root.length + 2;
         matches.push(
-          `(${host} LIKE ?${parameter} AND length(substr(${host}, ${suffixStart})) BETWEEN 2 AND 8 AND substr(${host}, ${suffixStart}) NOT GLOB '*[^a-z.]*')`
+          `(${host} LIKE ?${parameter} AND length(substr(${host}, ${suffixStart})) BETWEEN 2 AND 8 AND substr(${host}, ${suffixStart}) NOT GLOB '*[^a-z.]*')`,
         );
         params.push(`${root}.%`);
         parameter += 1;
@@ -414,6 +418,19 @@ function sourceFilter(filters: BreakdownFilters, firstParameter: number): SqlFil
     }
 
     clauses.push(matches.length > 0 ? `(${matches.join(' OR ')})` : '0');
+  }
+
+  const dimensions: [string, string | null | undefined][] = [
+    ["COALESCE(device, 'Unknown')", filters.device],
+    ["COALESCE(browser, 'Unknown')", filters.browser],
+    ["COALESCE(os, 'Unknown')", filters.os],
+  ];
+  for (const [expression, value] of dimensions) {
+    if (value) {
+      clauses.push(`${expression} = ?${parameter}`);
+      params.push(value);
+      parameter += 1;
+    }
   }
 
   return { sql: clauses.length > 0 ? ` AND ${clauses.join(' AND ')}` : '', params };
@@ -502,7 +519,7 @@ export async function resolvePageSlug(
   period: Period,
   path: string,
   now: Date = new Date(),
-  tzOffsetMinutes: number = 0
+  tzOffsetMinutes: number = 0,
 ): Promise<string | null> {
   const window = periodWindow(period, now, tzOffsetMinutes);
   const altPath = path === '/' ? '/' : path.endsWith('/') ? path.slice(0, -1) : `${path}/`;
@@ -510,7 +527,7 @@ export async function resolvePageSlug(
     .prepare(
       `SELECT slug FROM events
       WHERE site = ?1 AND created_at >= ?2 AND created_at < ?3 AND type = 'view' AND path IN (?4, ?5)
-      ORDER BY created_at DESC LIMIT 1`
+      ORDER BY created_at DESC LIMIT 1`,
     )
     .bind(site, sqlDateTime(window.previousFrom), sqlDateTime(window.end), path, altPath)
     .first<{ slug: string }>();
@@ -527,25 +544,39 @@ export async function getBreakdown(
   page: string | null,
   now: Date = new Date(),
   tzOffsetMinutes: number = 0,
-  breakdownFilters: BreakdownFilters = {}
+  breakdownFilters: BreakdownFilters = {},
 ): Promise<Breakdown> {
   const window = periodWindow(period, now, tzOffsetMinutes);
   // tzOffsetMinutes is a validated integer, so it is safe to put in the SQL text.
   const localTime = `'${tzOffsetMinutes < 0 ? '-' : '+'}${Math.abs(tzOffsetMinutes)} minutes'`;
   const inWindow = 'site = ?1 AND created_at >= ?2 AND created_at < ?3';
-  const filtersApplied = Boolean(breakdownFilters.channel || breakdownFilters.referrer);
-  const currentFilter = sourceFilter(breakdownFilters, page ? 5 : 4);
-  const previousFilter = sourceFilter(breakdownFilters, page ? 5 : 4);
-  const comparedFilter = sourceFilter(breakdownFilters, page ? 7 : 6);
-  const liveFilter = sourceFilter(breakdownFilters, 3);
+  const sourceFiltersApplied = Boolean(breakdownFilters.channel || breakdownFilters.referrer);
+  const cohortFiltersApplied =
+    sourceFiltersApplied || Boolean(breakdownFilters.device || breakdownFilters.browser || breakdownFilters.os);
+  const currentFilter = breakdownFilter(breakdownFilters, page ? 5 : 4);
+  const previousFilter = breakdownFilter(breakdownFilters, page ? 5 : 4);
+  const comparedFilter = breakdownFilter(breakdownFilters, page ? 7 : 6);
+  const liveFilter = breakdownFilter(breakdownFilters, 3);
   const currentPageClause = page ? ' AND slug = ?4' : '';
-  const currentTypeClause = filtersApplied ? " AND type = 'view'" : '';
+  const currentTypeClause = sourceFiltersApplied ? " AND type = 'view'" : '';
   const currentWhere = `${inWindow}${currentPageClause}${currentTypeClause}${currentFilter.sql}`;
   const listedChannelWhere = breakdownFilters.channel === 'internal' ? '' : " AND source_group <> 'internal'";
   const views = `${currentWhere} AND type = 'view'`;
   const pageParam = page ? [page] : [];
-  const currentParams = [site, sqlDateTime(window.from), sqlDateTime(window.end), ...pageParam, ...currentFilter.params];
-  const previousParams = [site, sqlDateTime(window.previousFrom), sqlDateTime(window.from), ...pageParam, ...previousFilter.params];
+  const currentParams = [
+    site,
+    sqlDateTime(window.from),
+    sqlDateTime(window.end),
+    ...pageParam,
+    ...currentFilter.params,
+  ];
+  const previousParams = [
+    site,
+    sqlDateTime(window.previousFrom),
+    sqlDateTime(window.from),
+    ...pageParam,
+    ...previousFilter.params,
+  ];
 
   const totalsSql = `
     SELECT
@@ -561,9 +592,10 @@ export async function getBreakdown(
 
   // The selected page/source defines the visitor cohort; bounce counts all site views for it.
   const cohortScope = `${inWindow}${currentPageClause}${currentFilter.sql}`;
-  const pageVisitors = page || filtersApplied
-    ? ` AND visitor_hash IN (SELECT DISTINCT visitor_hash FROM events WHERE ${cohortScope} AND type = 'view' AND visitor_hash IS NOT NULL)`
-    : '';
+  const pageVisitors =
+    page || cohortFiltersApplied
+      ? ` AND visitor_hash IN (SELECT DISTINCT visitor_hash FROM events WHERE ${cohortScope} AND type = 'view' AND visitor_hash IS NOT NULL)`
+      : '';
   const bounceSql = `
     SELECT COUNT(*) AS visitors, COALESCE(SUM(CASE WHEN n = 1 THEN 1 ELSE 0 END), 0) AS bounced
     FROM (
@@ -590,9 +622,10 @@ export async function getBreakdown(
     ...(page ? ['slug = ?4'] : []),
     ...(currentFilter.sql ? [currentFilter.sql.slice(5)] : []),
   ];
-  const firstViewTime = firstViewConditions.length > 0
-    ? `MIN(CASE WHEN ${firstViewConditions.join(' AND ')} THEN created_at END)`
-    : 'MIN(created_at)';
+  const firstViewTime =
+    firstViewConditions.length > 0
+      ? `MIN(CASE WHEN ${firstViewConditions.join(' AND ')} THEN created_at END)`
+      : 'MIN(created_at)';
   const firstBucket = `strftime('${SQL_BUCKET_FORMATS[window.granularity]}', ${firstViewTime}, ${localTime})`;
   const seriesBounceSql = `
     SELECT bucket, COUNT(*) AS visitors, COALESCE(SUM(CASE WHEN n = 1 THEN 1 ELSE 0 END), 0) AS bounced
@@ -639,7 +672,7 @@ export async function getBreakdown(
         sqlDateTime(window.previousFrom),
         sqlDateTime(window.from),
         ...pageParam,
-        ...comparedFilter.params
+        ...comparedFilter.params,
       );
 
   const engagementColumns = ENGAGEMENT_BINS.map(({ min_seconds, max_seconds }, index) => {
@@ -657,7 +690,9 @@ export async function getBreakdown(
     previousTotals: previousWindow(totalsSql),
     previousBounce: previousWindow(bounceSql),
     live: db
-      .prepare(`SELECT COUNT(DISTINCT visitor_hash) AS live FROM events WHERE site = ?1 AND created_at >= ?2 AND type = 'view'${liveFilter.sql}`)
+      .prepare(
+        `SELECT COUNT(DISTINCT visitor_hash) AS live FROM events WHERE site = ?1 AND created_at >= ?2 AND type = 'view'${liveFilter.sql}`,
+      )
       .bind(site, sqlDateTime(new Date(now.getTime() - LIVE_WINDOW_MS)), ...liveFilter.params),
     series: current(seriesSql),
     previousSeries: previousWindow(seriesSql),
@@ -755,7 +790,10 @@ export async function getBreakdown(
       SELECT utm_source AS source, utm_medium AS medium, utm_campaign AS campaign, COUNT(*) AS views
       FROM events WHERE ${views} AND utm_source IS NOT NULL
       GROUP BY utm_source, utm_medium, utm_campaign ORDER BY views DESC, source ASC LIMIT 10`),
-    countries: current(listSql('country', 'code')),
+    countries: current(`
+      SELECT COALESCE(country, 'Unknown') AS code, COUNT(*) AS views
+      FROM events WHERE ${views}
+      GROUP BY 1 ORDER BY views DESC, code ASC`),
     cities: current(`
       SELECT COALESCE(city, 'Unknown') AS city, COALESCE(country, 'Unknown') AS country, COUNT(*) AS views
       FROM events WHERE ${views}
@@ -786,11 +824,9 @@ export async function getBreakdown(
     if (currentBucket) {
       const firstBucket = seriesRows.reduce<string | null>(
         (first, row) => (first === null || row.bucket < first ? row.bucket : first),
-        null
+        null,
       );
-      currentBuckets = firstBucket
-        ? window.buckets.filter((bucket) => bucket >= firstBucket)
-        : [currentBucket];
+      currentBuckets = firstBucket ? window.buckets.filter((bucket) => bucket >= firstBucket) : [currentBucket];
     }
   }
 
@@ -805,7 +841,7 @@ export async function getBreakdown(
   const previousSeries = buildSeries(
     window.previousBuckets,
     rows<SeriesRow>('previousSeries'),
-    rows<SeriesBounceRow>('previousSeriesBounce')
+    rows<SeriesBounceRow>('previousSeriesBounce'),
   );
 
   const pageRows = (name: 'pages' | 'entryPages') =>
@@ -901,7 +937,7 @@ export async function getBreakdown(
     browsers: rows<{ name: string; views: number }>('browsers'),
     operating_systems: rows<{ name: string; views: number }>('operatingSystems'),
     devices: rows<{ name: string; views: number; timed_views: number; avg_engaged_ms: number | null }>('devices').map(
-      ({ avg_engaged_ms, ...rest }) => ({ ...rest, avg_engaged_seconds: seconds(avg_engaged_ms) })
+      ({ avg_engaged_ms, ...rest }) => ({ ...rest, avg_engaged_seconds: seconds(avg_engaged_ms) }),
     ),
   };
 

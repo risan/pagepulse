@@ -3,7 +3,13 @@ import { env } from 'cloudflare:test';
 import { call, devAccess, resetDb } from './helpers';
 
 const BASE = 'https://stats.example.com';
-const ADMIN_ROUTES = ['/dashboard', '/dashboard/api/breakdown?site=example.com', '/dashboard/api/sites', '/dashboard/api/me'];
+const ADMIN_ROUTES = [
+  '/dashboard',
+  '/dashboard/sites',
+  '/dashboard/api/breakdown?site=example.com',
+  '/dashboard/api/sites',
+  '/dashboard/api/me',
+];
 
 function get(path: string, headers: Record<string, string> = {}): Request {
   return new Request(`${BASE}${path}`, { headers });
@@ -77,6 +83,7 @@ describe('admin response headers', () => {
 
   it.each([
     ['dashboard HTML', '/dashboard', true],
+    ['dashboard SPA route', '/dashboard/sites', true],
     ['403 page', '/dashboard', false],
     ['admin JSON', '/dashboard/api/sites', true],
     ['admin 403 JSON', '/dashboard/api/sites', false],
@@ -93,11 +100,13 @@ describe('admin response headers', () => {
 
     for (const directive of [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline'",
-      "style-src 'unsafe-inline'",
+      "script-src 'self'",
+      "style-src 'self'",
+      "font-src 'self'",
       "connect-src 'self'",
       "base-uri 'none'",
       "form-action 'self'",
+      "object-src 'none'",
     ]) {
       expect(policy).toContain(directive);
     }
