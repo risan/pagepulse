@@ -1,5 +1,5 @@
 {
-  "name": "cf-analytics",
+  "name": "pagepulse",
   "version": "1.0.0",
   "description": "Self-hostable, privacy-friendly web analytics and reaction engine on Cloudflare Workers and D1",
   "main": "src/index.ts",

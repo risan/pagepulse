@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "cf-analytics",
+  "name": "pagepulse",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-20",
   "build": {

@@ -1,8 +1,8 @@
-# cf-analytics
+# Pagepulse
 
 > Self-hostable, privacy-friendly web analytics and like counter on Cloudflare Workers and D1.
 
-`cf-analytics` gives personal sites and blogs page-view analytics, live visitors, campaign
+Pagepulse gives personal sites and blogs page-view analytics, live visitors, campaign
 tracking, and a like (heart) counter. It sets no cookies, stores no IP addresses, and runs on
 the Cloudflare free plan.
 
