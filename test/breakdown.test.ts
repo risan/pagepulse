@@ -5,7 +5,7 @@ import migrationV2 from '../migrations/0002_v2.sql?raw';
 import migrationV3 from '../migrations/0003_scroll_and_slug_index.sql?raw';
 import { getBreakdown } from '../src/db';
 import { BREAKDOWN_CACHE_VERSION, breakdownCacheKey } from '../src/cache';
-import type { Breakdown, Period } from '../src/types';
+import type { Breakdown, BreakdownFilters, Period } from '../src/types';
 import { call, devAccess, resetDb, runSql } from './helpers';
 
 const BASE = 'https://stats.example.com';
@@ -27,6 +27,8 @@ interface Seed {
   utm?: [string, string | null, string | null];
   country?: string | null;
   device?: string;
+  browser?: string;
+  os?: string;
   site?: string;
 }
 
@@ -41,7 +43,7 @@ async function seed(rows: Seed[]): Promise<void> {
       env.DB.prepare(
         `INSERT INTO events (site, type, slug, path, referrer, source_group, country, browser, os, device,
           visitor_hash, value, engaged_ms, scroll_depth, utm_source, utm_medium, utm_campaign, created_at)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'Chrome', 'Windows', ?15, ?8, ?9, ?10, ?16, ?11, ?12, ?13, ?14)`
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)`,
       ).bind(
         row.site ?? 'example.com',
         row.type ?? 'view',
@@ -50,17 +52,19 @@ async function seed(rows: Seed[]): Promise<void> {
         row.referrer ?? 'direct',
         row.group ?? 'direct',
         row.country === undefined ? 'ID' : row.country,
+        row.browser ?? 'Chrome',
+        row.os ?? 'Windows',
+        row.device ?? 'desktop',
         row.hash === undefined ? 'h1' : row.hash,
         row.value ?? 1,
         row.engaged ?? null,
+        row.scroll ?? null,
         row.utm?.[0] ?? null,
         row.utm?.[1] ?? null,
         row.utm?.[2] ?? null,
         row.at ?? sqlTime(new Date(now - (row.ago ?? 0))),
-        row.device ?? 'desktop',
-        row.scroll ?? null
-      )
-    )
+      ),
+    ),
   );
 }
 
@@ -72,7 +76,14 @@ async function purgeCachedBreakdown(query: string): Promise<void> {
     params.get('site') ?? '',
     (params.get('period') ?? '7d') as Period,
     params.get('page'),
-    Number(params.get('tz') ?? 0)
+    Number(params.get('tz') ?? 0),
+    {
+      channel: params.get('channel') as BreakdownFilters['channel'],
+      referrer: params.get('referrer'),
+      device: params.get('device'),
+      browser: params.get('browser'),
+      os: params.get('os'),
+    },
   );
   await caches.default.delete(key);
 }
@@ -88,9 +99,13 @@ function post(path: string, body: unknown): Promise<Response> {
   return call(
     new Request(`${BASE}${path}`, {
       method: 'POST',
-      headers: { Origin: 'https://example.com', 'CF-Connecting-IP': '198.51.100.1', 'User-Agent': 'Mozilla/5.0 Chrome/126' },
+      headers: {
+        Origin: 'https://example.com',
+        'CF-Connecting-IP': '198.51.100.1',
+        'User-Agent': 'Mozilla/5.0 Chrome/126',
+      },
       body: JSON.stringify(body),
-    })
+    }),
   );
 }
 
@@ -140,7 +155,18 @@ describe('GET /dashboard/api/breakdown', () => {
     expect(data.scroll.bins).toHaveLength(4);
     expect(data.insights).toEqual([]);
     expect(new Date(data.range.from).getTime()).toBeLessThan(new Date(data.range.to).getTime());
-    for (const list of [data.pages, data.entry_pages, data.channels, data.referrers, data.campaigns, data.countries, data.cities, data.browsers, data.operating_systems, data.devices]) {
+    for (const list of [
+      data.pages,
+      data.entry_pages,
+      data.channels,
+      data.referrers,
+      data.campaigns,
+      data.countries,
+      data.cities,
+      data.browsers,
+      data.operating_systems,
+      data.devices,
+    ]) {
       expect(list).toEqual([]);
     }
   });
@@ -210,7 +236,14 @@ describe('GET /dashboard/api/breakdown', () => {
     const data = await breakdown('site=example.com&period=24h&page=post');
 
     expect(data.page).toBe('post');
-    expect(data.summary).toMatchObject({ visitors: 2, views: 2, likes: 4, bounce_rate: 0.5, avg_engaged_seconds: 6, pages: 1 });
+    expect(data.summary).toMatchObject({
+      visitors: 2,
+      views: 2,
+      likes: 4,
+      bounce_rate: 0.5,
+      avg_engaged_seconds: 6,
+      pages: 1,
+    });
     expect(data.pages.map((p) => p.slug)).toEqual(['post']);
     expect(data.pages[0]).toMatchObject({ path: '/post/', views: 2, visitors: 2, avg_engaged_seconds: 6, likes: 4 });
   });
@@ -219,23 +252,27 @@ describe('GET /dashboard/api/breakdown', () => {
     await env.DB.batch([
       env.DB.prepare(
         `INSERT INTO events (site, type, slug, path, referrer, source_group, country, browser, os, device, visitor_hash, value, created_at)
-        VALUES ('example.com', 'view', 'sqlite-is-enough', '/posts/sqlite-is-enough/', 'direct', 'direct', 'ID', 'Chrome', 'Windows', 'desktop', 'h1', 1, ?1)`
+        VALUES ('example.com', 'view', 'sqlite-is-enough', '/posts/sqlite-is-enough/', 'direct', 'direct', 'ID', 'Chrome', 'Windows', 'desktop', 'h1', 1, ?1)`,
       ).bind(sqlTime(new Date(Date.now() - HOUR))),
       env.DB.prepare(
         `INSERT INTO events (site, type, slug, path, referrer, source_group, country, browser, os, device, visitor_hash, value, created_at)
-        VALUES ('example.com', 'view', 'blog/hello', '/blog/hello/', 'direct', 'direct', 'ID', 'Chrome', 'Windows', 'desktop', 'h2', 1, ?1)`
+        VALUES ('example.com', 'view', 'blog/hello', '/blog/hello/', 'direct', 'direct', 'ID', 'Chrome', 'Windows', 'desktop', 'h2', 1, ?1)`,
       ).bind(sqlTime(new Date(Date.now() - HOUR))),
       env.DB.prepare(
         `INSERT INTO events (site, type, slug, path, referrer, source_group, country, browser, os, device, visitor_hash, value, created_at)
-        VALUES ('example.com', 'view', 'home', '/', 'direct', 'direct', 'ID', 'Chrome', 'Windows', 'desktop', 'h3', 1, ?1)`
+        VALUES ('example.com', 'view', 'home', '/', 'direct', 'direct', 'ID', 'Chrome', 'Windows', 'desktop', 'h3', 1, ?1)`,
       ).bind(sqlTime(new Date(Date.now() - HOUR))),
     ]);
 
-    const custom = await breakdown('site=example.com&period=24h&page=' + encodeURIComponent('/posts/sqlite-is-enough/'));
+    const custom = await breakdown(
+      'site=example.com&period=24h&page=' + encodeURIComponent('/posts/sqlite-is-enough/'),
+    );
     expect(custom.page).toBe('sqlite-is-enough');
     expect(custom.summary.views).toBe(1);
 
-    const noSlash = await breakdown('site=example.com&period=24h&page=' + encodeURIComponent('/posts/sqlite-is-enough'));
+    const noSlash = await breakdown(
+      'site=example.com&period=24h&page=' + encodeURIComponent('/posts/sqlite-is-enough'),
+    );
     expect(noSlash.page).toBe('sqlite-is-enough');
     expect(noSlash.summary.views).toBe(1);
 
@@ -244,7 +281,7 @@ describe('GET /dashboard/api/breakdown', () => {
     expect(defaultSlug.summary.views).toBe(1);
 
     const fullUrl = await breakdown(
-      'site=example.com&period=24h&page=' + encodeURIComponent('https://example.com/posts/sqlite-is-enough/?utm=1#top')
+      'site=example.com&period=24h&page=' + encodeURIComponent('https://example.com/posts/sqlite-is-enough/?utm=1#top'),
     );
     expect(fullUrl.page).toBe('sqlite-is-enough');
     expect(fullUrl.summary.views).toBe(1);
@@ -270,8 +307,30 @@ describe('GET /dashboard/api/breakdown', () => {
     const { pages } = await breakdown('site=example.com&period=24h');
 
     expect(pages).toEqual([
-      { slug: 'home', path: '/home/', views: 3, visitors: 2, timed_views: 0, avg_engaged_seconds: null, scroll_views: 0, avg_scroll_depth: null, likes: 0, previous_views: 0 },
-      { slug: 'post', path: '/post/', views: 1, visitors: 1, timed_views: 1, avg_engaged_seconds: 2, scroll_views: 0, avg_scroll_depth: null, likes: 3, previous_views: 0 },
+      {
+        slug: 'home',
+        path: '/home/',
+        views: 3,
+        visitors: 2,
+        timed_views: 0,
+        avg_engaged_seconds: null,
+        scroll_views: 0,
+        avg_scroll_depth: null,
+        likes: 0,
+        previous_views: 0,
+      },
+      {
+        slug: 'post',
+        path: '/post/',
+        views: 1,
+        visitors: 1,
+        timed_views: 1,
+        avg_engaged_seconds: 2,
+        scroll_views: 0,
+        avg_scroll_depth: null,
+        likes: 3,
+        previous_views: 0,
+      },
     ]);
   });
 
@@ -323,7 +382,11 @@ describe('GET /dashboard/api/breakdown', () => {
     const points = week.series.points;
     expect(points).toHaveLength(7);
     expect(points[6]).toMatchObject({ bucket: new Date().toISOString().slice(0, 10), views: 3, visitors: 2 });
-    expect(points[3]).toMatchObject({ bucket: new Date(Date.now() - 3 * DAY).toISOString().slice(0, 10), views: 1, visitors: 1 });
+    expect(points[3]).toMatchObject({
+      bucket: new Date(Date.now() - 3 * DAY).toISOString().slice(0, 10),
+      views: 1,
+      visitors: 1,
+    });
     expect(points.reduce((sum, p) => sum + p.views, 0)).toBe(4);
 
     const day = await breakdown('site=example.com&period=24h');
@@ -627,7 +690,7 @@ describe('lists compared with the previous period', () => {
         at: '2026-12-19 10:00:00',
         referrer: `site-${i}.example.org`,
         group: 'other',
-      }))
+      })),
     );
     const many = await getBreakdown(env.DB, 'example.com', '7d', null, now);
     expect(many.referrers).toHaveLength(20);
@@ -679,13 +742,23 @@ describe('all-time and source filters', () => {
   it('keeps the current month as the only all-time bucket for an empty site', async () => {
     const data = await getBreakdown(env.DB, 'example.com', 'all', null, now);
 
-    expect(data.series.points.map(({ bucket, views }) => ({ bucket, views }))).toEqual([{ bucket: '2026-12', views: 0 }]);
+    expect(data.series.points.map(({ bucket, views }) => ({ bucket, views }))).toEqual([
+      { bucket: '2026-12', views: 0 },
+    ]);
     expect(data.series.previous).toEqual([]);
   });
 
   it('applies channel filters to current, previous, live, page, and source breakdowns', async () => {
     await seed([
-      { at: '2026-12-20 11:59:00', slug: 'landing', hash: 'a', group: 'search', referrer: 'google.com', engaged: 15_000, scroll: 100 },
+      {
+        at: '2026-12-20 11:59:00',
+        slug: 'landing',
+        hash: 'a',
+        group: 'search',
+        referrer: 'google.com',
+        engaged: 15_000,
+        scroll: 100,
+      },
       { at: '2026-12-20 11:58:00', slug: 'internal', hash: 'a', group: 'internal', referrer: 'example.com' },
       { at: '2026-12-19 11:00:00', slug: 'landing', hash: 'a', group: 'search', referrer: 'google.com', scroll: 70 },
       { at: '2026-12-10 10:00:00', slug: 'landing', hash: 'b', group: 'search', referrer: 'google.com' },
@@ -805,15 +878,38 @@ describe('all-time and source filters', () => {
 
   it('keeps entry page metrics to non-internal views and filters grouped referrers exactly', async () => {
     await seed([
-      { at: '2026-12-20 11:00:00', slug: 'landing', hash: 'a', group: 'search', referrer: 'google.com', engaged: 10_000, scroll: 100 },
+      {
+        at: '2026-12-20 11:00:00',
+        slug: 'landing',
+        hash: 'a',
+        group: 'search',
+        referrer: 'google.com',
+        engaged: 10_000,
+        scroll: 100,
+      },
       { at: '2026-12-20 11:01:00', slug: 'landing', hash: 'b', group: 'search', referrer: 'google.com', scroll: 50 },
-      { at: '2026-12-20 11:02:00', slug: 'landing', hash: 'c', group: 'internal', referrer: 'example.com', engaged: 60_000, scroll: 10 },
+      {
+        at: '2026-12-20 11:02:00',
+        slug: 'landing',
+        hash: 'c',
+        group: 'internal',
+        referrer: 'example.com',
+        engaged: 60_000,
+        scroll: 10,
+      },
       { at: '2026-12-20 11:03:00', slug: 'internal', hash: 'i1', group: 'internal', referrer: 'example.com' },
       { at: '2026-12-20 11:04:00', slug: 'internal', hash: 'i2', group: 'internal', referrer: 'example.com' },
       { at: '2026-12-20 11:05:00', slug: 'internal', hash: 'i3', group: 'internal', referrer: 'example.com' },
       { at: '2026-12-20 11:06:00', slug: 'about', hash: 'd', group: 'direct', referrer: 'direct' },
       { at: '2026-12-20 11:07:00', type: 'like', slug: 'landing', group: 'direct', referrer: 'direct', value: 5 },
-      { at: '2026-12-20 11:08:00', slug: 'reddit', hash: 'r', group: 'social', referrer: 'reddit.com', utm: ['google', null, 'weekly'] },
+      {
+        at: '2026-12-20 11:08:00',
+        slug: 'reddit',
+        hash: 'r',
+        group: 'social',
+        referrer: 'reddit.com',
+        utm: ['google', null, 'weekly'],
+      },
       { at: '2026-12-20 11:09:00', slug: 'digest', hash: 'w', group: 'campaign', referrer: 'Weekly Digest' },
       { at: '2026-12-20 11:10:00', slug: 'newsletter', hash: 'n', group: 'campaign', referrer: 'newsletter' },
     ]);
@@ -921,6 +1017,117 @@ describe('all-time and source filters', () => {
     expect(ai.summary.views).toBe(2);
     expect(social.summary.views).toBe(3);
     expect(other.summary.views).toBe(1);
+  });
+
+  it('filters exact device, browser, and OS rows, composes them, and returns every country', async () => {
+    const countries = ['US', 'CA', 'DE', 'ID', 'IN', 'GB', 'FR', 'NL', 'BR', 'JP', 'SG'];
+    const countryViews = countries.map((country, index) => ({
+      at: '2026-12-20 11:00:00',
+      slug: 'country-' + index,
+      hash: 'country-' + index,
+      country,
+      device: 'tablet',
+    }));
+    await seed([
+      ...countryViews,
+      {
+        at: '2026-12-20 11:01:00',
+        slug: 'target',
+        hash: 'target-search',
+        group: 'search',
+        referrer: 'google.com',
+        country: 'US',
+        device: 'desktop',
+        browser: 'Chrome',
+        os: 'Windows',
+      },
+      {
+        at: '2026-12-20 11:02:00',
+        slug: 'target',
+        hash: 'target-social',
+        group: 'social',
+        referrer: 'reddit.com',
+        country: 'CA',
+        device: 'desktop',
+        browser: 'Chrome',
+        os: 'Windows',
+      },
+      {
+        at: '2026-12-20 11:03:00',
+        slug: 'other-browser',
+        hash: 'other-browser',
+        group: 'campaign',
+        referrer: 'newsletter',
+        country: 'DE',
+        device: 'tablet',
+        browser: 'Other',
+        os: 'Other',
+      },
+      {
+        at: '2026-12-20 11:04:00',
+        slug: 'mobile-page',
+        hash: 'mobile',
+        group: 'search',
+        referrer: 'google.com',
+        country: 'ID',
+        device: 'mobile',
+        browser: 'Safari',
+        os: 'iOS',
+      },
+      {
+        at: '2026-12-20 11:05:00',
+        type: 'like',
+        slug: 'target',
+        group: 'direct',
+        referrer: 'direct',
+        country: 'US',
+        device: 'desktop',
+        browser: 'Chrome',
+        os: 'Windows',
+        value: 3,
+      },
+    ]);
+
+    const all = await breakdown('site=example.com&period=7d');
+    const mobile = await breakdown('site=example.com&period=7d&device=mobile');
+    const browserOther = await breakdown('site=example.com&period=7d&browser=Other');
+    const osOther = await breakdown('site=example.com&period=7d&os=Other');
+    const desktop = await breakdown('site=example.com&period=7d&device=desktop');
+    const composed = await breakdown(
+      'site=example.com&period=7d&page=target&channel=search&referrer=Google&device=desktop&browser=Chrome&os=Windows',
+    );
+
+    expect(all.countries).toHaveLength(11);
+    expect(all.countries.map(({ code }) => code)).toContain('SG');
+    expect(mobile.summary.views).toBe(1);
+    expect(mobile.pages.map(({ slug }) => slug)).toEqual(['mobile-page']);
+    expect(mobile.devices).toEqual([{ name: 'mobile', views: 1, timed_views: 0, avg_engaged_seconds: null }]);
+    expect(browserOther.summary.views).toBe(1);
+    expect(browserOther.browsers).toEqual([{ name: 'Other', views: 1 }]);
+    expect(osOther.summary.views).toBe(1);
+    expect(osOther.operating_systems).toEqual([{ name: 'Other', views: 1 }]);
+    expect(desktop.summary).toMatchObject({ views: 2, likes: 3 });
+    expect(composed.summary).toMatchObject({ views: 1, likes: 0 });
+    expect(composed.pages.map(({ slug }) => slug)).toEqual(['target']);
+    expect(composed.channels.map(({ channel }) => channel)).toEqual(['search']);
+    expect(composed.referrers.map(({ name }) => name)).toEqual(['Google']);
+    expect(composed.devices.map(({ name }) => name)).toEqual(['desktop']);
+    expect(composed.browsers.map(({ name }) => name)).toEqual(['Chrome']);
+    expect(composed.operating_systems.map(({ name }) => name)).toEqual(['Windows']);
+  });
+
+  it('rejects oversized or control-character dimension filters', async () => {
+    const tooLong = 'x'.repeat(129);
+    const invalidQueries = [
+      `site=example.com&device=${tooLong}`,
+      'site=example.com&browser=Chrome%00',
+      'site=example.com&os=Windows%7F',
+    ];
+
+    for (const query of invalidQueries) {
+      const response = await call(new Request(`${BASE}/dashboard/api/breakdown?${query}`), devAccess());
+      expect(response.status).toBe(400);
+    }
   });
 });
 
@@ -1079,7 +1286,7 @@ describe('time zone', () => {
     await resetDb();
     await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
     await env.DB.prepare(
-      "INSERT INTO events (site, type, slug, path, referrer, source_group, visitor_hash, created_at) VALUES ('example.com', 'view', 'home', '/home/', 'direct', 'direct', 'a', '2026-12-20 20:00:00')"
+      "INSERT INTO events (site, type, slug, path, referrer, source_group, visitor_hash, created_at) VALUES ('example.com', 'view', 'home', '/home/', 'direct', 'direct', 'a', '2026-12-20 20:00:00')",
     ).run();
   });
 
@@ -1104,7 +1311,10 @@ describe('time zone', () => {
 
   it('accepts tz from the query and answers 400 for a bad value', async () => {
     for (const tz of ['841', '-721', '1.5', 'abc']) {
-      const response = await call(new Request(`${BASE}/dashboard/api/breakdown?site=example.com&tz=${tz}`), devAccess());
+      const response = await call(
+        new Request(`${BASE}/dashboard/api/breakdown?site=example.com&tz=${tz}`),
+        devAccess(),
+      );
 
       expect(response.status, tz).toBe(400);
       expect(await response.json()).toEqual({ error: 'Unknown time zone' });
@@ -1128,7 +1338,7 @@ describe('after the v1 upgrade (AC9)', () => {
   it('ingests and reports on a database upgraded with 0002_v2.sql and 0003_scroll_and_slug_index.sql', async () => {
     await resetDb(schemaV1);
     await env.DB.prepare(
-      "INSERT INTO events (site, type, slug, path, referrer, source_group, created_at) VALUES ('risanb.com', 'like', 'old', '/old/', 'direct', 'direct', datetime('now', '-1 hour'))"
+      "INSERT INTO events (site, type, slug, path, referrer, source_group, created_at) VALUES ('risanb.com', 'like', 'old', '/old/', 'direct', 'direct', datetime('now', '-1 hour'))",
     ).run();
     await runSql(migrationV2);
     await runSql(migrationV3);
@@ -1136,9 +1346,13 @@ describe('after the v1 upgrade (AC9)', () => {
     const response = await call(
       new Request(`${BASE}/api/v1/views`, {
         method: 'POST',
-        headers: { Origin: 'https://risanb.com', 'CF-Connecting-IP': '198.51.100.2', 'User-Agent': 'Mozilla/5.0 Chrome/126' },
+        headers: {
+          Origin: 'https://risanb.com',
+          'CF-Connecting-IP': '198.51.100.2',
+          'User-Agent': 'Mozilla/5.0 Chrome/126',
+        },
         body: JSON.stringify({ site: 'risanb.com', path: '/hello/' }),
-      })
+      }),
     );
     expect(response.status).toBe(200);
 
@@ -1175,11 +1389,11 @@ describe('breakdown cache', () => {
   it('puts a version in the cache key so a new JSON shape never meets an old entry', () => {
     const key = breakdownCacheKey(BASE, 'example.com', '7d', null);
 
-    expect(BREAKDOWN_CACHE_VERSION).toBe('v6');
+    expect(BREAKDOWN_CACHE_VERSION).toBe('v7');
     expect(new URL(key.url).pathname).toBe(`/dashboard/api/breakdown/cache/${BREAKDOWN_CACHE_VERSION}`);
   });
 
-    it('checks Access before the cache', async () => {
+  it('checks Access before the cache', async () => {
     const url = `${BASE}/dashboard/api/breakdown?site=example.com&period=30d`;
     await call(new Request(url), devAccess());
     await new Promise((resolve) => setTimeout(resolve, 20));

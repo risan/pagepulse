@@ -4,14 +4,18 @@
   "description": "Self-hostable, privacy-friendly web analytics and reaction engine on Cloudflare Workers and D1",
   "main": "src/index.ts",
   "scripts": {
+    "build": "vite build",
     "dev": "wrangler dev",
+    "preview": "wrangler deploy --dry-run",
     "deploy": "wrangler deploy",
     "db:init:local": "wrangler d1 execute cf-analytics --local --file=schema.sql",
     "db:init:remote": "wrangler d1 execute cf-analytics --remote --file=schema.sql",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p test",
-    "test": "vitest run",
-    "db:seed:local": "node scripts/seed-dev.mjs",
-    "build:fonts": "node scripts/build-fonts.mjs"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test && vue-tsc --noEmit -p tsconfig.web.json",
+    "lint": "oxlint --vue-plugin web",
+    "format": "oxfmt web",
+    "format:check": "oxfmt --check web",
+    "test": "npm run build && vitest run",
+    "db:seed:local": "node scripts/seed-dev.mjs"
   },
   "keywords": [
     "cloudflare",
@@ -26,9 +30,33 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.0",
     "@cloudflare/workers-types": "^5.20261217.1",
-    "@fontsource-variable/inter": "^5.3.2",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/d3-geo": "^3.1.1",
+    "@types/topojson-client": "^3.1.5",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
+    "tailwindcss": "^4.3.5",
     "typescript": "^5.8.2",
+    "vite": "^8.4.4",
     "vitest": "^4.1.12",
+    "vue-tsc": "^3.4.4",
     "wrangler": "^4.176.0"
+  },
+  "dependencies": {
+    "@fontsource-variable/ibm-plex-sans": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@tanstack/match-sorter-utils": "^9.2.6",
+    "@tanstack/vue-table": "^9.3.3",
+    "country-flag-emoji-json": "^3.0.0",
+    "d3-geo": "^3.1.2",
+    "highlight.js": "^11.13.0",
+    "i18n-iso-countries": "^7.14.0",
+    "lucide-vue-next": "^0.577.0",
+    "reka-ui": "^2.12.0",
+    "topojson-client": "^3.1.0",
+    "vue": "^3.5.48",
+    "vue-router": "^4.6.5",
+    "world-atlas": "^2.0.2"
   }
 }

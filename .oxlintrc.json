@@ -1,0 +1,6 @@
+{
+  "plugins": ["vue"],
+  "rules": {
+    "no-debugger": "error"
+  }
+}
