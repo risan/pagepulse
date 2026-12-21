@@ -319,7 +319,7 @@ function toggleMobileSortDirection(): void {
   justify-content: space-between;
   gap: 0.75rem;
   color: #64748b;
-  font-size: 0.76rem;
+  font-size: 0.82rem;
 }
 
 .analytics-grid-mobile-sort {
@@ -352,6 +352,7 @@ function toggleMobileSortDirection(): void {
   color: #0f172a;
   background: transparent;
   font: inherit;
+  font-size: 0.86rem;
 }
 
 .analytics-grid-clear,
@@ -408,13 +409,13 @@ function toggleMobileSortDirection(): void {
 .analytics-grid-cell {
   min-width: 0;
   color: #334155;
-  font-size: 0.82rem;
+  font-size: 0.94rem;
   overflow-wrap: anywhere;
 }
 
 .analytics-grid-header .analytics-grid-cell {
   color: #64748b;
-  font-size: 0.7rem;
+  font-size: 0.86rem;
   font-weight: 650;
   letter-spacing: 0.02em;
   text-transform: uppercase;
@@ -428,7 +429,7 @@ function toggleMobileSortDirection(): void {
 .analytics-grid-sort {
   display: inline-flex;
   align-items: center;
-  justify-content: inherit;
+  justify-content: flex-start;
   gap: 0.35rem;
   width: 100%;
   padding: 0;
@@ -438,6 +439,12 @@ function toggleMobileSortDirection(): void {
   text-align: inherit;
   font: inherit;
   cursor: pointer;
+}
+
+.analytics-grid-header .analytics-grid-cell.is-numeric .analytics-grid-sort {
+  flex-direction: row-reverse;
+  justify-content: flex-start;
+  text-align: right;
 }
 
 .analytics-grid-sort:focus-visible,
@@ -514,7 +521,7 @@ function toggleMobileSortDirection(): void {
   .analytics-grid-cell::before {
     content: attr(data-label);
     color: #64748b;
-    font-size: 0.68rem;
+    font-size: 0.86rem;
     font-weight: 600;
     letter-spacing: 0.02em;
     text-transform: uppercase;

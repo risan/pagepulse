@@ -1,5 +1,10 @@
 @import 'tailwindcss';
 
+@theme {
+  --text-xs: 12px;
+  --text-sm: 14px;
+}
+
 :root {
   color-scheme: light;
   font-family: 'IBM Plex Sans Variable', sans-serif;
@@ -120,8 +125,8 @@ textarea:focus-visible,
 }
 
 .site-select-wrap {
-  min-width: 170px;
-  max-width: 280px;
+  min-width: 230px;
+  max-width: 300px;
 }
 
 .site-select-trigger {
@@ -165,7 +170,7 @@ textarea:focus-visible,
   overflow: hidden;
   margin-top: 3px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -675,7 +680,7 @@ textarea:focus-visible,
   gap: 5px;
   overflow: hidden;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.3;
   white-space: nowrap;
 }
@@ -684,7 +689,7 @@ textarea:focus-visible,
   flex: 0 0 auto;
   color: var(--green);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -699,6 +704,10 @@ textarea:focus-visible,
 
 .stat-change[data-tone='flat'] {
   color: #667085;
+}
+
+.stats-panel p.coverage-line {
+  font-size: 12px;
 }
 
 .dashboard-stack {
@@ -825,7 +834,7 @@ textarea:focus-visible,
 
 .table-wrap th {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -900,8 +909,8 @@ textarea:focus-visible,
   }
 
   .site-select-wrap {
-    min-width: 130px;
-    max-width: min(42vw, 220px);
+    min-width: 205px;
+    max-width: min(58vw, 250px);
   }
 
   .topbar-actions {

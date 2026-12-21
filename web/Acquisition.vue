@@ -600,7 +600,7 @@ function filterReferrer(row: ReferrerRow): void {
 
 .acquisition-scope {
   margin: 0.28rem 0 0;
-  font-size: 0.76rem;
+  font-size: 0.82rem;
 }
 
 .acquisition-link {
@@ -654,7 +654,7 @@ function filterReferrer(row: ReferrerRow): void {
   border-radius: 0.65rem;
   background: #f8fafc;
   color: #475569;
-  font-size: 0.84rem;
+  font-size: 0.9rem;
   line-height: 1.6;
 }
 

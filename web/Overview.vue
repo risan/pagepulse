@@ -89,15 +89,36 @@ const chartModel = computed(() => {
   const solidEnd = count > 1 ? lastIndex - 1 : lastIndex;
   const labelEvery = Math.max(1, Math.ceil(count / Math.max(2, Math.floor(plotWidth / 74))));
 
-  const labels = points.flatMap((point, index) => {
-    if (index % labelEvery !== 0 && index !== lastIndex) {
-      return [];
-    }
+  const labels: Array<{ x: number; label: string; anchor: 'start' | 'middle' | 'end' }> = [];
+  if (count > 0) {
+    const firstLabel = bucketTick(points[0].bucket, granularity.value, count, props.data.period);
+    const firstX = x(0);
+    const firstRight = firstX + tickLabelWidth(firstLabel);
+    labels.push({ x: firstX, label: firstLabel, anchor: 'start' });
 
-    const position = x(index);
-    const anchor = index === 0 ? 'start' : position > width - margin.right - 34 ? 'end' : 'middle';
-    return [{ x: position, label: bucketTick(point.bucket, granularity.value, count, props.data.period), anchor }];
-  });
+    if (lastIndex > 0) {
+      const finalLabel = bucketTick(points[lastIndex].bucket, granularity.value, count, props.data.period);
+      const finalX = x(lastIndex);
+      const finalLeft = finalX - tickLabelWidth(finalLabel);
+      let previousRight = firstRight;
+
+      for (let index = labelEvery; index < lastIndex; index += labelEvery) {
+        const label = bucketTick(points[index].bucket, granularity.value, count, props.data.period);
+        const position = x(index);
+        const halfWidth = tickLabelWidth(label) / 2;
+        const left = position - halfWidth;
+        const right = position + halfWidth;
+        if (left >= previousRight + 8 && right <= finalLeft - 8) {
+          labels.push({ x: position, label, anchor: 'middle' });
+          previousRight = right;
+        }
+      }
+
+      if (finalLeft >= previousRight + 8) {
+        labels.push({ x: finalX, label: finalLabel, anchor: 'end' });
+      }
+    }
+  }
 
   const dots = currentValues.flatMap((value, index) => (value === null ? [] : [{ x: x(index), y: y(value), index }]));
   const previousDots = previousVisible.value
@@ -116,12 +137,15 @@ const chartModel = computed(() => {
       : -1;
   const peakValue = peakIndex >= 0 ? (currentValues[peakIndex] ?? null) : null;
   const peakPoint = peakIndex >= 0 ? points[peakIndex] : undefined;
+  const sourceName = peakPoint?.top_source?.name;
+  const cappedSourceName = sourceName && sourceName.length > 18 ? `${sourceName.slice(0, 17)}…` : sourceName;
   const sourceLabel =
+    width >= 500 &&
     peakPoint?.top_source &&
     peakPoint.views > 0 &&
     peakPoint.top_source.name !== 'Direct' &&
     peakPoint.top_source.views / peakPoint.views >= 0.3
-      ? ` · ${peakPoint.top_source.name}`
+      ? ` · ${cappedSourceName}`
       : '';
   const peak =
     peakValue !== null && peakValue > 0
@@ -483,6 +507,10 @@ function dateText(date: Date, options: Intl.DateTimeFormatOptions): string {
   return date.toLocaleDateString('en-US', { timeZone: 'UTC', ...options });
 }
 
+function tickLabelWidth(label: string): number {
+  return Math.max(28, label.length * 6.2);
+}
+
 function formatMetric(definition: (typeof metricDefinitions)[number], value: number | null | undefined): string {
   if (value === null || value === undefined) {
     return '—';
@@ -553,7 +581,7 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
           <h2 id="overview-title">Activity over time</h2>
         </div>
         <p class="muted mt-1">
-          {{ metricDefinition.help }} <span class="text-slate-400">·</span> {{ capitalize(periodPhrase) }}
+          {{ metricDefinition.label }} · {{ capitalize(periodPhrase) }}. {{ metricDefinition.help }}
         </p>
       </div>
       <button
@@ -663,9 +691,9 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
         <g v-if="chartModel.peak" aria-hidden="true">
           <circle :cx="chartModel.peak.x" :cy="chartModel.peak.y" r="4" fill="#2563eb" stroke="#fff" stroke-width="2" />
           <text
-            :x="chartModel.peak.x > chartModel.width * 0.75 ? chartModel.peak.x - 8 : chartModel.peak.x + 8"
+            :x="chartModel.peak.x > chartModel.width / 2 ? chartModel.peak.x - 8 : chartModel.peak.x + 8"
             :y="Math.max(chartModel.margin.top + 10, chartModel.peak.y - 10)"
-            :text-anchor="chartModel.peak.x > chartModel.width * 0.75 ? 'end' : 'start'"
+            :text-anchor="chartModel.peak.x > chartModel.width / 2 ? 'end' : 'start'"
             fill="#1e293b"
             font-size="11"
             font-weight="600"

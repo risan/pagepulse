@@ -5,7 +5,24 @@ import type { GeometryCollection, Topology } from 'topojson-specification';
 import type { FeatureCollection } from 'geojson';
 import isoCountries from 'i18n-iso-countries';
 import englishLocale from 'i18n-iso-countries/langs/en.json';
-import { Cpu, Globe, Laptop, MapPin, Monitor, Smartphone, Tablet, Users } from 'lucide-vue-next';
+import {
+  Apple,
+  Chrome,
+  Compass,
+  Cpu,
+  Flame,
+  Globe,
+  Laptop,
+  MapPin,
+  Monitor,
+  PanelsTopLeft,
+  Smartphone,
+  Tablet,
+  Terminal,
+  Users,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-vue-next';
 import type { Breakdown } from '../src/types';
 
 const props = defineProps<{ data: Breakdown }>();
@@ -77,6 +94,8 @@ const ringCircumference = 2 * Math.PI * ringRadius;
 const mapFeatures = ref<FeatureCollection | null>(null);
 const mapPathGenerator = shallowRef<((country: CountryFeature) => string | null) | null>(null);
 const mapLoadFailed = ref(false);
+const showAllCountries = ref(false);
+const showAllCities = ref(false);
 
 const flagAssets = import.meta.glob<string>('../node_modules/country-flag-emoji-json/dist/images/*.svg', {
   eager: true,
@@ -165,19 +184,15 @@ const donutGroups = computed<DonutGroup[]>(() =>
   }),
 );
 
+const countriesByViews = computed(() => [...props.data.countries].sort((a, b) => b.views - a.views));
+
+const citiesByViews = computed(() => [...props.data.cities].sort((a, b) => b.views - a.views));
+
 const rankedCountries = computed(() =>
-  [...props.data.countries]
-    .filter((item) => item.views > 0)
-    .sort((a, b) => b.views - a.views)
-    .slice(0, 6),
+  showAllCountries.value ? countriesByViews.value : countriesByViews.value.slice(0, 6),
 );
 
-const rankedCities = computed(() =>
-  [...props.data.cities]
-    .filter((item) => item.views > 0)
-    .sort((a, b) => b.views - a.views)
-    .slice(0, 6),
-);
+const rankedCities = computed(() => (showAllCities.value ? citiesByViews.value : citiesByViews.value.slice(0, 6)));
 
 const maxCountryViews = computed(() => rankedCountries.value[0]?.views ?? 0);
 const maxCityViews = computed(() => rankedCities.value[0]?.views ?? 0);
@@ -248,6 +263,20 @@ function formatNumber(value: number): string {
   return numberFormatter.format(value);
 }
 
+function formatPercent(value: number, total: number): string {
+  if (total <= 0) {
+    return '0%';
+  }
+
+  const percentage = Math.round((Math.max(0, value) / total) * 100);
+
+  if (value > 0 && percentage === 0) {
+    return '<1%';
+  }
+
+  return `${percentage}%`;
+}
+
 function formatEngagedTime(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined) {
     return 'No time data';
@@ -275,7 +304,7 @@ function rowWidth(views: number, maximum: number): string {
 
 function countryFill(views: number): string {
   if (views <= 0 || mapMaximum.value <= 0) {
-    return '#f1f5f9';
+    return '#dce4ef';
   }
 
   const intensity = Math.sqrt(views / mapMaximum.value);
@@ -314,7 +343,57 @@ function categoryIcon(key: GroupKey, name: string): Component {
     return Tablet;
   }
 
+  if (key === 'operating_systems' && normalizedName.includes('windows')) {
+    return PanelsTopLeft;
+  }
+
+  if (key === 'operating_systems' && normalizedName.includes('mac')) {
+    return Apple;
+  }
+
+  if (key === 'operating_systems' && normalizedName.includes('linux')) {
+    return Terminal;
+  }
+
+  if (key === 'browsers' && normalizedName.includes('chrome')) {
+    return Chrome;
+  }
+
+  if (key === 'browsers' && normalizedName.includes('safari')) {
+    return Compass;
+  }
+
+  if (key === 'browsers' && normalizedName.includes('firefox')) {
+    return Flame;
+  }
+
+  if (key === 'browsers' && normalizedName.includes('edge')) {
+    return PanelsTopLeft;
+  }
+
   return key === 'browsers' ? Globe : Cpu;
+}
+
+function categoryLabel(key: GroupKey, name: string): string {
+  if (key !== 'devices') {
+    return name;
+  }
+
+  const normalizedName = name.toLowerCase();
+
+  if (normalizedName === 'desktop') {
+    return 'Desktop';
+  }
+
+  if (normalizedName === 'mobile') {
+    return 'Mobile';
+  }
+
+  if (normalizedName === 'tablet') {
+    return 'Tablet';
+  }
+
+  return name;
 }
 
 function selectedFilter(key: FilterKey, value: string): boolean {
@@ -339,14 +418,14 @@ function toggleFilter(key: FilterKey, value: string): void {
         </h2>
         <p class="muted audience-subtitle">Where visitors come from and how they browse</p>
       </div>
-      <span class="audience-total">{{ formatNumber(countryTotalViews) }} country views</span>
+      <span class="audience-total">{{ formatNumber(countryTotalViews) }} page views</span>
     </header>
 
     <div class="audience-geography">
       <figure class="audience-map" aria-labelledby="audience-map-title">
         <div class="audience-subheading">
           <div>
-            <h3 id="audience-map-title">Visitors by country</h3>
+            <h3 id="audience-map-title">Page views by country</h3>
             <p class="muted">A complete view of reported locations</p>
           </div>
           <div class="map-legend" aria-label="Map colour scale from fewer to more views">
@@ -367,7 +446,7 @@ function toggleFilter(key: FilterKey, value: string): void {
             class="world-map"
             viewBox="0 0 860 360"
             role="img"
-            :aria-label="`World map of audience views across ${data.countries.length} countries`"
+            aria-label="World map of page views by country"
             preserveAspectRatio="xMidYMid meet"
           >
             <path
@@ -398,10 +477,15 @@ function toggleFilter(key: FilterKey, value: string): void {
         <section class="ranking-list" aria-labelledby="country-ranking-title">
           <div class="ranking-heading">
             <h3 id="country-ranking-title">Top countries</h3>
-            <span class="muted">by views</span>
+            <span class="muted">by page views</span>
           </div>
 
-          <ol v-if="rankedCountries.length" class="rank-rows">
+          <ol
+            v-if="rankedCountries.length"
+            id="country-ranking-list"
+            class="rank-rows"
+            :class="{ 'is-expanded': showAllCountries }"
+          >
             <li v-for="(country, index) in rankedCountries" :key="country.code" class="rank-row">
               <div class="rank-row-main">
                 <span class="rank-index">{{ String(index + 1).padStart(2, '0') }}</span>
@@ -417,7 +501,9 @@ function toggleFilter(key: FilterKey, value: string): void {
                 />
                 <span v-else class="country-flag country-flag-fallback" aria-hidden="true">•</span>
                 <span class="rank-name">{{ countryName(country.code) }}</span>
-                <span class="rank-count">{{ formatNumber(country.views) }}</span>
+                <span class="rank-count">
+                  {{ formatNumber(country.views) }} · {{ formatPercent(country.views, data.summary.views) }}
+                </span>
               </div>
               <span class="rank-track" aria-hidden="true">
                 <span class="rank-fill" :style="{ width: rowWidth(country.views, maxCountryViews) }" />
@@ -425,15 +511,31 @@ function toggleFilter(key: FilterKey, value: string): void {
             </li>
           </ol>
           <p v-else class="ranking-empty">No country data for this period.</p>
+          <button
+            v-if="countriesByViews.length > 6"
+            type="button"
+            class="audience-expand-button"
+            aria-controls="country-ranking-list"
+            :aria-expanded="showAllCountries"
+            @click="showAllCountries = !showAllCountries"
+          >
+            <component :is="showAllCountries ? ChevronUp : ChevronDown" :size="14" aria-hidden="true" />
+            {{ showAllCountries ? 'Show top 6' : `Show all ${countriesByViews.length} countries` }}
+          </button>
         </section>
 
         <section class="ranking-list" aria-labelledby="city-ranking-title">
           <div class="ranking-heading">
             <h3 id="city-ranking-title">Top cities</h3>
-            <span class="muted">by views</span>
+            <span class="muted">by page views</span>
           </div>
 
-          <ol v-if="rankedCities.length" class="rank-rows">
+          <ol
+            v-if="rankedCities.length"
+            id="city-ranking-list"
+            class="rank-rows"
+            :class="{ 'is-expanded': showAllCities }"
+          >
             <li v-for="(city, index) in rankedCities" :key="`${city.city}-${city.country}`" class="rank-row">
               <div class="rank-row-main">
                 <span class="rank-index">{{ String(index + 1).padStart(2, '0') }}</span>
@@ -452,7 +554,9 @@ function toggleFilter(key: FilterKey, value: string): void {
                   <span class="rank-name">{{ city.city }}</span>
                   <span class="rank-country">{{ countryName(city.country) }}</span>
                 </span>
-                <span class="rank-count">{{ formatNumber(city.views) }}</span>
+                <span class="rank-count">
+                  {{ formatNumber(city.views) }} · {{ formatPercent(city.views, data.summary.views) }}
+                </span>
               </div>
               <span class="rank-track" aria-hidden="true">
                 <span class="rank-fill" :style="{ width: rowWidth(city.views, maxCityViews) }" />
@@ -460,6 +564,17 @@ function toggleFilter(key: FilterKey, value: string): void {
             </li>
           </ol>
           <p v-else class="ranking-empty">No city data for this period.</p>
+          <button
+            v-if="citiesByViews.length > 6"
+            type="button"
+            class="audience-expand-button"
+            aria-controls="city-ranking-list"
+            :aria-expanded="showAllCities"
+            @click="showAllCities = !showAllCities"
+          >
+            <component :is="showAllCities ? ChevronUp : ChevronDown" :size="14" aria-hidden="true" />
+            {{ showAllCities ? 'Show top 6' : `Show all ${citiesByViews.length} cities` }}
+          </button>
         </section>
       </div>
     </div>
@@ -469,7 +584,7 @@ function toggleFilter(key: FilterKey, value: string): void {
         <h3>Devices and software</h3>
         <p class="muted">Select a category to filter the report</p>
       </div>
-      <span class="muted">{{ formatNumber(donutGroups[0]?.total ?? 0) }} device views</span>
+      <span class="muted">{{ formatNumber(donutGroups[0]?.total ?? 0) }} device page views</span>
     </div>
 
     <div class="audience-breakdown-grid">
@@ -538,9 +653,11 @@ function toggleFilter(key: FilterKey, value: string): void {
                 class="legend-icon"
                 aria-hidden="true"
               />
-              <span class="legend-name">{{ item.name }}</span>
+              <span class="legend-name">{{ categoryLabel(group.key, item.name) }}</span>
               <span class="legend-metric">
-                <span class="legend-count">{{ formatNumber(item.views) }}</span>
+                <span class="legend-count">
+                  {{ formatNumber(item.views) }} · {{ formatPercent(item.views, data.summary.views) }}
+                </span>
                 <span v-if="group.key === 'devices'" class="legend-average">
                   avg {{ formatEngagedTime(item.avg_engaged_seconds) }}
                 </span>
@@ -611,7 +728,7 @@ function toggleFilter(key: FilterKey, value: string): void {
   flex-shrink: 0;
   color: #64748b;
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -642,9 +759,9 @@ function toggleFilter(key: FilterKey, value: string): void {
 .map-legend {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   color: #64748b;
-  font-size: 10px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -721,6 +838,14 @@ function toggleFilter(key: FilterKey, value: string): void {
   list-style: none;
 }
 
+.rank-rows.is-expanded {
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-color: #cbd5e1 transparent;
+  scrollbar-width: thin;
+}
+
 .rank-row {
   min-width: 0;
 }
@@ -730,7 +855,7 @@ function toggleFilter(key: FilterKey, value: string): void {
   align-items: center;
   gap: 7px;
   min-width: 0;
-  min-height: 22px;
+  min-height: 26px;
 }
 
 .rank-index {
@@ -738,7 +863,7 @@ function toggleFilter(key: FilterKey, value: string): void {
   flex: 0 0 17px;
   color: #94a3b8;
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 9px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -764,7 +889,7 @@ function toggleFilter(key: FilterKey, value: string): void {
 .rank-count {
   overflow: hidden;
   color: #334155;
-  font-size: 11px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -778,7 +903,7 @@ function toggleFilter(key: FilterKey, value: string): void {
   flex: 0 0 auto;
   color: #475569;
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 10px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -796,6 +921,30 @@ function toggleFilter(key: FilterKey, value: string): void {
   font-size: 9px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.audience-expand-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 3px 0;
+  color: #2563eb;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.audience-expand-button:hover {
+  color: #1d4ed8;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.audience-expand-button:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 
 .rank-track {
@@ -818,7 +967,7 @@ function toggleFilter(key: FilterKey, value: string): void {
 .breakdown-empty {
   padding: 22px 8px;
   color: #94a3b8;
-  font-size: 11px;
+  font-size: 12px;
   text-align: center;
 }
 
@@ -922,7 +1071,7 @@ function toggleFilter(key: FilterKey, value: string): void {
 .donut-center span {
   margin-top: 1px;
   color: #94a3b8;
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .breakdown-legend {
@@ -941,7 +1090,7 @@ function toggleFilter(key: FilterKey, value: string): void {
   align-items: center;
   gap: 5px;
   width: 100%;
-  min-height: 28px;
+  min-height: 36px;
   padding: 3px 5px;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -986,7 +1135,7 @@ function toggleFilter(key: FilterKey, value: string): void {
 .legend-name {
   min-width: 0;
   overflow: hidden;
-  font-size: 10px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1001,14 +1150,14 @@ function toggleFilter(key: FilterKey, value: string): void {
 .legend-count {
   color: #334155;
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 9px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
 .legend-average {
   margin-top: 1px;
   color: #94a3b8;
-  font-size: 8px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
