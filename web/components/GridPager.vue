@@ -54,7 +54,7 @@ function nextPage(): void {
 </script>
 
 <template>
-  <div class="grid-pager">
+  <div v-if="total > 10" class="grid-pager">
     <span class="grid-pager-range" aria-live="polite" aria-atomic="true">
       {{ rangeStart }}–{{ rangeEnd }} of {{ total }}
     </span>
@@ -68,12 +68,7 @@ function nextPage(): void {
         <SelectPortal>
           <SelectContent class="grid-pager-size-content" position="popper" :side-offset="5" align="end">
             <SelectViewport>
-              <SelectItem
-                v-for="size in [6, 10, 20, 50]"
-                :key="size"
-                :value="String(size)"
-                class="grid-pager-size-item"
-              >
+              <SelectItem v-for="size in [10, 20, 50]" :key="size" :value="String(size)" class="grid-pager-size-item">
                 <SelectItemText>{{ size }} rows</SelectItemText>
               </SelectItem>
             </SelectViewport>
@@ -148,7 +143,7 @@ function nextPage(): void {
   background: var(--panel);
 }
 
-.grid-pager-size-content {
+:global(.grid-pager-size-content) {
   z-index: 60;
   min-width: 5.5rem;
   overflow: hidden;
@@ -172,11 +167,11 @@ function nextPage(): void {
 }
 
 .grid-pager-size-item[data-highlighted] {
-  background: var(--blue-wash);
+  background: var(--accent-wash);
 }
 
 .grid-pager-size-item[data-state='checked'] {
-  color: var(--blue);
+  color: var(--accent);
   font-weight: 600;
 }
 
@@ -195,8 +190,8 @@ function nextPage(): void {
 
 .grid-pager-button:hover:not(:disabled) {
   border-color: var(--line-strong);
-  background: var(--blue-wash);
-  color: var(--blue);
+  background: var(--accent-wash);
+  color: var(--accent);
 }
 
 .grid-pager-button:disabled {

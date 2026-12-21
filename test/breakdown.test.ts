@@ -359,6 +359,8 @@ describe('GET /dashboard/api/breakdown', () => {
       { ago: HOUR, referrer: 'direct', group: 'direct' },
       { ago: HOUR, referrer: 'newsletter', group: 'campaign', utm: ['newsletter', 'email', 'launch'] },
       { ago: HOUR, referrer: 'google.com', group: 'search', utm: ['ads', null, null] },
+      { ago: 26 * HOUR, utm: ['ads', null, null] },
+      { ago: 26 * HOUR, utm: ['ads', 'email', null] },
     ]);
 
     const data = await breakdown('site=example.com&period=24h');
@@ -377,8 +379,8 @@ describe('GET /dashboard/api/breakdown', () => {
       { channel: 'direct', views: 1 },
     ]);
     expect(data.campaigns).toEqual([
-      { source: 'ads', medium: null, campaign: null, views: 1 },
-      { source: 'newsletter', medium: 'email', campaign: 'launch', views: 1 },
+      { source: 'ads', medium: null, campaign: null, views: 1, previous_views: 1 },
+      { source: 'newsletter', medium: 'email', campaign: 'launch', views: 1, previous_views: 0 },
     ]);
   });
 
@@ -1616,7 +1618,7 @@ describe('breakdown cache', () => {
   it('puts a version in the cache key so a new JSON shape never meets an old entry', () => {
     const key = breakdownCacheKey(BASE, 'example.com', '7d', null);
 
-    expect(BREAKDOWN_CACHE_VERSION).toBe('v7');
+    expect(BREAKDOWN_CACHE_VERSION).toBe('v8');
     expect(new URL(key.url).pathname).toBe(`/dashboard/api/breakdown/cache/${BREAKDOWN_CACHE_VERSION}`);
   });
 

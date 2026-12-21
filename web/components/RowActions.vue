@@ -176,8 +176,8 @@ function excludeRow(): void {
 }
 
 .row-action-include[aria-pressed='true'] {
-  background: var(--blue-wash);
-  color: var(--blue);
+  background: var(--accent-wash);
+  color: var(--accent);
 }
 
 .row-action-exclude[aria-pressed='true'] {
@@ -186,7 +186,7 @@ function excludeRow(): void {
 }
 
 .row-action:focus-visible {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 

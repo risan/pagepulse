@@ -144,7 +144,7 @@ export interface Breakdown {
     bins: { label: string; min_depth: number; max_depth: number | null; views: number }[];
     total: number;
   };
-  campaigns: { source: string; medium: string | null; campaign: string | null; views: number }[];
+  campaigns: { source: string; medium: string | null; campaign: string | null; views: number; previous_views: number }[];
   countries: { code: string; views: number }[];
   cities: { city: string; country: string; views: number }[];
   browsers: { name: string; views: number }[];

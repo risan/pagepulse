@@ -12,13 +12,7 @@ import {
 } from '@tanstack/vue-table';
 import type { ColumnDef, FilterFn, RowData } from '@tanstack/vue-table';
 import { computed, ref, watch } from 'vue';
-import {
-  ChevronDownIcon,
-  ChevronUpDownIcon,
-  ChevronUpIcon,
-  MagnifyingGlassIcon,
-  XMarkIcon,
-} from '@heroicons/vue/24/outline';
+import { ArrowDownIcon, ArrowUpIcon, MagnifyingGlassIcon, XMarkIcon } from '@heroicons/vue/24/outline';
 import { displayCellValue, fuzzyMatches, type GridColumn, type GridSort } from './data-grid';
 import GridPager from './GridPager.vue';
 
@@ -29,6 +23,7 @@ const props = withDefaults(
     label: string;
     emptyText: string;
     initialSort?: GridSort[];
+    scope?: string;
     pageSize?: number;
     rowFill?: (row: TData) => number;
   }>(),
@@ -139,20 +134,6 @@ function rowFillPercent(row: TData): number {
   return Math.min(100, (value / maxRowFill.value) * 100);
 }
 
-function sortIcon(columnId: string): typeof ChevronUpIcon | typeof ChevronDownIcon | typeof ChevronUpDownIcon {
-  const column = table.getColumn(columnId);
-  const direction = column?.getIsSorted();
-  if (direction === 'asc') {
-    return ChevronUpIcon;
-  }
-
-  if (direction === 'desc') {
-    return ChevronDownIcon;
-  }
-
-  return ChevronUpDownIcon;
-}
-
 function setPageIndex(nextPageIndex: number): void {
   table.setPageIndex(nextPageIndex);
 }
@@ -194,6 +175,7 @@ function toggleMobileSortDirection(): void {
 <template>
   <div class="analytics-grid">
     <div class="analytics-grid-tools">
+      <p v-if="scope">{{ scope }}</p>
       <label class="analytics-grid-search">
         <MagnifyingGlassIcon class="size-4 shrink-0" aria-hidden="true" />
         <span class="sr-only">Search {{ label }}</span>
@@ -229,7 +211,7 @@ function toggleMobileSortDirection(): void {
           :aria-label="`Sort ${label} ${activeSortDesc ? 'ascending' : 'descending'}`"
           @click="toggleMobileSortDirection"
         >
-          <component :is="activeSortDesc ? ChevronDownIcon : ChevronUpIcon" class="size-3.5" aria-hidden="true" />
+          <component :is="activeSortDesc ? ArrowDownIcon : ArrowUpIcon" class="size-3.5" aria-hidden="true" />
           {{ activeSortDesc ? 'Descending' : 'Ascending' }}
         </button>
       </div>
@@ -256,7 +238,12 @@ function toggleMobileSortDirection(): void {
               @click="toggleSort(column.id)"
             >
               <span>{{ column.columnDef.meta?.label }}</span>
-              <component :is="sortIcon(column.id)" class="size-3.5" aria-hidden="true" />
+              <component
+                v-if="column.getIsSorted()"
+                :is="column.getIsSorted() === 'asc' ? ArrowUpIcon : ArrowDownIcon"
+                class="size-3.5"
+                aria-hidden="true"
+              />
             </button>
             <span v-else>{{ column.columnDef.meta?.label }}</span>
           </div>
@@ -346,8 +333,8 @@ function toggleMobileSortDirection(): void {
 }
 
 .analytics-grid-search:focus-within {
-  border-color: var(--blue);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 12%, transparent);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .analytics-grid-search input {
@@ -378,22 +365,28 @@ function toggleMobileSortDirection(): void {
 
 .analytics-grid-clear:hover,
 .analytics-grid-page-button:hover:not(:disabled) {
-  background: var(--blue-wash);
+  background: var(--accent-wash);
   color: var(--ink);
 }
 
 .analytics-grid-table {
   min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  overflow: hidden;
 }
-
 .analytics-grid-head {
-  background: color-mix(in srgb, var(--canvas) 64%, var(--panel));
+  background: #edf0f4;
   border-bottom: 1px solid var(--line);
 }
-
+.analytics-grid-search {
+  flex-shrink: 0;
+  width: min(40%, 14rem);
+}
+.analytics-grid-sort svg {
+  color: var(--accent);
+  flex: none;
+}
+.analytics-grid-cell[data-label='Views'] {
+  font-weight: 650;
+}
 .analytics-grid-row {
   display: grid;
   grid-template-columns: var(--grid-columns, repeat(var(--grid-column-count, 1), minmax(0, 1fr)));
@@ -429,38 +422,26 @@ function toggleMobileSortDirection(): void {
 }
 
 .analytics-grid-first-cell.has-row-fill {
-  background: linear-gradient(
-    90deg,
-    var(--blue-wash) 0,
-    var(--blue-wash) var(--row-fill),
-    transparent var(--row-fill),
-    transparent 100%
-  );
+  padding-bottom: 6px;
 }
-
-.analytics-grid-first-cell :deep(.row-actions) {
+.analytics-grid-first-cell.has-row-fill::after {
+  content: '';
   position: absolute;
-  top: 50%;
-  right: 0.15rem;
-  z-index: 1;
-  padding: 1px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--panel);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 10%, transparent);
-  transform: translateY(-50%);
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  border-radius: 3px;
+  width: var(--row-fill);
+  background: var(--orange);
 }
-
-.analytics-grid-first-cell:has(:deep(.row-actions[data-active='true'])) :deep(.acquisition-value) {
-  padding-right: 4rem;
+.analytics-grid-first-cell :deep(.row-actions) {
+  margin-left: auto;
 }
-
 .analytics-grid-header .analytics-grid-cell {
-  color: var(--muted);
-  font-size: 0.69rem;
+  color: var(--ink);
+  font-size: 0.8rem;
   font-weight: 650;
   letter-spacing: 0.02em;
-  text-transform: uppercase;
 }
 
 .analytics-grid-cell.is-numeric {
@@ -484,15 +465,14 @@ function toggleMobileSortDirection(): void {
 }
 
 .analytics-grid-header .analytics-grid-cell.is-numeric .analytics-grid-sort {
-  flex-direction: row-reverse;
-  justify-content: flex-start;
+  justify-content: flex-end;
   text-align: right;
 }
 
 .analytics-grid-sort:focus-visible,
 .analytics-grid-page-button:focus-visible,
 .analytics-grid-clear:focus-visible {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -534,7 +514,6 @@ function toggleMobileSortDirection(): void {
     font-size: 0.69rem;
     font-weight: 600;
     letter-spacing: 0.02em;
-    text-transform: uppercase;
   }
 
   .analytics-grid-body .analytics-grid-first-cell {
@@ -553,6 +532,9 @@ function toggleMobileSortDirection(): void {
     flex-direction: column;
   }
 
+  .analytics-grid-search {
+    width: 100%;
+  }
   .analytics-grid-mobile-sort {
     display: flex;
     align-items: center;
@@ -583,7 +565,7 @@ function toggleMobileSortDirection(): void {
   }
 
   .analytics-grid-search {
-    width: min(100%, 13rem);
+    width: 100%;
   }
 }
 
@@ -591,17 +573,6 @@ function toggleMobileSortDirection(): void {
   .analytics-grid-row:hover :deep(.row-actions),
   .analytics-grid-row:focus-within :deep(.row-actions) {
     opacity: 1;
-  }
-
-  .analytics-grid-row:hover :deep(.acquisition-value),
-  .analytics-grid-row:focus-within :deep(.acquisition-value) {
-    padding-right: 4rem;
-  }
-}
-
-@media (hover: none), (pointer: coarse) {
-  .analytics-grid-first-cell :deep(.acquisition-value) {
-    padding-right: 4rem;
   }
 }
 </style>

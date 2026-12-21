@@ -882,10 +882,19 @@ export async function getBreakdown(
     engagement: current(`
       SELECT ${[...engagementColumns, ...scrollColumns].join(', ')}
       FROM events WHERE ${views} AND (engaged_ms > 0 OR scroll_depth IS NOT NULL)`),
-    campaigns: current(`
-      SELECT utm_source AS source, utm_medium AS medium, utm_campaign AS campaign, COUNT(*) AS views
-      FROM events WHERE ${views} AND utm_source IS NOT NULL
-      GROUP BY utm_source, utm_medium, utm_campaign ORDER BY views DESC, source ASC LIMIT 10`),
+    campaigns: compared(`
+      SELECT cur.*, COALESCE(prev.views, 0) AS previous_views
+      FROM (
+        SELECT utm_source AS source, utm_medium AS medium, utm_campaign AS campaign, COUNT(*) AS views
+        FROM events WHERE ${currentViews} AND utm_source IS NOT NULL
+        GROUP BY utm_source, utm_medium, utm_campaign ORDER BY views DESC, source ASC LIMIT 10
+      ) AS cur
+      LEFT JOIN (
+        SELECT utm_source, utm_medium, utm_campaign, COUNT(*) AS views
+        FROM events WHERE ${previousViews} AND utm_source IS NOT NULL
+        GROUP BY utm_source, utm_medium, utm_campaign
+      ) AS prev ON prev.utm_source = cur.source AND prev.utm_medium IS cur.medium AND prev.utm_campaign IS cur.campaign
+      ORDER BY cur.views DESC, cur.source ASC`),
     countries: current(`
       SELECT COALESCE(country, 'Unknown') AS code, COUNT(*) AS views
       FROM events WHERE ${views}
@@ -1027,7 +1036,7 @@ export async function getBreakdown(
     hours,
     engagement: { bins: engagementBins, total: engagementBins.reduce((sum, bin) => sum + bin.views, 0) },
     scroll: { bins: scrollBins, total: scrollBins.reduce((sum, bin) => sum + bin.views, 0) },
-    campaigns: rows<{ source: string; medium: string | null; campaign: string | null; views: number }>('campaigns'),
+    campaigns: rows<{ source: string; medium: string | null; campaign: string | null; views: number; previous_views: number }>('campaigns'),
     countries: rows<{ code: string; views: number }>('countries'),
     cities: rows<{ city: string; country: string; views: number }>('cities'),
     browsers: rows<{ name: string; views: number }>('browsers'),

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
 import { useRoute } from 'vue-router';
-import { ArrowTrendingUpIcon, DocumentTextIcon, HeartIcon, RadioIcon } from '@heroicons/vue/24/outline';
+import { DocumentTextIcon, RadioIcon } from '@heroicons/vue/24/outline';
 import type { Breakdown, PageBreakdown, SourceGroup } from '../src/types';
+import ViewChange from './components/ViewChange.vue';
 import AnalyticsGrid from './components/AnalyticsGrid.vue';
 import RowActions from './components/RowActions.vue';
 import type { GridColumn, GridSort } from './components/data-grid';
@@ -90,6 +91,16 @@ const sourceScope = computed(() => {
   return props.data.campaigns.length >= 10 ? 'Top 10 tagged campaigns by views' : 'Campaign links with tracking tags';
 });
 
+type ComparedViews = Pick<PageBreakdown, 'views' | 'previous_views'>;
+const changeColumn: GridColumn<ComparedViews> = {
+  id: 'change',
+  label: 'Change',
+  value: changeValue,
+  searchValue: changeText,
+  align: 'end',
+  width: '5rem',
+};
+
 const pageColumns = computed<GridColumn<PageBreakdown>[]>(() => {
   const columns: GridColumn<PageBreakdown>[] = [
     {
@@ -97,49 +108,40 @@ const pageColumns = computed<GridColumn<PageBreakdown>[]>(() => {
       label: 'Page',
       value: (row) => row.path,
       searchValue: (row) => `${row.path} ${row.slug}`,
-      width: 'minmax(8rem, 1.5fr)',
+      width: 'minmax(10rem, 1fr)',
     },
     {
       id: 'visitors',
       label: 'Visitors',
       value: (row) => trackedCount(row.visitors),
       align: 'end',
-      width: 'minmax(3.2rem, 0.6fr)',
+      width: '4.5rem',
     },
     {
       id: 'views',
       label: 'Views',
       value: (row) => row.views,
       align: 'end',
-      width: 'minmax(3.2rem, 0.6fr)',
+      width: '4.5rem',
     },
   ];
 
-  if (canCompare.value) {
-    columns.push({
-      id: 'change',
-      label: 'Change',
-      value: pageChangeValue,
-      searchValue: pageChangeText,
-      align: 'end',
-      width: 'minmax(3.2rem, 0.6fr)',
-    });
-  }
+  columns.push(changeColumn);
 
   columns.push(
     {
       id: 'time',
-      label: 'Avg. time',
+      label: 'Time',
       value: (row) => finiteValue(row.avg_engaged_seconds),
       align: 'end',
-      width: 'minmax(4rem, 0.75fr)',
+      width: '4.6rem',
     },
     {
       id: 'scroll',
-      label: 'Avg. scroll',
+      label: 'Scroll',
       value: (row) => finiteValue(row.avg_scroll_depth),
       align: 'end',
-      width: 'minmax(4rem, 0.75fr)',
+      width: '4.6rem',
     },
   );
 
@@ -149,7 +151,7 @@ const pageColumns = computed<GridColumn<PageBreakdown>[]>(() => {
       label: 'Likes',
       value: (row) => finiteValue(row.likes),
       align: 'end',
-      width: 'minmax(3rem, 0.5fr)',
+      width: '3.3rem',
     });
   }
 
@@ -162,35 +164,36 @@ const channelColumns: GridColumn<ChannelRow>[] = [
     label: 'Channel',
     value: (row) => channelName(row.channel),
     searchValue: (row) => `${channelName(row.channel)} ${row.channel}`,
-    width: 'minmax(8rem, 1.5fr)',
+    width: 'minmax(10rem, 1fr)',
   },
   {
     id: 'views',
     label: 'Views',
     value: (row) => row.views,
     align: 'end',
-    width: 'minmax(3.2rem, 0.6fr)',
+    width: '4.5rem',
   },
+  changeColumn,
   {
     id: 'share',
     label: 'Share',
     value: (row) => shareValue(row.views, props.data.summary.external_views),
     align: 'end',
-    width: 'minmax(3.2rem, 0.6fr)',
+    width: '4.5rem',
   },
   {
     id: 'visitors',
     label: 'Visitors',
     value: (row) => trackedCount(row.visitors),
     align: 'end',
-    width: 'minmax(3.2rem, 0.6fr)',
+    width: '4.5rem',
   },
   {
     id: 'time',
-    label: 'Avg. time',
+    label: 'Time',
     value: (row) => finiteValue(row.avg_engaged_seconds),
     align: 'end',
-    width: 'minmax(4rem, 0.75fr)',
+    width: '4.6rem',
   },
 ];
 
@@ -215,15 +218,7 @@ const referrerColumns: GridColumn<ReferrerRow>[] = [
     align: 'end',
     width: 'minmax(3.5rem, 0.6fr)',
   },
-  {
-    id: 'new',
-    label: 'Previous views',
-    value: (row) => (canCompare.value ? row.previous_views : null),
-    searchValue: (row) => (canCompare.value && row.previous_views === 0 ? 'new' : String(row.previous_views)),
-    align: 'end',
-    width: 'minmax(4.5rem, 0.8fr)',
-    sortable: false,
-  },
+  changeColumn,
 ];
 
 const campaignColumns: GridColumn<CampaignRow>[] = [
@@ -255,6 +250,7 @@ const campaignColumns: GridColumn<CampaignRow>[] = [
     align: 'end',
     width: 'minmax(3.5rem, 0.6fr)',
   },
+  changeColumn,
 ];
 
 const pageSort: GridSort[] = [{ id: 'views', desc: true }];
@@ -323,7 +319,7 @@ function formatScroll(value: unknown): string {
   return typeof value === 'number' && Number.isFinite(value) ? `${Math.round(value)}%` : '—';
 }
 
-function pageChangeValue(row: PageBreakdown): number | null {
+function changeValue(row: ComparedViews): number | null {
   if (!canCompare.value || !Number.isFinite(row.previous_views)) {
     return null;
   }
@@ -335,8 +331,8 @@ function pageChangeValue(row: PageBreakdown): number | null {
   return ((row.views - row.previous_views) / row.previous_views) * 100;
 }
 
-function pageChangeText(row: PageBreakdown): string {
-  const change = pageChangeValue(row);
+function changeText(row: ComparedViews): string {
+  const change = changeValue(row);
   if (change === Number.POSITIVE_INFINITY) {
     return 'New';
   }
@@ -416,12 +412,7 @@ function rowViews(row: { views: number }): number {
 </script>
 
 <template>
-  <section class="acquisition-section" aria-labelledby="acquisition-heading">
-    <h2 id="acquisition-heading" class="section-title">
-      <ArrowTrendingUpIcon class="size-[18px] shrink-0" aria-hidden="true" />
-      Acquisition
-    </h2>
-
+  <section class="acquisition-section" aria-label="Acquisition">
     <div class="acquisition-layout">
       <section class="panel acquisition-card" aria-labelledby="pages-heading">
         <div class="acquisition-list-heading">
@@ -430,7 +421,6 @@ function rowViews(row: { views: number }): number {
               <DocumentTextIcon class="size-4 shrink-0" aria-hidden="true" />
               Pages
             </h3>
-            <p class="muted acquisition-scope">{{ pageScope }}</p>
           </div>
           <div class="tabs" role="tablist" aria-label="Page list" @keydown="onPageTabKeydown">
             <button
@@ -462,6 +452,7 @@ function rowViews(row: { views: number }): number {
 
         <div id="page-tabpanel" role="tabpanel" :aria-labelledby="`page-tab-${pageMode}`">
           <AnalyticsGrid
+            :scope="pageScope"
             :rows="pageRows"
             :columns="pageColumns"
             :initial-sort="pageSort"
@@ -482,17 +473,10 @@ function rowViews(row: { views: number }): number {
               />
             </template>
             <template #cell-visitors="{ value }">{{ value ?? '—' }}</template>
-            <template #cell-change="{ row }">
-              <span :class="{ 'acquisition-new': pageChangeValue(row) === Number.POSITIVE_INFINITY }">
-                {{ pageChangeText(row) }}
-              </span>
-            </template>
             <template #cell-time="{ value }">{{ formatDuration(value) }}</template>
             <template #cell-scroll="{ value }">{{ formatScroll(value) }}</template>
-            <template #cell-likes="{ value }">
-              <span class="acquisition-likes"
-                ><HeartIcon class="size-3 shrink-0" aria-hidden="true" /> {{ value ?? '—' }}</span
-              >
+            <template #cell-change="{ row }">
+              <ViewChange :value="changeValue(row)" :text="changeText(row)" />
             </template>
           </AnalyticsGrid>
         </div>
@@ -505,7 +489,6 @@ function rowViews(row: { views: number }): number {
               <RadioIcon class="size-4 shrink-0" aria-hidden="true" />
               Sources
             </h3>
-            <p class="muted acquisition-scope">{{ sourceScope }}</p>
           </div>
           <div class="tabs" role="tablist" aria-label="Source list" @keydown="onSourceTabKeydown">
             <button
@@ -550,6 +533,7 @@ function rowViews(row: { views: number }): number {
         <div id="source-tabpanel" role="tabpanel" :aria-labelledby="`source-tab-${sourceMode}`">
           <template v-if="sourceMode === 'channels'">
             <AnalyticsGrid
+              :scope="sourceScope"
               :rows="sourceRows as ChannelRow[]"
               :columns="channelColumns"
               :initial-sort="channelSort"
@@ -570,11 +554,15 @@ function rowViews(row: { views: number }): number {
               <template #cell-share="{ value }">{{ formatShare(value) }}</template>
               <template #cell-visitors="{ value }">{{ value ?? '—' }}</template>
               <template #cell-time="{ value }">{{ formatDuration(value) }}</template>
+              <template #cell-change="{ row }">
+                <ViewChange :value="changeValue(row)" :text="changeText(row)" />
+              </template>
             </AnalyticsGrid>
           </template>
 
           <template v-else-if="sourceMode === 'referrers'">
             <AnalyticsGrid
+              :scope="sourceScope"
               :rows="sourceRows as ReferrerRow[]"
               :columns="referrerColumns"
               :initial-sort="referrerSort"
@@ -594,9 +582,8 @@ function rowViews(row: { views: number }): number {
                 />
               </template>
               <template #cell-channel="{ row }">{{ channelName(row.channel) }}</template>
-              <template #cell-new="{ row }">
-                <span v-if="canCompare && row.previous_views === 0" class="acquisition-new"> New </span>
-                <span v-else>{{ canCompare ? row.previous_views : '—' }}</span>
+              <template #cell-change="{ row }">
+                <ViewChange :value="changeValue(row)" :text="changeText(row)" />
               </template>
             </AnalyticsGrid>
           </template>
@@ -609,13 +596,18 @@ function rowViews(row: { views: number }): number {
             </p>
             <AnalyticsGrid
               v-else
+              :scope="sourceScope"
               :rows="sourceRows as CampaignRow[]"
               :columns="campaignColumns"
               :initial-sort="campaignSort"
               :row-fill="rowViews"
               label="campaigns"
               empty-text="No tagged campaign visits in this period."
-            />
+            >
+              <template #cell-change="{ row }">
+                <ViewChange :value="changeValue(row)" :text="changeText(row)" />
+              </template>
+            </AnalyticsGrid>
           </template>
         </div>
       </section>
@@ -656,56 +648,6 @@ function rowViews(row: { views: number }): number {
   margin: 0;
 }
 
-.tabs {
-  display: inline-flex;
-  align-items: stretch;
-  justify-self: start;
-  max-width: 100%;
-  overflow-x: auto;
-  gap: 1px;
-  border-bottom: 1px solid var(--line);
-  scrollbar-width: thin;
-}
-
-.tab {
-  display: inline-flex;
-  align-items: center;
-  min-height: 1.55rem;
-  padding: 0 0.45rem;
-  border: 1px solid transparent;
-  border-radius: 4px 4px 0 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 0.74rem;
-  font-weight: 550;
-  line-height: 1.2;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.tab:hover {
-  color: var(--ink);
-}
-
-.tab[aria-selected='true'] {
-  border-color: var(--line);
-  background: var(--panel);
-  color: var(--ink);
-  margin-bottom: -1px;
-  border-bottom-color: var(--panel);
-  box-shadow: 0 1px 1px color-mix(in srgb, var(--ink) 6%, transparent);
-}
-
-.tab:focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: -2px;
-}
-
-.acquisition-scope {
-  margin: 0.15rem 0 0;
-  font-size: 0.72rem;
-}
-
 .acquisition-value {
   flex: 1 1 auto;
   min-width: 0;
@@ -718,26 +660,6 @@ function rowViews(row: { views: number }): number {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   white-space: normal;
-}
-
-.acquisition-new {
-  display: inline-flex;
-  padding: 0.12rem 0.38rem;
-  border-radius: 4px;
-  background: var(--blue-wash);
-  color: var(--blue);
-  font-size: 0.67rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-}
-
-.acquisition-likes {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.25rem;
-  color: var(--muted);
 }
 
 .campaign-empty {
@@ -754,7 +676,7 @@ function rowViews(row: { views: number }): number {
 .campaign-empty code {
   padding: 0.08rem 0.2rem;
   border-radius: 3px;
-  background: var(--blue-wash);
+  background: var(--accent-wash);
   color: var(--ink);
   font-family: var(--mono);
   font-size: 0.7rem;
@@ -777,7 +699,8 @@ function rowViews(row: { views: number }): number {
   }
 
   .tab {
-    padding-inline: 0.35rem;
+    padding-inline: clamp(2px, 1.5vw, 8px);
+    font-size: clamp(11px, 3.3vw, 13px);
   }
 }
 </style>

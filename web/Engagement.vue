@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
 import { useRoute } from 'vue-router';
-import { ChartBarSquareIcon, ClockIcon, CursorArrowRaysIcon, Squares2X2Icon } from '@heroicons/vue/24/outline';
+import { TableCellsIcon, ClockIcon, CursorArrowRaysIcon, Squares2X2Icon } from '@heroicons/vue/24/outline';
 import type { Breakdown } from '../src/types';
 import ChartDataDialog from './components/ChartDataDialog.vue';
 import { buildHeatmapGrid, heatLevel } from './chart-logic';
@@ -39,11 +39,13 @@ const routeScope = computed(() => {
   return labels.length > 0 ? labels.join(' · ') : '';
 });
 
-const heatHeaders = computed(() => [
-  'Weekday',
-  ...Array.from({ length: 24 }, (_, hour) => `${String(hour).padStart(2, '0')}:00`),
-]);
-const heatRows = computed(() => heatmap.value.rows.map((row, day) => [days[day], ...row.map((views) => views)]));
+const heatHeaders = ['Time', ...days];
+const heatRows = computed(() =>
+  Array.from({ length: 24 }, (_, hour) => [
+    `${String(hour).padStart(2, '0')}:00`,
+    ...heatmap.value.rows.map((row) => row[hour]),
+  ]),
+);
 const heatPeak = computed(() => {
   const peak = heatmap.value.peak;
   return peak
@@ -183,16 +185,7 @@ const periodWords: Record<Breakdown['period'], string> = {
 </script>
 
 <template>
-  <section class="engagement-section" aria-labelledby="engagement-title">
-    <header class="engagement-heading">
-      <div class="section-title">
-        <ChartBarSquareIcon class="h-[18px] w-[18px]" aria-hidden="true" />
-        <h2 id="engagement-title">Engagement</h2>
-      </div>
-      <p class="engagement-summary">When readers arrive, how long they stay, and how far they scroll.</p>
-      <p v-if="routeScope" class="route-scope">{{ routeScope }}</p>
-    </header>
-
+  <section class="engagement-section" aria-label="Engagement">
     <div class="engagement-grid">
       <section class="panel engagement-card arrival-card" aria-labelledby="arrival-title">
         <header class="engagement-card-heading">
@@ -204,7 +197,7 @@ const periodWords: Record<Breakdown['period'], string> = {
             <p class="engagement-description">Page views by weekday and hour, in your local time.</p>
           </div>
           <button type="button" class="btn min-h-9 px-3" aria-haspopup="dialog" @click="heatTableOpen = true">
-            View data
+            <TableCellsIcon class="size-4" aria-hidden="true" /><span class="sr-only">View data</span>
           </button>
         </header>
 
@@ -277,7 +270,7 @@ const periodWords: Record<Breakdown['period'], string> = {
             <p class="engagement-description">Time each page stayed open and visible.</p>
           </div>
           <button type="button" class="btn min-h-9 px-3" aria-haspopup="dialog" @click="timeTableOpen = true">
-            View data
+            <TableCellsIcon class="size-4" aria-hidden="true" /><span class="sr-only">View data</span>
           </button>
         </header>
 
@@ -315,7 +308,7 @@ const periodWords: Record<Breakdown['period'], string> = {
             <p class="engagement-description">Farthest point readers reached on the page.</p>
           </div>
           <button type="button" class="btn min-h-9 px-3" aria-haspopup="dialog" @click="scrollTableOpen = true">
-            View data
+            <TableCellsIcon class="size-4" aria-hidden="true" /><span class="sr-only">View data</span>
           </button>
         </header>
 
@@ -381,36 +374,15 @@ const periodWords: Record<Breakdown['period'], string> = {
   gap: 8px;
 }
 
-.engagement-heading {
-  display: grid;
-  gap: 3px;
-}
-
-.engagement-summary,
 .engagement-description,
 .engagement-caption {
   margin: 0;
   color: var(--muted);
 }
 
-.engagement-summary {
-  font-size: 13px;
-}
-
 .engagement-description,
 .engagement-caption {
   font-size: 12px;
-}
-
-.route-scope {
-  width: fit-content;
-  margin: 2px 0 0;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: var(--blue-wash);
-  color: var(--blue-dark);
-  font-size: 11px;
-  font-weight: 550;
 }
 
 .engagement-grid {
@@ -460,11 +432,7 @@ const periodWords: Record<Breakdown['period'], string> = {
 .heatmap-scroll {
   max-width: 100%;
   overflow-x: auto;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--panel);
 }
-
 .heatmap-table {
   width: 100%;
   min-width: 680px;
@@ -512,7 +480,7 @@ const periodWords: Record<Breakdown['period'], string> = {
 }
 
 .heatmap-cell:focus-visible {
-  outline: 2px solid var(--blue-dark);
+  outline: 2px solid var(--accent-dark);
   outline-offset: 1px;
 }
 
@@ -557,14 +525,14 @@ const periodWords: Record<Breakdown['period'], string> = {
   margin: 0;
   padding: 9px 10px;
   border-radius: 6px;
-  background: var(--blue-wash);
+  background: var(--accent-wash);
   color: var(--ink);
   font-size: 12px;
   line-height: 1.45;
 }
 
 .engagement-note strong {
-  color: var(--blue-dark);
+  color: var(--accent-dark);
   font-weight: 650;
 }
 
@@ -609,7 +577,7 @@ const periodWords: Record<Breakdown['period'], string> = {
 }
 
 .distribution-fill-accent {
-  background: var(--blue);
+  background: var(--accent);
 }
 
 .distribution-fill-neutral {
@@ -634,23 +602,23 @@ const periodWords: Record<Breakdown['period'], string> = {
 }
 
 .heat-level-1 {
-  background: color-mix(in srgb, var(--blue) 10%, var(--panel));
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
 }
 
 .heat-level-2 {
-  background: color-mix(in srgb, var(--blue) 20%, var(--panel));
+  background: color-mix(in srgb, var(--accent) 20%, var(--panel));
 }
 
 .heat-level-3 {
-  background: color-mix(in srgb, var(--blue) 35%, var(--panel));
+  background: color-mix(in srgb, var(--accent) 35%, var(--panel));
 }
 
 .heat-level-4 {
-  background: color-mix(in srgb, var(--blue) 55%, var(--panel));
+  background: color-mix(in srgb, var(--accent) 55%, var(--panel));
 }
 
 .heat-level-5 {
-  background: var(--blue);
+  background: var(--accent);
 }
 
 @media (min-width: 760px) {

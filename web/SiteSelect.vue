@@ -41,6 +41,9 @@ function siteName(site: Site): string {
     <SelectTrigger class="site-select-trigger" aria-label="Choose a site">
       <span class="site-select-trigger-copy">
         <span class="site-select-name">{{ selectedSite ? siteName(selectedSite) : 'Choose a site' }}</span>
+        <span v-if="selectedSite?.name && selectedSite.name !== selectedSite.domain" class="site-select-domain">{{
+          selectedSite.domain
+        }}</span>
       </span>
       <SelectIcon class="site-select-chevron">
         <ChevronDownIcon class="icon-16" aria-hidden="true" />

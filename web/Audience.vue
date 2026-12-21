@@ -24,7 +24,6 @@ import {
   DeviceTabletIcon,
   GlobeAltIcon,
   MapPinIcon,
-  UsersIcon,
   WindowIcon,
 } from '@heroicons/vue/24/outline';
 import AudienceRows, { type AudienceRow } from './components/AudienceRows.vue';
@@ -68,7 +67,7 @@ isoCountries.registerLocale(englishLocale);
 const route = useRoute();
 const numberFormatter = new Intl.NumberFormat('en-US');
 const countryNames = new Intl.DisplayNames(['en'], { type: 'region' });
-const choroplethPalette = ['#e8f2f0', '#c4dfdb', '#91c4bd', '#5ca69b', 'var(--blue)'];
+const choroplethPalette = ['#ffecd5', '#fed2a4', '#fca85d', '#ec771e', 'var(--accent)'];
 const mapFeatures = ref<FeatureCollection | null>(null);
 const mapPathGenerator = shallowRef<((country: CountryFeature) => string | null) | null>(null);
 const mapLoadFailed = ref(false);
@@ -395,7 +394,7 @@ function countryFill(views: number): string {
     Math.max(0, Math.ceil(intensity * choroplethPalette.length) - 1),
   );
 
-  return choroplethPalette[paletteIndex] ?? 'var(--blue)';
+  return choroplethPalette[paletteIndex] ?? 'var(--accent)';
 }
 
 function categoryIcon(key: GroupKey, name: string): Component {
@@ -490,12 +489,7 @@ function categoryLabel(key: GroupKey, name: string): string {
 </script>
 
 <template>
-  <section class="audience-section" aria-labelledby="audience-heading">
-    <h2 id="audience-heading" class="audience-section-title">
-      <UsersIcon class="h-5 w-5" aria-hidden="true" />
-      Audience
-    </h2>
-
+  <section class="audience-section" aria-label="Audience">
     <div class="audience-geography-grid">
       <figure class="panel audience-card audience-map-card" aria-labelledby="audience-map-title">
         <div class="audience-card-heading">
@@ -623,19 +617,6 @@ function categoryLabel(key: GroupKey, name: string): string {
   min-width: 0;
 }
 
-.audience-section-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--ink);
-  font-size: 16px;
-  font-weight: 650;
-}
-
-.audience-section-title svg {
-  color: var(--blue);
-}
-
 .audience-geography-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -667,7 +648,7 @@ function categoryLabel(key: GroupKey, name: string): string {
 
 .audience-card-icon {
   flex: 0 0 auto;
-  color: var(--blue);
+  color: var(--accent);
 }
 
 .audience-card-title {
@@ -702,7 +683,7 @@ function categoryLabel(key: GroupKey, name: string): string {
 }
 
 .world-map:focus-visible {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--accent);
   outline-offset: -3px;
 }
 

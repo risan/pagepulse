@@ -120,7 +120,7 @@ onMounted(() => syncDialog(props.open));
 
 <style scoped>
 .chart-data-dialog {
-  --chart-accent: #0f766e;
+  --chart-accent: var(--accent);
 
   width: min(94vw, 72rem);
   max-height: 88vh;
@@ -148,6 +148,7 @@ onMounted(() => syncDialog(props.open));
 }
 
 .chart-data-heading {
+  background: var(--canvas);
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -277,8 +278,8 @@ onMounted(() => syncDialog(props.open));
 }
 
 .chart-data-button-primary:hover {
-  border-color: #0b625c;
-  background: #0b625c;
+  border-color: var(--accent-dark);
+  background: var(--accent-dark);
   color: #fff;
 }
 
