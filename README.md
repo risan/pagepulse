@@ -330,9 +330,11 @@ npm run format:check
 npm test                     # build dashboard assets, then run Vitest with a real local D1
 ```
 
-`npm run build` bundles the Vue dashboard, styles, and local fonts into ignored `dist/`. Wrangler
-runs that build before `dev`, `preview`, and `deploy`. Dashboard pages, nested routes, and their
-assets stay behind the Worker’s Cloudflare Access check.
+`npm run build` bundles the Vue dashboard, styles, and local fonts into ignored `dist/`, then
+embeds them in one ignored generated TypeScript manifest. The Worker serves those files only after
+the Cloudflare Access check, so static assets and dashboard APIs share the same gate. Wrangler
+runs the build before `dev`, `preview`, and `deploy`; the generated manifest is outside its watched
+source directories to avoid build loops.
 
 Wrangler simulates Cloudflare Access in development with the `access.dev` block in `wrangler.jsonc`
 (signed in as `dev@localhost`). Production ignores that block.

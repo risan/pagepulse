@@ -537,7 +537,7 @@ async function routeAdmin(
   const method = request.method;
 
   if (method === 'GET' && pathname === '/dashboard') {
-    return serveDashboardAsset(request, env.ASSETS);
+    return serveDashboardAsset(request);
   }
 
   if (method === 'GET' && pathname === '/dashboard/api/me') {
@@ -562,7 +562,7 @@ async function routeAdmin(
   }
 
   if (method === 'GET') {
-    return serveDashboardAsset(request, env.ASSETS);
+    return serveDashboardAsset(request);
   }
 
   return adminJson({ error: 'Not found' }, 404);

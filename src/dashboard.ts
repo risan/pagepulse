@@ -1,3 +1,5 @@
+import { dashboardAssets } from '../generated/dashboard-assets.generated';
+
 const DASHBOARD_PREFIX = '/dashboard';
 
 const HTML_CSP = [
@@ -20,7 +22,7 @@ const ADMIN_ASSET_HEADERS: Record<string, string> = {
   'Content-Security-Policy': "frame-ancestors 'none'",
 };
 
-function assetPath(pathname: string): string {
+function assetPath(pathname: string): string | null {
   const dashboardPath = pathname.slice(DASHBOARD_PREFIX.length);
 
   if (dashboardPath === '' || dashboardPath === '/') {
@@ -34,26 +36,35 @@ function assetPath(pathname: string): string {
   return '/index.html';
 }
 
-export async function serveDashboardAsset(request: Request, assets: Fetcher): Promise<Response> {
-  const assetUrl = new URL(request.url);
-  const requestedPath = assetPath(assetUrl.pathname);
-  assetUrl.pathname = requestedPath;
+function decodeAsset(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
 
-  const assetResponse = await assets.fetch(new Request(assetUrl, request));
-  const headers = new Headers(assetResponse.headers);
-
-  for (const [name, value] of Object.entries(ADMIN_ASSET_HEADERS)) {
-    headers.set(name, value);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
   }
 
+  return bytes;
+}
+
+export function serveDashboardAsset(request: Request): Response {
+  const requestedPath = assetPath(new URL(request.url).pathname);
+  const asset = requestedPath === null ? undefined : dashboardAssets.get(requestedPath);
+  if (!asset) {
+    return new Response(null, {
+      status: 404,
+      headers: ADMIN_ASSET_HEADERS,
+    });
+  }
+
+  const headers = new Headers(ADMIN_ASSET_HEADERS);
+  headers.set('Content-Type', asset.contentType);
+
   if (requestedPath === '/index.html') {
-    headers.set('Content-Type', 'text/html; charset=utf-8');
     headers.set('Content-Security-Policy', HTML_CSP);
   }
 
-  return new Response(assetResponse.body, {
-    status: assetResponse.status,
-    statusText: assetResponse.statusText,
+  return new Response(decodeAsset(asset.base64), {
     headers,
   });
 }
