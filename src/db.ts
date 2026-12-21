@@ -367,6 +367,58 @@ function effectiveSourceGroupSql(): string {
   return `CASE ${cases.join(' ')} ELSE source_group END`;
 }
 
+function referrerPredicate(name: string, firstParameter: number): {
+  sql: string;
+  params: (string | number)[];
+  nextParameter: number;
+} {
+  const matcher = referrerHostMatcher(name);
+  const matches: string[] = [];
+  const params: (string | number)[] = [];
+  let parameter = firstParameter;
+
+  if (matcher) {
+    const host = NORMALIZED_REFERRER_SQL;
+
+    for (const exact of matcher.exact) {
+      matches.push(`${host} = ?${parameter}`);
+      params.push(exact);
+      parameter += 1;
+    }
+
+    for (const domain of matcher.domains) {
+      matches.push(`(${host} = ?${parameter} OR ${host} LIKE ?${parameter + 1})`);
+      params.push(domain, `%.${domain}`);
+      parameter += 2;
+    }
+
+    for (const prefix of matcher.prefixes) {
+      matches.push(`(${host} = ?${parameter} OR ${host} LIKE ?${parameter + 1})`);
+      params.push(prefix, `${prefix}.%`);
+      parameter += 2;
+    }
+
+    for (const root of matcher.countryRoots) {
+      const suffixStart = root.length + 2;
+      matches.push(
+        `(${host} LIKE ?${parameter} AND length(substr(${host}, ${suffixStart})) BETWEEN 2 AND 8 AND substr(${host}, ${suffixStart}) NOT GLOB '*[^a-z.]*')`,
+      );
+      params.push(`${root}.%`);
+      parameter += 1;
+    }
+  } else {
+    matches.push(`COALESCE(referrer, 'other') = ?${parameter}`);
+    params.push(name);
+    parameter += 1;
+  }
+
+  return {
+    sql: matches.length > 0 ? `(${matches.join(' OR ')})` : '0',
+    params,
+    nextParameter: parameter,
+  };
+}
+
 function breakdownFilter(filters: BreakdownFilters, firstParameter: number): SqlFilter {
   const clauses: string[] = [];
   const params: (string | number)[] = [];
@@ -379,57 +431,83 @@ function breakdownFilter(filters: BreakdownFilters, firstParameter: number): Sql
   }
 
   if (filters.referrer) {
-    const matcher = referrerHostMatcher(filters.referrer);
-    const matches: string[] = [];
-
-    if (matcher) {
-      const host = NORMALIZED_REFERRER_SQL;
-
-      for (const exact of matcher.exact) {
-        matches.push(`${host} = ?${parameter}`);
-        params.push(exact);
-        parameter += 1;
-      }
-
-      for (const domain of matcher.domains) {
-        matches.push(`(${host} = ?${parameter} OR ${host} LIKE ?${parameter + 1})`);
-        params.push(domain, `%.${domain}`);
-        parameter += 2;
-      }
-
-      for (const prefix of matcher.prefixes) {
-        matches.push(`(${host} = ?${parameter} OR ${host} LIKE ?${parameter + 1})`);
-        params.push(prefix, `${prefix}.%`);
-        parameter += 2;
-      }
-
-      for (const root of matcher.countryRoots) {
-        const suffixStart = root.length + 2;
-        matches.push(
-          `(${host} LIKE ?${parameter} AND length(substr(${host}, ${suffixStart})) BETWEEN 2 AND 8 AND substr(${host}, ${suffixStart}) NOT GLOB '*[^a-z.]*')`,
-        );
-        params.push(`${root}.%`);
-        parameter += 1;
-      }
-    } else {
-      matches.push(`COALESCE(referrer, 'other') = ?${parameter}`);
-      params.push(filters.referrer);
-      parameter += 1;
-    }
-
-    clauses.push(matches.length > 0 ? `(${matches.join(' OR ')})` : '0');
+    const predicate = referrerPredicate(filters.referrer, parameter);
+    clauses.push(predicate.sql);
+    params.push(...predicate.params);
+    parameter = predicate.nextParameter;
   }
 
   const dimensions: [string, string | null | undefined][] = [
     ["COALESCE(device, 'Unknown')", filters.device],
     ["COALESCE(browser, 'Unknown')", filters.browser],
     ["COALESCE(os, 'Unknown')", filters.os],
+    ["COALESCE(country, 'Unknown')", filters.country],
   ];
   for (const [expression, value] of dimensions) {
     if (value) {
       clauses.push(`${expression} = ?${parameter}`);
       params.push(value);
       parameter += 1;
+    }
+  }
+
+  if (filters.city) {
+    const colon = filters.city.indexOf(':');
+    if (colon > 0 && colon < filters.city.length - 1) {
+      clauses.push(
+        `COALESCE(country, 'Unknown') = ?${parameter} AND COALESCE(city, 'Unknown') = ?${parameter + 1}`,
+      );
+      params.push(filters.city.slice(0, colon), filters.city.slice(colon + 1));
+      parameter += 2;
+    }
+  }
+
+  if (filters.excludePage) {
+    clauses.push(`slug <> ?${parameter}`);
+    params.push(filters.excludePage);
+    parameter += 1;
+  }
+
+  if (filters.excludeChannel) {
+    clauses.push(`NOT (${effectiveSourceGroupSql()} = ?${parameter})`);
+    params.push(filters.excludeChannel);
+    parameter += 1;
+  }
+
+  if (filters.excludeReferrer) {
+    const colon = filters.excludeReferrer.indexOf(':');
+    if (colon > 0 && colon < filters.excludeReferrer.length - 1) {
+      const channel = filters.excludeReferrer.slice(0, colon);
+      const name = filters.excludeReferrer.slice(colon + 1);
+      const predicate = referrerPredicate(name, parameter + 1);
+      clauses.push(`NOT (${effectiveSourceGroupSql()} = ?${parameter} AND ${predicate.sql})`);
+      params.push(channel, ...predicate.params);
+      parameter = predicate.nextParameter;
+    }
+  }
+
+  const excludedDimensions: [string, string | null | undefined][] = [
+    ["COALESCE(device, 'Unknown')", filters.excludeDevice],
+    ["COALESCE(browser, 'Unknown')", filters.excludeBrowser],
+    ["COALESCE(os, 'Unknown')", filters.excludeOs],
+    ["COALESCE(country, 'Unknown')", filters.excludeCountry],
+  ];
+  for (const [expression, value] of excludedDimensions) {
+    if (value) {
+      clauses.push(`${expression} <> ?${parameter}`);
+      params.push(value);
+      parameter += 1;
+    }
+  }
+
+  if (filters.excludeCity) {
+    const colon = filters.excludeCity.indexOf(':');
+    if (colon > 0 && colon < filters.excludeCity.length - 1) {
+      clauses.push(
+        `NOT (COALESCE(country, 'Unknown') = ?${parameter} AND COALESCE(city, 'Unknown') = ?${parameter + 1})`,
+      );
+      params.push(filters.excludeCity.slice(0, colon), filters.excludeCity.slice(colon + 1));
+      parameter += 2;
     }
   }
 
@@ -550,9 +628,27 @@ export async function getBreakdown(
   // tzOffsetMinutes is a validated integer, so it is safe to put in the SQL text.
   const localTime = `'${tzOffsetMinutes < 0 ? '-' : '+'}${Math.abs(tzOffsetMinutes)} minutes'`;
   const inWindow = 'site = ?1 AND created_at >= ?2 AND created_at < ?3';
-  const sourceFiltersApplied = Boolean(breakdownFilters.channel || breakdownFilters.referrer);
+  const sourceFiltersApplied = Boolean(
+    breakdownFilters.channel ||
+      breakdownFilters.referrer ||
+      breakdownFilters.excludeChannel ||
+      breakdownFilters.excludeReferrer,
+  );
   const cohortFiltersApplied =
-    sourceFiltersApplied || Boolean(breakdownFilters.device || breakdownFilters.browser || breakdownFilters.os);
+    sourceFiltersApplied ||
+    Boolean(
+      breakdownFilters.device ||
+        breakdownFilters.browser ||
+        breakdownFilters.os ||
+        breakdownFilters.country ||
+        breakdownFilters.city ||
+        breakdownFilters.excludePage ||
+        breakdownFilters.excludeDevice ||
+        breakdownFilters.excludeBrowser ||
+        breakdownFilters.excludeOs ||
+        breakdownFilters.excludeCountry ||
+        breakdownFilters.excludeCity,
+    );
   const currentFilter = breakdownFilter(breakdownFilters, page ? 5 : 4);
   const previousFilter = breakdownFilter(breakdownFilters, page ? 5 : 4);
   const comparedFilter = breakdownFilter(breakdownFilters, page ? 7 : 6);
@@ -797,7 +893,7 @@ export async function getBreakdown(
     cities: current(`
       SELECT COALESCE(city, 'Unknown') AS city, COALESCE(country, 'Unknown') AS country, COUNT(*) AS views
       FROM events WHERE ${views}
-      GROUP BY 1, 2 ORDER BY views DESC, city ASC LIMIT 10`),
+      GROUP BY 1, 2 ORDER BY views DESC, city ASC LIMIT 50`),
     browsers: current(listSql('browser', 'name')),
     operatingSystems: current(listSql('os', 'name')),
     devices: current(`

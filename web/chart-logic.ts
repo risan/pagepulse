@@ -165,10 +165,30 @@ export function metricDelta(
   };
 }
 
-export type FilterQuery = Partial<Record<'page' | 'channel' | 'referrer' | 'device' | 'browser' | 'os', unknown>>;
+export type FilterQuery = Partial<
+  Record<
+    | 'page'
+    | 'channel'
+    | 'referrer'
+    | 'device'
+    | 'browser'
+    | 'os'
+    | 'country'
+    | 'city'
+    | 'excludePage'
+    | 'excludeChannel'
+    | 'excludeReferrer'
+    | 'excludeDevice'
+    | 'excludeBrowser'
+    | 'excludeOs'
+    | 'excludeCountry'
+    | 'excludeCity',
+    unknown
+  >
+>;
 
 export function canShowLikes(filters: FilterQuery): boolean {
-  return ![filters.channel, filters.referrer].some((value) => {
+  return ![filters.channel, filters.referrer, filters.excludeChannel, filters.excludeReferrer].some((value) => {
     if (Array.isArray(value)) {
       return value.some((part) => String(part).length > 0);
     }

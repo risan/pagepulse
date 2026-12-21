@@ -10,7 +10,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from 'reka-ui';
-import { Check, Code2, Copy, X } from 'lucide-vue-next';
+import { CheckIcon, CodeBracketIcon, DocumentDuplicateIcon, XMarkIcon } from '@heroicons/vue/24/outline';
 import type { Site } from '../../src/types';
 import CodeExample from './CodeExample.vue';
 
@@ -57,7 +57,7 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
         type="button"
         :aria-label="`Installation and likes examples for ${site.name || site.domain}`"
       >
-        <Code2 :size="16" aria-hidden="true" />
+        <CodeBracketIcon class="size-4 shrink-0" aria-hidden="true" />
       </button>
     </DialogTrigger>
     <DialogPortal>
@@ -72,7 +72,7 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
           </div>
           <DialogClose as-child>
             <button class="site-icon-button" type="button" aria-label="Close installation examples">
-              <X :size="16" aria-hidden="true" />
+              <XMarkIcon class="size-4 shrink-0" aria-hidden="true" />
             </button>
           </DialogClose>
         </div>
@@ -81,8 +81,8 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
           <div class="site-example-heading">
             <h3 id="install-example-heading">Install tag</h3>
             <button class="btn site-copy-button" type="button" @click="copyExample('install', installCode)">
-              <Check v-if="copied === 'install'" :size="14" aria-hidden="true" />
-              <Copy v-else :size="14" aria-hidden="true" />
+              <CheckIcon v-if="copied === 'install'" class="size-[14px] shrink-0" aria-hidden="true" />
+              <DocumentDuplicateIcon v-else class="size-[14px] shrink-0" aria-hidden="true" />
               {{ copied === 'install' ? 'Copied' : 'Copy' }}
             </button>
           </div>
@@ -93,8 +93,8 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
           <div class="site-example-heading">
             <h3 id="likes-example-heading">Page views and likes</h3>
             <button class="btn site-copy-button" type="button" @click="copyExample('likes', likesCode)">
-              <Check v-if="copied === 'likes'" :size="14" aria-hidden="true" />
-              <Copy v-else :size="14" aria-hidden="true" />
+              <CheckIcon v-if="copied === 'likes'" class="size-[14px] shrink-0" aria-hidden="true" />
+              <DocumentDuplicateIcon v-else class="size-[14px] shrink-0" aria-hidden="true" />
               {{ copied === 'likes' ? 'Copied' : 'Copy' }}
             </button>
           </div>
@@ -109,28 +109,30 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
 
 <style scoped>
 .site-icon-button {
+  --install-accent: #0f766e;
+
   display: inline-flex;
   width: 2rem;
   height: 2rem;
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px solid #dbe3ec;
-  border-radius: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
   background: #fff;
-  color: #475569;
+  color: var(--ink);
   cursor: pointer;
 }
 
 .site-icon-button:hover {
-  border-color: #bfdbfe;
-  background: #eff6ff;
-  color: #1d4ed8;
+  border-color: var(--install-accent);
+  background: #eef8f6;
+  color: var(--install-accent);
 }
 
 .site-icon-button:focus-visible,
 .site-copy-button:focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 2px solid var(--install-accent);
   outline-offset: 2px;
 }
 
@@ -143,6 +145,8 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
 }
 
 .site-dialog-content {
+  --install-accent: #0f766e;
+
   position: fixed;
   z-index: 51;
   top: 50%;
@@ -150,14 +154,14 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
   display: grid;
   width: min(44rem, calc(100vw - 2rem));
   max-height: min(88vh, 54rem);
-  gap: 1.1rem;
-  padding: 1.25rem;
+  gap: 0.85rem;
+  padding: 1rem;
   overflow: auto;
   transform: translate(-50%, -50%);
-  border: 1px solid #dbe3ec;
-  border-radius: 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
   background: #fff;
-  box-shadow: 0 24px 60px rgb(15 23 42 / 24%);
+  box-shadow: 0 24px 60px rgb(23 32 51 / 22%);
 }
 
 .site-dialog-heading,
@@ -165,21 +169,21 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 0.8rem;
+  gap: 0.65rem;
 }
 
 .site-dialog-title {
   margin: 0;
-  color: #0f172a;
-  font-size: 1.1rem;
+  color: var(--ink);
+  font-size: 1rem;
   font-weight: 700;
 }
 
 .site-dialog-description {
   display: block;
   margin-top: 0.3rem;
-  color: #64748b;
-  font-size: 0.82rem;
+  color: var(--muted);
+  font-size: 0.78rem;
   line-height: 1.5;
 }
 
@@ -194,8 +198,8 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
 
 .site-example-heading h3 {
   margin: 0;
-  color: #334155;
-  font-size: 0.86rem;
+  color: var(--ink);
+  font-size: 0.82rem;
   font-weight: 650;
 }
 
@@ -204,12 +208,18 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
   align-items: center;
   gap: 0.35rem;
   padding: 0.35rem 0.55rem;
+  border-radius: 6px;
   font-size: 0.75rem;
+}
+
+.site-copy-button:hover {
+  border-color: var(--install-accent);
+  color: var(--install-accent);
 }
 
 .site-copy-error {
   margin: 0;
-  color: #b91c1c;
+  color: #b42318;
   font-size: 0.78rem;
 }
 
@@ -217,7 +227,7 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
   .site-dialog-content {
     width: calc(100vw - 1rem);
     max-height: 92vh;
-    padding: 0.9rem;
+    padding: 0.8rem;
   }
 }
 </style>
