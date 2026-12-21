@@ -5,8 +5,6 @@ import {
   ArrowTrendingDownIcon,
   ArrowTrendingUpIcon,
   ArrowUpRightIcon,
-  ChartBarSquareIcon,
-  LightBulbIcon,
   MinusCircleIcon,
   TableCellsIcon,
 } from '@heroicons/vue/24/outline';
@@ -589,12 +587,8 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
   <div class="overview-component">
     <div class="overview-grid">
       <section class="overview-column" aria-labelledby="activity-title">
-        <div class="section-title">
-          <ChartBarSquareIcon class="h-[18px] w-[18px]" aria-hidden="true" />
-          <h2 id="activity-title">Activity over time</h2>
-        </div>
-
         <div class="panel activity-panel">
+          <h2 class="section-title" id="activity-title">Activity over time</h2>
           <header class="activity-header">
             <p class="activity-description">
               {{ metricDefinition.label }} · {{ capitalize(periodPhrase) }}. {{ metricDefinition.help }}
@@ -606,7 +600,7 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
               @click="tableOpen = true"
             >
               <TableCellsIcon class="h-[15px] w-[15px]" aria-hidden="true" />
-              <span>View data</span>
+              <span class="sr-only">View data</span>
             </button>
           </header>
 
@@ -661,7 +655,7 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
                   {{ tick.label }}
                 </text>
               </g>
-              <path :d="chartModel.areaPath" fill="var(--blue-wash)" />
+              <path :d="chartModel.areaPath" fill="var(--accent-wash)" />
               <path
                 v-if="previousVisible && chartModel.previousPath"
                 :d="chartModel.previousPath"
@@ -675,7 +669,7 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
                 v-if="chartModel.currentPath"
                 :d="chartModel.currentPath"
                 fill="none"
-                stroke="var(--blue)"
+                stroke="var(--orange)"
                 stroke-width="2.5"
                 stroke-linecap="round"
                 stroke-linejoin="round"
@@ -684,7 +678,7 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
                 v-if="chartModel.partialPath && currentSeries.length > 1"
                 :d="chartModel.partialPath"
                 fill="none"
-                stroke="var(--blue)"
+                stroke="var(--orange)"
                 stroke-width="2.5"
                 stroke-dasharray="5 4"
                 stroke-linecap="round"
@@ -706,7 +700,7 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
                 :cy="dot.y"
                 r="2.4"
                 fill="var(--panel)"
-                stroke="var(--blue)"
+                stroke="var(--orange)"
                 stroke-width="1.5"
               />
               <g v-if="chartModel.peak" aria-hidden="true">
@@ -714,7 +708,7 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
                   :cx="chartModel.peak.x"
                   :cy="chartModel.peak.y"
                   r="4"
-                  fill="var(--blue)"
+                  fill="var(--orange)"
                   stroke="var(--panel)"
                   stroke-width="2"
                 />
@@ -744,7 +738,7 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
                   :cx="chartModel.x(activePoint.index)"
                   :cy="chartModel.y(chartModel.currentValues[activePoint.index] ?? 0)"
                   r="4.5"
-                  fill="var(--blue)"
+                  fill="var(--orange)"
                   stroke="var(--panel)"
                   stroke-width="2"
                 />
@@ -834,11 +828,8 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
       </section>
 
       <section class="overview-column" aria-labelledby="insights-title">
-        <div class="section-title">
-          <LightBulbIcon class="h-[18px] w-[18px]" aria-hidden="true" />
-          <h2 id="insights-title">Worth knowing</h2>
-        </div>
         <div class="panel insights-panel">
+          <h2 class="section-title" id="insights-title">Worth knowing</h2>
           <p v-if="data.insights.length === 0" class="muted text-sm">{{ insightEmpty }}</p>
           <ol v-else class="insight-list">
             <li v-for="(insight, index) in data.insights" :key="`${insight.kind}-${index}`" class="insight-row">
@@ -879,7 +870,7 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .overview-column {
@@ -893,6 +884,9 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
   min-width: 0;
 }
 
+.insights-panel .section-title {
+  margin-bottom: 12px;
+}
 .activity-panel {
   display: grid;
   gap: 12px;
@@ -938,7 +932,7 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
   width: 16px;
   height: 3px;
   border-radius: 999px;
-  background: var(--blue);
+  background: var(--accent);
 }
 
 .previous-toggle {
@@ -950,14 +944,14 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
 }
 
 .previous-toggle:hover {
-  background: var(--blue-wash);
+  background: var(--accent-wash);
   color: var(--ink);
 }
 
 .previous-toggle:focus-visible,
 .chart-canvas:focus-visible,
 .insight-link:focus-visible {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -1047,31 +1041,13 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
 }
 
 .insight-badge {
-  display: inline-flex;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  margin-top: 2px;
-  border-radius: 50%;
+  color: var(--accent);
+  margin-top: 3px;
+  flex: none;
 }
-
-.insight-badge[data-tone='good'] {
-  background: #e7f5ec;
-  color: #17643a;
-}
-
 .insight-badge[data-tone='bad'] {
-  background: #fce8e8;
-  color: #9f2929;
+  color: var(--red);
 }
-
-.insight-badge[data-tone='neutral'] {
-  background: var(--blue-wash);
-  color: var(--blue-dark);
-}
-
 .insight-copy {
   min-width: 0;
   flex: 1;
@@ -1094,14 +1070,14 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
   align-items: center;
   gap: 4px;
   margin-top: 4px;
-  color: var(--blue-dark);
+  color: var(--accent-dark);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .insight-link:hover {
-  color: var(--blue);
+  color: var(--accent);
 }
 
 @media (min-width: 1024px) {

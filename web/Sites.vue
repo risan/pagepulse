@@ -153,7 +153,7 @@ function externalUrl(site: Site): string {
 
 <style scoped>
 .sites-panel {
-  --sites-accent: #0f766e;
+  --sites-accent: var(--accent);
 
   display: grid;
   gap: 0.8rem;
@@ -219,8 +219,8 @@ function externalUrl(site: Site): string {
 }
 
 .sites-add-button:hover:not(:disabled) {
-  border-color: #0b625c;
-  background: #0b625c;
+  border-color: var(--accent-dark);
+  background: var(--accent-dark);
   color: #fff;
 }
 
@@ -253,7 +253,7 @@ function externalUrl(site: Site): string {
 }
 
 .site-domain-link:hover {
-  color: #0b625c;
+  color: var(--accent-dark);
   text-decoration: underline;
   text-underline-offset: 0.15em;
 }

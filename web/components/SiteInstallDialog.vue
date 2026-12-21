@@ -109,7 +109,7 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
 
 <style scoped>
 .site-icon-button {
-  --install-accent: #0f766e;
+  --install-accent: var(--accent);
 
   display: inline-flex;
   width: 2rem;
@@ -126,7 +126,7 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
 
 .site-icon-button:hover {
   border-color: var(--install-accent);
-  background: #eef8f6;
+  background: var(--accent-wash);
   color: var(--install-accent);
 }
 
@@ -145,7 +145,7 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
 }
 
 .site-dialog-content {
-  --install-accent: #0f766e;
+  --install-accent: var(--accent);
 
   position: fixed;
   z-index: 51;
@@ -164,6 +164,12 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
   box-shadow: 0 24px 60px rgb(23 32 51 / 22%);
 }
 
+.site-dialog-heading {
+  margin: -1rem -1rem 0;
+  padding: 1rem;
+  background: var(--canvas);
+  border-bottom: 1px solid var(--line);
+}
 .site-dialog-heading,
 .site-example-heading {
   display: flex;

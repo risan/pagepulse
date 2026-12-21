@@ -4,11 +4,8 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import {
   ArrowPathIcon,
   ArrowRightOnRectangleIcon,
-  ArrowTopRightOnSquareIcon,
   BuildingOffice2Icon,
   CalendarDaysIcon,
-  ChartBarIcon,
-  GlobeAltIcon,
   XMarkIcon,
 } from '@heroicons/vue/24/outline';
 import SiteSelect from './SiteSelect.vue';
@@ -459,7 +456,7 @@ onBeforeUnmount(() => {
           :to="{ path: '/dashboard', query: dashboardQueryWithoutFilters() }"
           aria-label="Pagepulse dashboard"
         >
-          <span class="brand-mark"><ChartBarIcon class="icon-17" aria-hidden="true" /></span>
+          <img class="brand-mark" src="/assets/pulse.svg" alt="" />
           <span class="brand-label">Pagepulse</span>
         </RouterLink>
 
@@ -502,7 +499,6 @@ onBeforeUnmount(() => {
             aria-label="Stats"
             :aria-current="isDashboardPage ? 'page' : undefined"
           >
-            <ChartBarIcon class="nav-link-icon icon-16" aria-hidden="true" />
             <span class="nav-link-label">Stats</span>
           </RouterLink>
 
@@ -515,12 +511,11 @@ onBeforeUnmount(() => {
             aria-label="Sites"
             :aria-current="isSitesPage ? 'page' : undefined"
           >
-            <GlobeAltIcon class="nav-link-icon icon-16" aria-hidden="true" />
             <span class="nav-link-label">Sites</span>
           </RouterLink>
 
           <a class="sign-out" href="/cdn-cgi/access/logout" aria-label="Sign out" title="Sign out">
-            <ArrowRightOnRectangleIcon class="icon-17" aria-hidden="true" />
+            <ArrowRightOnRectangleIcon class="icon-16" aria-hidden="true" /> Sign out
           </a>
         </div>
       </div>
@@ -558,31 +553,7 @@ onBeforeUnmount(() => {
         </div>
 
         <template v-else-if="data">
-          <div class="main-heading">
-            <h1 class="page-title">
-              <a
-                v-if="activeSite"
-                class="site-domain-link"
-                :href="`https://${activeSite.domain}`"
-                :aria-label="`Open ${activeSite.domain} in a new tab`"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <span class="site-domain-text">{{ activeSite.domain }}</span>
-                <ArrowTopRightOnSquareIcon class="icon-14" aria-hidden="true" />
-              </a>
-            </h1>
-            <button
-              class="btn"
-              type="button"
-              title="Request the latest dashboard data. A recent cached response may be returned."
-              @click="retryLoad"
-            >
-              <ArrowPathIcon class="icon-14" aria-hidden="true" />
-              Refresh
-            </button>
-          </div>
-
+          <h1 class="sr-only">{{ activeSite?.domain }} statistics</h1>
           <div class="report-meta" aria-label="Report details">
             <span v-if="reportRange" class="report-range">{{ reportRange }}</span>
             <div class="report-meta-status">
@@ -598,7 +569,16 @@ onBeforeUnmount(() => {
                 <span class="numeric">{{ numberFormatter.format(data.summary.live_visitors) }}</span>
                 <span>live</span>
               </span>
-              <span v-if="updatedAt" class="report-updated">{{ updatedAt }}</span>
+              <button
+                class="btn refresh-button"
+                aria-label="Refresh"
+                type="button"
+                title="Request the latest dashboard data. A recent cached response may be returned."
+                @click="retryLoad"
+              >
+                <ArrowPathIcon class="icon-14" aria-hidden="true" />
+                <span>{{ updatedAt || 'Refresh' }}</span>
+              </button>
             </div>
           </div>
 

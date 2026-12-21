@@ -35,7 +35,7 @@ const emit = defineEmits<{
 
 const numberFormatter = new Intl.NumberFormat('en-US');
 const pageIndex = ref(0);
-const pageSize = ref(6);
+const pageSize = ref(10);
 
 const headingId = computed(() => `audience-grid-${props.kind}-heading`);
 const orderedRows = computed(() =>
@@ -77,7 +77,7 @@ function rowWidth(value: number): string {
     return '0%';
   }
 
-  return `${Math.max(5, Math.round((value / maximumViews.value) * 100))}%`;
+  return `${Math.max(1, Math.round((value / maximumViews.value) * 100))}%`;
 }
 
 function rowRank(index: number): string {
@@ -190,7 +190,7 @@ function rowRank(index: number): string {
 
 .audience-card-icon {
   flex: 0 0 auto;
-  color: var(--blue);
+  color: var(--accent);
 }
 
 .audience-card-title {
@@ -219,20 +219,12 @@ function rowRank(index: number): string {
 }
 
 .audience-table-row {
-  position: relative;
-  background: linear-gradient(
-    90deg,
-    var(--blue-wash) 0,
-    var(--blue-wash) var(--row-width),
-    transparent var(--row-width),
-    transparent 100%
-  );
-  transition: background-color 120ms ease;
+  background: linear-gradient(to right, #eb710d var(--row-width), #e9edf2 var(--row-width)) no-repeat bottom right /
+    calc(100% - 26px) 3px;
 }
-
 .audience-table-row:hover,
 .audience-table-row:focus-within {
-  background-color: var(--blue-wash);
+  background-color: var(--accent-wash);
 }
 
 .audience-table-row:hover :deep(.row-actions),
@@ -242,8 +234,8 @@ function rowRank(index: number): string {
 
 .audience-table-row > th,
 .audience-table-row > td {
-  height: 31px;
-  padding: 3px 2px;
+  height: 39px;
+  padding: 4px 2px 7px;
   vertical-align: middle;
 }
 
@@ -287,8 +279,7 @@ function rowRank(index: number): string {
   width: 16px;
   flex: 0 0 16px;
   color: var(--subtle);
-  font-family: var(--mono);
-  font-size: 10px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -303,7 +294,7 @@ function rowRank(index: number): string {
 
 .audience-row-icon {
   flex: 0 0 auto;
-  color: var(--blue);
+  color: var(--accent);
 }
 
 .audience-row-copy {
@@ -333,8 +324,7 @@ function rowRank(index: number): string {
 .audience-row-percent {
   width: 44px;
   color: var(--ink);
-  font-family: var(--mono);
-  font-size: 10px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;

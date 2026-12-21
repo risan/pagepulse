@@ -1,16 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import {
-  ArrowUturnLeftIcon,
-  ClockIcon,
-  CursorArrowRaysIcon,
-  EyeIcon,
-  HeartIcon,
-  InformationCircleIcon,
-  UsersIcon,
-} from '@heroicons/vue/24/outline';
-import type { Component } from 'vue';
+import { InformationCircleIcon } from '@heroicons/vue/24/outline';
 import type { Breakdown, Totals } from '../src/types';
 import {
   canCompare as canCompareBreakdown,
@@ -24,10 +15,6 @@ import {
   type MetricKey,
 } from './chart-logic';
 
-interface MetricCard extends MetricDefinition {
-  icon: Component;
-}
-
 const props = defineProps<{
   data: Breakdown;
 }>();
@@ -38,25 +25,13 @@ const emit = defineEmits<{
 
 const route = useRoute();
 const numberFormatter = new Intl.NumberFormat('en-US');
-const metricIcons: Record<MetricKey, Component> = {
-  visitors: UsersIcon,
-  views: EyeIcon,
-  views_per_visitor: CursorArrowRaysIcon,
-  bounce_rate: ArrowUturnLeftIcon,
-  avg_engaged_seconds: ClockIcon,
-  likes: HeartIcon,
-};
-const metricCards: MetricCard[] = metricDefinitions.map((metric) => ({
-  ...metric,
-  icon: metricIcons[metric.key],
-}));
 const routeMetricWasSelected = ref(false);
 let lastRouteMetric = route.query.metric;
 
 const likesVisible = computed(() => canShowLikes(route.query));
 
 const visibleMetrics = computed(() =>
-  likesVisible.value ? metricCards : metricCards.filter((metric) => metric.key !== 'likes'),
+  likesVisible.value ? metricDefinitions : metricDefinitions.filter((metric) => metric.key !== 'likes'),
 );
 
 const selectedMetric = computed(() =>
@@ -130,7 +105,7 @@ function formatValue(value: number | null, metric: MetricKey): string {
   return numberFormatter.format(Math.round(value));
 }
 
-function sparkline(metric: MetricKey): { path: string; x: number; y: number } | null {
+function sparkline(metric: MetricKey): string | null {
   const values = props.data.series.points
     .map((point) => point[metric])
     .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
@@ -143,20 +118,24 @@ function sparkline(metric: MetricKey): { path: string; x: number; y: number } | 
   const max = Math.max(...values);
   const span = max - min || 1;
   const points = values.map((value, index) => ({
-    x: (index / (values.length - 1)) * 48,
-    y: 14 - ((value - min) / span) * 12,
+    x: (index / (values.length - 1)) * 200,
+    y: 47 - ((value - min) / span) * 43,
   }));
 
-  return {
-    path: points
-      .map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x.toFixed(1)} ${point.y.toFixed(1)}`)
-      .join(' '),
-    x: points[points.length - 1].x,
-    y: points[points.length - 1].y,
-  };
+  return points
+    .map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x.toFixed(1)} ${point.y.toFixed(1)}`)
+    .join(' ');
 }
 
-function comparison(metric: MetricCard): (MetricDelta & { previous: string }) | null {
+const cards = computed(() =>
+  visibleMetrics.value.map((metric) => ({
+    ...metric,
+    path: sparkline(metric.key),
+    delta: comparison(metric),
+  })),
+);
+
+function comparison(metric: MetricDefinition): (MetricDelta & { previous: string }) | null {
   if (!canCompareBreakdown(props.data, metric.key)) {
     return null;
   }
@@ -182,7 +161,7 @@ function selectMetric(metric: MetricKey) {
   <section class="stats-section" aria-label="Key metrics">
     <div class="stats-grid" role="group" aria-label="Overview metrics">
       <button
-        v-for="metric in visibleMetrics"
+        v-for="metric in cards"
         :key="metric.key"
         class="stat-card"
         type="button"
@@ -193,7 +172,6 @@ function selectMetric(metric: MetricKey) {
       >
         <span class="stat-card-top">
           <span class="stat-label-group">
-            <component :is="metric.icon" class="stat-icon h-4 w-4" aria-hidden="true" />
             <span class="stat-label">{{ metric.label }}</span>
             <InformationCircleIcon
               v-if="coverageDetails[metric.key]"
@@ -202,19 +180,35 @@ function selectMetric(metric: MetricKey) {
             />
           </span>
         </span>
-        <span class="stat-value">{{ formatValue(valueFor(data.summary, metric.key), metric.key) }}</span>
-        <span v-if="sparkline(metric.key)" class="stat-sparkline" aria-hidden="true">
-          <svg viewBox="0 0 48 16" focusable="false">
-            <path :d="sparkline(metric.key)?.path" />
-            <circle :cx="sparkline(metric.key)?.x" :cy="sparkline(metric.key)?.y" r="1.8" />
-          </svg>
-        </span>
-        <span v-if="comparison(metric)" class="stat-comparison">
-          <span class="stat-change" :data-tone="comparison(metric)?.tone">
-            {{ comparison(metric)?.text }}
-          </span>
-          <span>from {{ comparison(metric)?.previous }}</span>
-        </span>
+        <span class="stat-summary">
+          <span class="stat-value">{{ formatValue(valueFor(data.summary, metric.key), metric.key) }}</span>
+          <span
+            v-if="metric.delta"
+            class="stat-change"
+            :data-tone="metric.delta.tone"
+            :title="`Previously ${metric.delta.previous}`"
+          >
+            {{ metric.delta.direction === 1 ? '↗' : metric.delta.direction === -1 ? '↘' : ''
+            }}{{ metric.delta.text.replace(/^[+-]/, '') }}
+          </span></span
+        >
+        <svg
+          v-if="metric.path"
+          class="stat-sparkline"
+          viewBox="0 0 200 50"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <path :d="`${metric.path} L200 50 H0 Z`" fill="var(--accent-wash)" />
+          <path
+            :d="metric.path"
+            fill="none"
+            stroke="var(--orange)"
+            stroke-width="1.7"
+            vector-effect="non-scaling-stroke"
+            stroke-linejoin="round"
+          />
+        </svg>
         <span v-if="coverageDetails[metric.key]" class="stat-tooltip" role="tooltip" aria-hidden="true">
           {{ coverageDetails[metric.key] }}
         </span>
@@ -229,97 +223,64 @@ function selectMetric(metric: MetricKey) {
 <style scoped>
 .stat-card {
   position: relative;
-  min-height: 84px;
+  display: flex;
+  flex-direction: column;
   gap: 5px;
-  padding: 9px 10px;
-  border-color: var(--line);
-  border-radius: 6px;
-  background: var(--panel);
-  color: var(--ink);
+  min-width: 0;
+  padding: 12px 13px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+  cursor: pointer;
+  box-shadow: var(--shadow);
 }
-
-.stat-card:hover {
-  z-index: 1;
-  border-color: var(--line-strong);
-  background: var(--panel);
-}
-
-.stat-card[aria-pressed='true'] {
-  border-color: var(--blue);
-  background: var(--blue-wash);
-  box-shadow: none;
-}
-
-.stat-card[aria-pressed='true']:hover {
-  background: var(--blue-wash);
-}
-
+.stat-card:hover,
 .stat-card:focus-visible {
   z-index: 2;
+  border-color: var(--line-strong);
 }
-
-.stat-card-top {
-  justify-content: flex-start;
+.stat-card[aria-pressed='true'] {
+  border-color: var(--orange);
+  box-shadow: 0 0 0 1px var(--orange);
 }
-
-.stat-label-group {
-  display: inline-flex;
-  min-width: 0;
+.stat-label-group,
+.stat-summary {
+  display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  flex-wrap: wrap;
 }
-
-.stat-label {
-  min-width: 0;
+.stat-label-group {
+  color: var(--muted);
+  font-size: 13px;
 }
-
-.stat-icon,
-.stat-help-icon {
-  flex: 0 0 auto;
+.stat-summary {
+  align-items: baseline;
+  line-height: 1.15;
+  margin-bottom: 6px;
+}
+.stat-value {
+  font-size: clamp(21px, 1.8vw, 29px);
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+.stat-change {
+  font-size: 12px;
+  font-weight: 500;
   color: var(--muted);
 }
-
-.stat-card[aria-pressed='true'] .stat-icon {
-  color: var(--blue-dark);
+.stat-change[data-tone='good'] {
+  color: var(--green);
 }
-
-.stat-help-icon {
-  color: var(--subtle);
+.stat-change[data-tone='bad'] {
+  color: var(--red);
 }
-
-.stat-value {
-  font-size: clamp(18px, 1.45vw, 22px);
-}
-
 .stat-sparkline {
-  display: block;
-  height: 12px;
-  margin-top: -2px;
+  width: calc(100% + 26px);
+  margin: auto -13px 0;
+  height: 48px;
+  border-radius: 0 0 9px 9px;
 }
-
-.stat-sparkline svg {
-  display: block;
-  width: 48px;
-  height: 12px;
-  overflow: visible;
-}
-
-.stat-sparkline path {
-  fill: none;
-  stroke: var(--line-strong);
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.35;
-}
-
-.stat-card[aria-pressed='true'] .stat-sparkline path {
-  stroke: var(--blue);
-}
-
-.stat-sparkline circle {
-  fill: var(--blue);
-}
-
 .stat-tooltip {
   position: absolute;
   z-index: 3;
