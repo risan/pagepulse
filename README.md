@@ -64,8 +64,8 @@ within that time may return the cached snapshot. The response includes its creat
      the `idx_events_site_slug_time` index for single-page breakdowns.
    - **Upgrading from a version before December 23, 2026**: page ids now keep symbols such as `.`,
      `+` and `@`, so a page like `/v1.2/` moves from the counter `v12` to a new one, `v1.2`. This
-     query lists the page ids that may change, with every address they counted. No rows means there
-     is nothing to do:
+     query lists the page ids that may change, with every address they counted. A page id
+     that you set yourself with such a symbol may be missing from it, so check those by hand:
 
      ```sql
      SELECT site, slug, GROUP_CONCAT(DISTINCT path) AS paths, COUNT(*) AS events FROM events
@@ -73,11 +73,10 @@ within that time may return the cached snapshot. The response includes its creat
      GROUP BY site, slug HAVING MAX(path GLOB '*[^a-zA-Z0-9_/%-]*') = 1;
      ```
 
-     If a listed id has only one address and that address gets a new id, you can keep its count:
-     right after deploying, change its `slug` in `events` and `page_stats`, adding the numbers
-     together if the new id already has a row. Rolling back needs the reverse. Leave an id that
-     several pages shared, and one you set yourself without a symbol. An id that you set yourself
-     with a symbol may be missing from this list; check those by hand.
+     If every address behind an id gets the same new id, you can keep its count. A few minutes
+     after deploying, move the id's rows in `events` and `page_stats` to the new id in one
+     transaction, adding the numbers together if the new id already has a row. Rolling back needs
+     the reverse. Leave an id that several pages shared, and one you set yourself without a symbol.
 
 Put the database ID in `wrangler.jsonc` (`d1_databases[0].database_id`).
 
