@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue';
-import { SearchIcon, HistoryIcon } from '@lucide/vue';
+import { nextTick, computed, ref, watch, onMounted, onBeforeUnmount } from 'vue';
+import { SearchIcon, HistoryIcon, XIcon } from '@lucide/vue';
 import type { Breakdown } from '../../src/types';
 import { api } from '../api';
 import { useLocalList, validPage, type RecentPage } from '../local-reports';
-import ReportDialog from './ReportDialog.vue';
 
 const props = defineProps<{ data: Breakdown; account: string | null }>();
 const emit = defineEmits<{ filter: [patch: Record<string, string | null>] }>();
@@ -41,9 +40,58 @@ watch(
   { immediate: true },
 );
 
-function show() {
+const finder = ref<HTMLElement>();
+const input = ref<HTMLInputElement>();
+const active = ref(-1);
+
+function clearSearch() {
   search.value = '';
+  input.value?.focus();
+}
+
+function close() {
+  open.value = false;
+  search.value = '';
+}
+
+function outside(event: Event) {
+  if (event.target instanceof Node && !finder.value?.contains(event.target)) {
+    close();
+  }
+}
+
+function paginate(step: number) {
+  input.value?.focus();
+  offset.value += step * 10;
+}
+
+function move(step: number) {
   open.value = true;
+  if (!visible.value.length) {
+    return;
+  }
+
+  const length = visible.value.length;
+  active.value = active.value === -1 && step < 0 ? length - 1 : (active.value + step + length) % length;
+  nextTick(() => document.getElementById('page-option-' + active.value)?.scrollIntoView({ block: 'nearest' }));
+}
+
+function enter(event: KeyboardEvent) {
+  if (event.isComposing) {
+    return;
+  }
+
+  const page = visible.value[Math.max(0, active.value)];
+  if (open.value && !busy.value && page) {
+    choose(page);
+  } else {
+    open.value = true;
+  }
+}
+
+function dismiss() {
+  input.value?.focus();
+  close();
 }
 
 function shortcut(e: KeyboardEvent) {
@@ -63,15 +111,19 @@ function shortcut(e: KeyboardEvent) {
   }
 
   e.preventDefault();
-  show();
+  input.value?.focus();
+  open.value = true;
 }
 
 function choose(page: RecentPage) {
   remember(page);
-  open.value = false;
+  dismiss();
   emit('filter', { page: page.slug, excludePage: null });
 }
 
+watch(visible, () => {
+  active.value = -1;
+});
 watch(query, () => {
   offset.value = 0;
 });
@@ -111,65 +163,171 @@ watch([open, query, offset], ([shown, q, start], _, cleanup) => {
   });
 });
 
-onMounted(() => window.addEventListener('keydown', shortcut));
-onBeforeUnmount(() => window.removeEventListener('keydown', shortcut));
+onMounted(() => {
+  window.addEventListener('keydown', shortcut);
+  document.addEventListener('pointerdown', outside);
+  document.addEventListener('focusin', outside);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', shortcut);
+  document.removeEventListener('pointerdown', outside);
+  document.removeEventListener('focusin', outside);
+});
 </script>
 <template>
-  <button
-    class="btn report-action"
-    title="Search all pages (/)"
-    type="button"
-    aria-haspopup="dialog"
-    aria-keyshortcuts="/"
-    aria-label="Search all pages"
-    @click="show"
-  >
-    <SearchIcon :size="14" /><span>Find page</span><kbd>/</kbd>
-  </button>
-  <ReportDialog
-    v-if="open"
-    title="Search all pages"
-    description="Search this site's entire history. Opening a page keeps your dates and other filters."
-    @close="open = false"
-  >
+  <div ref="finder" class="finder" :class="{ expanded: open }" @keydown.esc.prevent.stop="dismiss">
+    <SearchIcon :size="15" aria-hidden="true" />
     <input
+      ref="input"
       type="search"
       v-model="search"
+      role="combobox"
+      aria-autocomplete="list"
+      aria-keyshortcuts="/"
+      :aria-expanded="open"
+      :aria-controls="open ? 'page-options' : undefined"
+      :aria-activedescendant="open && active >= 0 ? 'page-option-' + active : undefined"
       maxlength="256"
       aria-label="Page path or slug"
-      placeholder="Page path or slug"
-      autofocus
-      @keydown.enter.prevent="!busy && visible.length && choose(visible[0])"
+      placeholder="Find page"
+      autocomplete="off"
+      spellcheck="false"
+      @focus="open = true"
+      @click="open = true"
+      @input="open = true"
+      @keydown.down.prevent="move(1)"
+      @keydown.up.prevent="move(-1)"
+      @keydown.enter.prevent="enter"
     />
-    <div class="status" role="status">
-      <template v-if="!query">
-        <span><HistoryIcon :size="14" />Recently viewed</span>
-        <button v-if="recent.length || (storageError && account)" @click="save(null)" type="button">
-          Clear history
-        </button>
-      </template>
-      <template v-else>{{
-        busy ? 'Searching…' : error || (results.length ? 'Matching pages' : 'No matching pages.')
-      }}</template>
-    </div>
-    <p v-if="!query && storageError" role="alert">{{ storageError }}</p>
-    <p v-else-if="!query && !recent.length">Open a page report to see it here.</p>
-    <button v-for="page in visible" :key="page.slug" class="match" type="button" @click="choose(page)">
-      {{ page.path }}<small v-if="page.path.replace(/^\/+|\/+$/g, '') !== page.slug">{{ page.slug }}</small>
+    <button
+      v-if="search"
+      type="button"
+      class="search-clear"
+      aria-label="Clear page search"
+      @mousedown.prevent
+      @click="clearSearch"
+    >
+      <XIcon :size="17" aria-hidden="true" />
     </button>
-    <footer v-if="query && (offset || more)">
-      <button class="btn" type="button" :disabled="!offset || busy" @click="offset -= 10">Previous</button>
-      <button class="btn" type="button" :disabled="!more || busy" @click="offset += 10">Next</button>
-    </footer>
-  </ReportDialog>
+    <kbd v-else-if="!open">/</kbd>
+    <div v-if="open" class="suggestions">
+      <div class="status" role="status">
+        <template v-if="!query">
+          <span><HistoryIcon :size="14" />Recently viewed</span>
+          <button
+            v-if="recent.length || (storageError && account)"
+            @click="
+              input?.focus();
+              save(null);
+            "
+            type="button"
+          >
+            Clear history
+          </button>
+        </template>
+        <template v-else>{{
+          busy ? 'Searching…' : error || (results.length ? 'Matching pages · All dates' : 'No matching pages.')
+        }}</template>
+      </div>
+      <p v-if="!query && storageError" role="alert">{{ storageError }}</p>
+      <p v-else-if="!query && !recent.length">Search paths or slugs across all dates.</p>
+      <div id="page-options" role="listbox" aria-label="Pages" :aria-busy="busy">
+        <div
+          v-for="(page, index) in visible"
+          :id="'page-option-' + index"
+          :key="page.slug"
+          class="match"
+          role="option"
+          :aria-selected="active === index"
+          @mousemove="active = index"
+          @mousedown.prevent
+          @click="choose(page)"
+        >
+          {{ page.path }}<small v-if="page.path.replace(/^\/+|\/+$/g, '') !== page.slug">{{ page.slug }}</small>
+        </div>
+      </div>
+      <footer v-if="query && (offset || more)">
+        <button class="btn" type="button" :disabled="!offset || busy" @click="paginate(-1)">Previous</button>
+        <button class="btn" type="button" :disabled="!more || busy" @click="paginate(1)">Next</button>
+      </footer>
+    </div>
+  </div>
 </template>
 <style scoped>
+.finder {
+  position: relative;
+  width: 184px;
+  min-width: 0;
+  transition: width 160ms ease;
+}
+.finder.expanded {
+  width: min(410px, 100%);
+}
+.finder > svg,
 kbd {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.finder > svg {
+  left: 10px;
+}
+input {
+  width: 100%;
+  height: var(--toolbar-height);
+  scroll-margin-top: 140px;
+  background: white;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 0 10px 0 32px;
+  font-size: 13px;
+  color: var(--ink);
+}
+input:not(:placeholder-shown) {
+  padding-right: 31px;
+}
+.search-clear {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+input::placeholder {
+  color: var(--muted);
+}
+input:focus {
+  border-color: var(--accent);
+  outline: 3px solid rgb(88 86 170 / 12%);
+  outline-offset: 0;
+}
+kbd {
+  right: 8px;
   font: inherit;
+  line-height: 17px;
   padding: 0 5px;
   border: 1px solid var(--line);
   border-radius: 4px;
-  color: var(--muted);
+  color: var(--subtle);
+}
+.suggestions {
+  position: absolute;
+  z-index: 15;
+  right: 0;
+  top: calc(100% + 6px);
+  width: 100%;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow:
+    0 8px 28px rgb(19 34 56 / 14%),
+    var(--shadow);
+  padding: 6px;
+  overflow-wrap: anywhere;
+}
+[role='listbox'] {
+  max-height: min(40dvh, 330px);
+  overflow-y: auto;
 }
 .status,
 footer,
@@ -186,27 +344,52 @@ small {
   font-size: 12px;
 }
 .status,
+p {
+  padding: 6px 7px;
+}
 footer {
-  margin: 12px 0 6px;
+  padding: 6px 4px 2px;
+  border-top: 1px solid var(--line);
 }
 .status button,
 .match {
   cursor: pointer;
-  color: var(--accent);
+}
+.status button {
+  color: var(--accent-dark);
+  font-weight: 550;
+  border-radius: 4px;
+  padding: 3px 6px;
+}
+.status button:hover {
+  background: var(--accent-wash);
 }
 .match {
-  display: block;
-  text-align: left;
-  width: 100%;
-  padding: 8px 4px;
-  border-top: 1px solid var(--line);
-  overflow-wrap: anywhere;
+  padding: 8px;
+  border-radius: 5px;
+  font-size: 13px;
+  color: var(--ink);
 }
-.match:hover,
-.match:focus-visible {
-  background: var(--canvas);
+.match[aria-selected='true'] {
+  background: var(--accent-wash);
+  color: var(--accent-dark);
 }
 small {
   display: block;
+}
+@media (max-width: 960px) {
+  .finder,
+  .finder.expanded {
+    flex: 1;
+  }
+  .suggestions {
+    left: 0;
+    width: min(440px, calc(100vw - 32px));
+  }
+}
+@media (max-width: 440px) {
+  kbd {
+    display: none;
+  }
 }
 </style>

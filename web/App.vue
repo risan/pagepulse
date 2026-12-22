@@ -9,6 +9,7 @@ import {
   PanelsTopLeftIcon,
   CalendarDaysIcon,
   XIcon,
+  FunnelXIcon,
 } from '@lucide/vue';
 import { TooltipProvider } from 'reka-ui';
 import CustomDates from './components/CustomDates.vue';
@@ -170,19 +171,19 @@ const updatedAt = computed(() => {
   const elapsedMinutes = Math.max(0, Math.floor((currentTime.value - dataLoadedAt.value) / 60_000));
 
   if (elapsedMinutes < 1) {
-    return 'Updated just now';
+    return 'just now';
   }
 
   if (elapsedMinutes < 60) {
-    return `Updated ${elapsedMinutes}m ago`;
+    return `${elapsedMinutes}m ago`;
   }
 
   const elapsedHours = Math.floor(elapsedMinutes / 60);
   if (elapsedHours < 24) {
-    return `Updated ${elapsedHours}h ago`;
+    return `${elapsedHours}h ago`;
   }
 
-  return `Updated ${Math.floor(elapsedHours / 24)}d ago`;
+  return `${Math.floor(elapsedHours / 24)}d ago`;
 });
 
 function localTimezoneOffset(): number {
@@ -549,33 +550,40 @@ onBeforeUnmount(() => {
         <template v-else-if="data">
           <h1 class="sr-only">{{ activeSite?.domain }} statistics</h1>
           <div class="report-meta" aria-label="Report details">
-            <div class="date-steps">
-              <button
-                type="button"
-                v-if="data.period !== 'all'"
-                aria-label="Previous period"
-                title="Previous period"
-                class="tool-button"
-                :disabled="loading || !prevStep"
-                @click="prevStep && updateFilter(prevStep)"
-              >
-                <ChevronLeftIcon :size="16" />
-              </button>
-              <span class="report-range" aria-live="polite">{{ reportRange }}</span>
-              <button
-                type="button"
-                v-if="data.period !== 'all'"
-                aria-label="Next period"
-                title="Next period"
-                class="tool-button"
-                :disabled="loading || !nextStep"
-                @click="nextStep && updateFilter(nextStep)"
-              >
-                <ChevronRightIcon :size="16" />
-              </button>
+            <div class="date-tools">
+              <div class="date-steps" :class="{ single: data.period === 'all' }">
+                <button
+                  type="button"
+                  v-if="data.period !== 'all'"
+                  aria-label="Previous period"
+                  title="Previous period"
+                  class="tool-button"
+                  :disabled="loading || !prevStep"
+                  @click="prevStep && updateFilter(prevStep)"
+                >
+                  <ChevronLeftIcon :size="16" />
+                </button>
+                <CustomDates
+                  :data="data"
+                  :label="reportRange"
+                  :selected="currentPeriod === 'custom'"
+                  @apply="updateFilter"
+                />
+                <button
+                  type="button"
+                  v-if="data.period !== 'all'"
+                  aria-label="Next period"
+                  title="Next period"
+                  class="tool-button"
+                  :disabled="loading || !nextStep"
+                  @click="nextStep && updateFilter(nextStep)"
+                >
+                  <ChevronRightIcon :size="16" />
+                </button>
+              </div>
+              <CopyReport />
             </div>
             <div class="report-actions">
-              <CopyReport />
               <PageFinder :key="'pages:' + data.site" :account="email" :data="data" @filter="updateFilter" />
               <SavedFilters
                 :key="data.site"
@@ -601,12 +609,15 @@ onBeforeUnmount(() => {
               <button
                 class="btn refresh-button"
                 aria-label="Refresh"
+                aria-describedby="report-age"
                 type="button"
                 title="Request the latest dashboard data. A recent cached response may be returned."
                 @click="retryLoad"
               >
                 <RefreshCwIcon class="icon-14" aria-hidden="true" />
-                <span>{{ updatedAt || 'Refresh' }}</span>
+                <span id="report-age"
+                  ><span v-if="updatedAt" class="age-label">Updated </span>{{ updatedAt || 'Refresh' }}</span
+                >
               </button>
             </div>
           </div>
@@ -624,7 +635,9 @@ onBeforeUnmount(() => {
                 <XIcon class="icon-13" aria-hidden="true" />
               </button>
             </span>
-            <button class="filter-reset" type="button" @click="clearAllFilters">Clear all</button>
+            <button class="filter-reset" type="button" @click="clearAllFilters">
+              <FunnelXIcon :size="14" aria-hidden="true" />Clear all
+            </button>
           </div>
 
           <div v-if="loading" class="loading-inline" role="status" aria-live="polite">
