@@ -12,9 +12,8 @@ import type { GridColumn, GridSort } from './components/data-grid';
 
 const props = defineProps<{
   sites: Site[];
-  // Listeners as props: Vue drops events of a closed page, and the change is already saved by then.
-  onUpdated: (site: Site) => void;
-  onRemoved: (siteId: string) => void;
+  // A function, not an event: Vue drops events of a closed page, and the change is saved by then.
+  onChanged: () => Promise<void>;
 }>();
 const emit = defineEmits<{ added: [site: Site]; select: [siteId: string] }>();
 
@@ -49,9 +48,18 @@ async function loadActivity() {
   }
 }
 
+const REFRESH_MS = 5 * 60 * 1000;
+let refreshTimer: number | undefined;
+
 watch(() => props.sites.map((site) => site.id).join('\n'), loadActivity, { immediate: true });
-onMounted(() => document.addEventListener('visibilitychange', loadActivity));
-onBeforeUnmount(() => document.removeEventListener('visibilitychange', loadActivity));
+onMounted(() => {
+  document.addEventListener('visibilitychange', loadActivity);
+  refreshTimer = window.setInterval(loadActivity, REFRESH_MS);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', loadActivity);
+  window.clearInterval(refreshTimer);
+});
 
 const siteColumns: GridColumn<SiteRow>[] = [
   {
@@ -162,13 +170,7 @@ function externalUrl(site: Site): string {
       </template>
     </AnalyticsGrid>
     <p v-if="activityError" class="site-activity-error" role="status">{{ activityError }}</p>
-    <SiteSettings
-      v-if="editing"
-      :site="editing"
-      @close="editing = undefined"
-      @updated="onUpdated"
-      @removed="onRemoved"
-    />
+    <SiteSettings v-if="editing" :site="editing" :on-changed="onChanged" @close="editing = undefined" />
   </section>
 </template>
 

@@ -44,8 +44,8 @@ export async function getRegisteredSites(db: D1Database): Promise<Site[]> {
  * at the same time cannot leave two rows for one domain.
  */
 export async function insertSite(db: D1Database, domain: string, name: string): Promise<Site | null> {
-  // A row added by hand can hold the domain with "www.".
-  const sameDomain = "domain IN (?1, 'www.' || ?1)";
+  // A row added by hand can hold the domain with "www." or capitals.
+  const sameDomain = "lower(domain) IN (?1, 'www.' || ?1)";
   const restored = await db
     .prepare(
       `UPDATE sites SET removed_at = NULL, popular = 0, name = CASE WHEN ?2 = '' THEN name ELSE ?2 END
@@ -72,7 +72,8 @@ export async function insertSite(db: D1Database, domain: string, name: string): 
 
 export async function findSite(db: D1Database, site: string): Promise<Site | null> {
   return await db
-    .prepare(`SELECT ${SITE_COLUMNS} FROM sites WHERE (id = ?1 OR domain = ?1) AND removed_at IS NULL LIMIT 1`)
+    .prepare(`SELECT ${SITE_COLUMNS} FROM sites WHERE (id = ?1 OR domain = ?1) AND removed_at IS NULL
+      ORDER BY id = ?1 DESC LIMIT 1`)
     .bind(site)
     .first<Site>();
 }
@@ -117,6 +118,14 @@ export async function getSiteActivity(db: D1Database, now: Date = new Date()): P
   return results;
 }
 
+// Page ids hold only ASCII below DEL, so each range is an exact prefix that the index can use.
+export const POPULAR_PAGES_SQL = `
+  SELECT slug, views, likes FROM page_stats
+  WHERE site = ?1 AND (
+    (slug >= ?2 AND slug < ?2 || char(127)) OR (slug >= '/' || ?2 AND slug < '/' || ?2 || char(127))
+  )
+  ORDER BY views DESC, likes DESC, slug ASC LIMIT ?3`;
+
 /** `prefix` has no leading slash; one in a stored page id is ignored. */
 export async function getPopularPages(
   db: D1Database,
@@ -125,14 +134,7 @@ export async function getPopularPages(
   limit: number,
 ): Promise<{ slug: string; views: number; likes: number }[]> {
   const { results } = await db
-    .prepare(
-      // Page ids hold only ASCII below DEL, so these ranges are exact prefixes that the index can use.
-      `SELECT slug, views, likes FROM page_stats
-      WHERE site = ?1 AND (
-        (slug >= ?2 AND slug < ?2 || char(127)) OR (slug >= '/' || ?2 AND slug < '/' || ?2 || char(127))
-      )
-      ORDER BY views DESC, likes DESC, slug ASC LIMIT ?3`,
-    )
+    .prepare(POPULAR_PAGES_SQL)
     .bind(site, prefix, limit)
     .all<{ slug: string; views: number; likes: number }>();
   return results;
