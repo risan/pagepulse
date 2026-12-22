@@ -18,6 +18,7 @@ the Cloudflare free plan.
   filters; searchable tables; previous-period comparisons; geography; and chart data downloads as CSV.
 - **Likes and counters**: exact, permanent view and like counts for your pages.
 - **Missing pages**: addresses that showed your 404 page, and the page or website that links there.
+- **Emails** (optional): a weekly report, and a message when a site suddenly gets much more traffic.
 - **Many sites** on one Worker and one database. Add them from the dashboard.
 - **Protected by Cloudflare Access**: no passwords or tokens to manage.
 
