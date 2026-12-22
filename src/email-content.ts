@@ -162,7 +162,7 @@ export function weeklyEmail(week: ReportWeek, sites: SiteWeek[], timeZone: strin
   const range = `${dateLabel(week.first)} – ${dateLabel(week.last)}`;
   const total = sites.reduce((sum, site) => sum + site.current.views, 0);
   const sections = sites.map(({ current, previous, ...site }) => ({
-    title: site.name || site.domain,
+    title: sites.some(({ id, name }) => id !== site.id && name === site.name) ? `${site.name} (${site.domain})` : site.name || site.domain,
     link: reportLink(dashboard, { site: site.id, period: 'custom', from: week.first, to: week.last }),
     lines: [current, previous].every(({ views, likes }) => views === 0 && likes === 0)
       ? ['No page views or likes, as in the week before.']

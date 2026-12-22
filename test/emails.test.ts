@@ -169,6 +169,13 @@ describe('weekly email', () => {
     expect(await lines(['a'], [null])).toBe('Visitors: not known');
   });
 
+  it('adds the domain to sites with the same name', async () => {
+    await env.DB.prepare("UPDATE sites SET name = 'Blog'").run();
+    const { fake, sent } = mailEnv();
+    await sendDueEmails(fake, MONDAY);
+    expect(sent[0].text).toMatch(/^Blog \(example\.com\)\n[^]*\nBlog \(quiet\.com\)\n/);
+  });
+
   it('shows how a site went quiet', async () => {
     await insert([
       { at: '2026-12-08T10:00:00Z' },
@@ -366,11 +373,11 @@ describe('spike email', () => {
   });
 
   it('counts exactly 24 hours', async () => {
-    await insert([{ at: ago(20 * DAY) }, ...many(49, { at: NOW }), { at: ago(DAY) }]);
+    await insert([{ at: ago(20 * DAY) }, ...many(49, { at: ago(1000) }), { at: ago(DAY + 1000) }, { at: NOW }]);
     const { fake, sent } = mailEnv();
     await sendDueEmails(fake, NOW);
     expect(sent).toHaveLength(0);
-    await insert([{ at: ago(DAY - 1000) }]);
+    await insert([{ at: ago(DAY) }]);
     await sendDueEmails(fake, NOW);
     expect(sent.map(({ subject }) => subject)).toEqual(['example.com: 50 views in 24 hours']);
   });

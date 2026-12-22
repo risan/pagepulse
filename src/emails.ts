@@ -3,7 +3,7 @@ import { spikeEmail, weeklyEmail, type EmailContent, type SiteWeek, type Spike, 
 import { daysBefore, dueWeek, type ReportWeek } from './email-dates';
 import { DAY_MS } from './report-dates';
 import type { Env, SourceGroup, TopPage, TopSource } from './types';
-import { nextSecond, randomHex, sqlDateTime } from './utils';
+import { randomHex, sqlDateTime } from './utils';
 
 const CLAIM_MS = 30 * 60 * 1000;
 const SPIKE_PAUSE_MS = 48 * 60 * 60 * 1000;
@@ -238,7 +238,7 @@ function median(values: number[]): number {
 }
 
 /** Sites whose 24 hours up to `end` are far above their usual day, busiest first. */
-async function findSpikes({ db, timeZone }: Job, end: Date): Promise<Spike[]> {
+async function findSpikes({ db, clock, timeZone }: Job, end: Date): Promise<Spike[]> {
   const from = new Date(end.getTime() - DAY_MS);
   const { results: busy } = await db
     .prepare(
@@ -251,12 +251,12 @@ async function findSpikes({ db, timeZone }: Job, end: Date): Promise<Spike[]> {
         FROM sites WHERE removed_at IS NULL AND NOT EXISTS (
           SELECT 1 FROM notifications WHERE site = sites.id AND kind = 'spike' AND sent_at > ?3
         )
-      ) WHERE views >= ${SPIKE_MIN_VIEWS} AND first_view < ?4 ORDER BY views DESC`,
+      ) WHERE views >= ${SPIKE_MIN_VIEWS} AND first_view <= ?4 ORDER BY views DESC`,
     )
     .bind(
       sqlDateTime(from),
       sqlDateTime(end),
-      new Date(end.getTime() - SPIKE_PAUSE_MS).toISOString(),
+      new Date(clock().getTime() - SPIKE_PAUSE_MS).toISOString(),
       sqlDateTime(new Date(end.getTime() - SPIKE_MIN_AGE_DAYS * DAY_MS)),
     )
     .all<{ id: string; name: string; domain: string; views: number; first_view: string }>();
@@ -296,7 +296,8 @@ async function findSpikes({ db, timeZone }: Job, end: Date): Promise<Spike[]> {
 }
 
 async function sendSpikes(job: Job): Promise<void> {
-  const end = nextSecond(job.clock());
+  // Only full seconds: a view that arrives between two queries is then in none of them.
+  const end = new Date(Math.floor(job.clock().getTime() / 1000) * 1000);
   for (const spike of await findSpikes(job, end)) {
     await logFailure('spike email', () =>
       sendOnce(job, { site: spike.id, kind: 'spike', pauseMs: SPIKE_PAUSE_MS }, async () =>

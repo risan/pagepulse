@@ -96,7 +96,7 @@ async function remove() {
 
     <div class="own-visits">
       <p>Your own visits in this browser. Use the address that your site opens on:</p>
-      <p v-for="host in [site.domain, `www.${site.domain}`]" :key="host">
+      <p v-for="host in ['', 'www.'].map((prefix) => prefix + site.domain.replace(/^www\./i, ''))" :key="host">
         {{ host }}:
         <a
           :href="ownVisitsUrl(host, 'ignore')"
