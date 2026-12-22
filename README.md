@@ -140,7 +140,9 @@ last 24 hours, 7, 30, or 90 days, 12 months, or all time. Recent periods compare
 period of the same length; all time has no previous-period comparison. The **Sites** route lets you
 add sites, open their installation examples, and choose **View stats**.
 
-Choose **Custom** to select up to 366 consecutive local dates, including both endpoints.
+Click the displayed dates or **Custom** to open the calendar. Select a start and end date,
+then **Apply dates**. Choose the same date twice for a single day. The range includes both
+endpoints and can span up to 366 local dates.
 One date shows hourly traffic. Longer selections show daily traffic. Ongoing reports
 compare with the same local time in the preceding period, so today at 3 PM compares
 with yesterday through 3 PM. The 12-month view matches the local date and time a year
@@ -164,7 +166,9 @@ data via `all-the-cities` (capitals and places with at least 15,000 residents). 
 a country, it uses the largest match. If the city is unavailable, it labels the country center instead.
 
 Use **Find page** or press `/` outside a form field or dialog to search all retained page
-views by path or slug. Choosing a result keeps your dates and other filters. The empty
+views by path or slug. For example, `fix bl` finds `/fixing-blurry-images/`. You can type
+words in any order or skip letters, as in `fxng`. Use ↑ and ↓ to navigate, Enter to
+select and Escape to dismiss. Choosing a result keeps your dates and other filters. The empty
 search shows up to eight recent pages with a **Clear history** action. The search inside
 the Pages table still searches just the current ranked rows.
 
@@ -313,7 +317,10 @@ quality table. The website and campaign rankings return up to 20 and 10 rows res
 For either `bucket` or `quality`, pass the report’s `generated_at` as `asOf` to match its cutoff.
 Omitting `asOf` uses the current server time.
 `GET /dashboard/api/pages?site=&q=&offset=0` searches all retained views for that site.
-It accepts a literal query of up to 256 characters and returns ten matches and a `more` flag.
+It accepts up to 256 characters and returns ten matches and a `more` flag. Exact paths
+and slugs rank first, followed by literal phrases, all search terms in any order, then
+abbreviations (ordered letters or digits in ASCII terms of 3–32 characters). Punctuation
+is literal. Each result represents one slug with its best matching path.
 Both requests require dashboard access and bypass the report cache.
 
 For `period=custom`, supply `from` and `to` as inclusive `YYYY-MM-DD` dates from 1970 through today.

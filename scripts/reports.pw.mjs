@@ -41,7 +41,7 @@ test('slash respects input and dialog focus, then searches across periods and re
   await expect(page).toHaveURL(/page=/);
   await expect(page).toHaveURL(/device=desktop/);
   await page.reload();
-  await button(page, 'Search all pages').click();
+  await page.getByLabel('Page path or slug').click();
   await expect(page.locator('.match')).toHaveCount(1);
   await button(page, 'Clear history').click();
   await expect(page.locator('.match')).toHaveCount(0);
@@ -49,7 +49,7 @@ test('slash respects input and dialog focus, then searches across periods and re
 
 test('zero-view history, exact slugs, storage failure and recovery', async ({ page }) => {
   await start(page, 'period=custom&from=2011-01-01&to=2011-01-02&page=slug:article/');
-  await button(page, 'Search all pages').click();
+  await page.getByLabel('Page path or slug').click();
   await expect(page.locator('.match')).toContainText('/article/');
   await page.locator('.match').click();
   await expect.poll(() => new URL(page.url()).searchParams.get('page')).toBe('slug:article/');
@@ -59,17 +59,17 @@ test('zero-view history, exact slugs, storage failure and recovery', async ({ pa
     };
   });
   await start(page, 'period=90d&page=another');
-  await button(page, 'Search all pages').click();
-  await expect(dialog(page).getByRole('alert')).toContainText('storage');
+  await page.getByLabel('Page path or slug').click();
+  await expect(page.locator('.suggestions').getByRole('alert')).toContainText('storage');
   await expect(page.locator('.match')).toHaveCount(1);
   await button(page, 'Clear history').click();
   await expect(page.locator('.match')).toHaveCount(0);
-  await expect(dialog(page).getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('.suggestions').getByRole('alert')).toHaveCount(0);
 });
 
 test('duplicate entries in local history can be cleared', async ({ page }) => {
   await start(page, 'period=7d&page=first');
-  await button(page, 'Search all pages').click();
+  await page.getByLabel('Page path or slug').click();
   await expect(page.locator('.match')).toHaveCount(1);
   await page.evaluate(() => {
     const key = Object.keys(localStorage).find((item) => item.startsWith('pagepulse:recent:'));
@@ -77,10 +77,10 @@ test('duplicate entries in local history can be cleared', async ({ page }) => {
     localStorage.setItem(key, JSON.stringify([first, first]));
   });
   await start(page);
-  await button(page, 'Search all pages').click();
-  await expect(dialog(page)).toContainText('Check browser storage');
+  await page.getByLabel('Page path or slug').click();
+  await expect(page.locator('.suggestions')).toContainText('Check browser storage');
   await button(page, 'Clear history').click();
-  await expect(dialog(page)).toContainText('Open a page report');
+  await expect(page.locator('.suggestions')).toContainText('Search paths');
 });
 
 test('blocked storage leaves historical search usable', async ({ page }) => {
@@ -93,12 +93,108 @@ test('blocked storage leaves historical search usable', async ({ page }) => {
   );
   await start(page);
   await page.keyboard.press('/');
-  await expect(dialog(page)).toContainText('Check browser storage');
+  await expect(page.locator('.suggestions')).toContainText('Check browser storage');
   await page.getByLabel('Page path or slug').fill('posts');
   await expect(page.locator('.match').first()).toBeVisible();
-  await button(dialog(page), 'Close').click();
+  await page.keyboard.press('Escape');
   await button(page, 'Chart notes').click();
   await expect(dialog(page)).toContainText('Check browser storage');
+});
+
+test('inline page search expands, supports the keyboard and preserves all other filters', async ({ page }) => {
+  await start(page, 'period=90d&device=desktop&excludePage=home');
+  const input = page.getByLabel('Page path or slug');
+  const width = (await input.boundingBox()).width;
+  await input.click();
+  await expect(dialog(page)).toHaveCount(0);
+  await input.fill('css gr');
+  await expect(page.locator('#page-options').getByRole('option')).toContainText('understanding-css-grid');
+  expect((await input.boundingBox()).width).toBeGreaterThan(width);
+  await input.press('Escape');
+  await expect(input).toHaveAttribute('aria-expanded', 'false');
+  await input.fill('wrkrs cld');
+  await expect(page.locator('#page-options').getByRole('option')).toContainText('cloudflare-workers');
+  await input.press('ArrowDown');
+  await expect(input).toHaveAttribute('aria-activedescendant', 'page-option-0');
+  await input.press('Enter');
+  await expect(page).toHaveURL(/page=cloudflare-workers-and-d1/);
+  expect(new URL(page.url()).searchParams.has('excludePage')).toBe(false);
+  await expect(page).toHaveURL(/device=desktop/);
+  await expect(page).toHaveURL(/period=90d/);
+  await button(page, 'Clear all').click();
+  await expect(page.locator('.filter-chips')).toHaveCount(0);
+});
+
+test('calendar drafts, previews and applies inclusive ranges without a modal', async ({ page }) => {
+  await start(page, 'period=7d&back=1&device=desktop');
+  await button(page, 'Custom dates').click();
+  const picker = page.locator('.range-picker');
+  await expect(picker).toContainText('7 days');
+  await expect(page.locator('.report-meta')).not.toHaveAttribute('inert');
+  await picker.getByLabel('Year', { exact: true }).selectOption('2024');
+  await picker.getByLabel('Month', { exact: true }).selectOption('2');
+  const day = (date) => picker.locator('[data-value="' + date + '"]');
+  await day('2024-02-28').click();
+  await expect(button(page, 'Apply dates')).toBeDisabled();
+  await day('2024-03-01').hover();
+  await expect(day('2024-02-29')).toHaveAttribute('data-highlighted');
+  await day('2024-03-01').click();
+  await expect(picker).toContainText('3 days');
+  await button(page, 'Apply dates').click();
+  await expect(page).toHaveURL(/period=custom/);
+  const params = new URL(page.url()).searchParams;
+  expect(Object.fromEntries(params)).toMatchObject({ from: '2024-02-28', to: '2024-03-01', device: 'desktop' });
+  expect(params.has('back')).toBe(false);
+  await expect(page.locator('.date-field')).toContainText('Feb 28');
+  await page.locator('.date-field').click();
+  await day('2024-03-03').click();
+  await day('2024-03-03').click();
+  await expect(picker).toContainText('1 day');
+  await button(page, 'Cancel').click();
+  await page.locator('.date-field').click();
+  await expect(picker).toContainText('3 days');
+  await page.keyboard.press('Escape');
+  await expect(picker).toHaveCount(0);
+});
+
+test('keyboard can select one day and the calendar stops at 366 inclusive days', async ({ page }) => {
+  await start(page);
+  await button(page, 'Custom dates').click();
+  const picker = page.locator('.range-picker');
+  await picker.getByLabel('Year', { exact: true }).selectOption('2024');
+  await picker.getByLabel('Month', { exact: true }).selectOption('1');
+  const first = picker.locator('[data-value="2024-01-01"]');
+  await first.press('Enter');
+  await expect(button(page, 'Apply dates')).toBeDisabled();
+  await page.keyboard.press('Enter');
+  await expect(picker).toContainText('1 day');
+  await first.click();
+  await picker.getByLabel('Month', { exact: true }).selectOption('12');
+  await expect(picker.locator('[data-value="2025-01-01"]')).toHaveAttribute('aria-disabled', 'true');
+  await picker.locator('[data-value="2024-12-31"]').click();
+  await expect(picker).toContainText('366 days');
+  await expect(button(page, 'Apply dates')).toBeEnabled();
+});
+
+test('narrow toolbar keeps the inline controls and popup panels inside the viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await start(page, 'period=90d&device=desktop&country=ID');
+  const controls = page.locator('.report-meta button, .finder input');
+  for (const el of await controls.all()) {
+    await expect(el).toHaveCSS('height', '34px');
+  }
+
+  await page.locator('.date-field').click();
+  const picker = page.locator('.range-picker');
+  await expect(picker).toBeInViewport({ ratio: 1 });
+  await expect(button(page, 'Next month')).toBeDisabled();
+  await page.locator('.date-field').click();
+  await page.getByLabel('Page path or slug').click();
+  await expect(picker).toHaveCount(0);
+  await expect(page.locator('.suggestions')).toBeInViewport({ ratio: 1 });
+  await page.locator('.date-tools').click({ position: { x: 1, y: 1 } });
+  await expect(page.locator('.suggestions')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
 test('notes survive concurrent additions, edits and a stale draft during removal', async ({ page, context }) => {

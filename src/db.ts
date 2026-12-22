@@ -639,14 +639,45 @@ export async function resolvePageSlug(
 }
 
 export async function searchPages(db: D1Database, site: string, query: string, offset: number) {
+  const terms = [...new Set(query.split(/\s+/))];
+  // Score distinct paths once. For abbreviated words, consume characters in order
+  // without treating user input as a wildcard pattern or backtracking through a path.
   const { results } = await db.prepare(`
-    SELECT slug, MAX(path) AS path
-    FROM events
-    WHERE site = ?1 AND type = 'view' AND created_at < ?4 AND (instr(lower(path), lower(?2)) OR instr(lower(slug), lower(?2)))
-    GROUP BY slug
-    ORDER BY (slug = ?2 OR MAX(path) = ?2) DESC, COUNT(*) DESC, slug
+    WITH paths AS (
+      SELECT slug, path, COUNT(*) AS views
+      FROM events
+      WHERE site = ?1 AND type = 'view' AND created_at < ?4
+      GROUP BY slug, path
+    ), scored AS MATERIALIZED (
+      SELECT slug, path, views, CASE
+        WHEN slug = ?2 COLLATE NOCASE OR path = ?2 COLLATE NOCASE THEN 4
+        WHEN instr(lower(paths.path), lower(?2)) OR instr(lower(slug), lower(?2)) THEN 3
+        ELSE (
+          SELECT MIN(CASE
+            WHEN instr(lower(paths.path), lower(term.value)) OR instr(lower(slug), lower(term.value)) THEN 2
+            WHEN length(term.value) BETWEEN 3 AND 32 AND term.value NOT GLOB '*[^a-zA-Z0-9]*'
+              AND EXISTS (
+                WITH RECURSIVE scan(rest, letters) AS (
+                  VALUES (lower(paths.path), lower(term.value)), (lower(slug), lower(term.value))
+                  UNION ALL
+                  SELECT substr(rest, instr(rest, substr(letters, 1, 1)) + 1), substr(letters, 2)
+                  FROM scan WHERE letters <> '' AND instr(rest, substr(letters, 1, 1)) > 0
+                )
+                SELECT 1 FROM scan WHERE letters = ''
+              ) THEN 1
+            ELSE 0
+          END) FROM json_each(?5) AS term
+        )
+      END AS score FROM paths
+    ), ranked AS (
+      SELECT slug, path, score, SUM(views) OVER (PARTITION BY slug) AS hits,
+        ROW_NUMBER() OVER (PARTITION BY slug ORDER BY score DESC, views DESC, path) AS position
+      FROM scored WHERE score > 0
+    )
+    SELECT slug, path FROM ranked WHERE position = 1
+    ORDER BY score DESC, hits DESC, slug
     LIMIT 11 OFFSET ?3
-  `).bind(site, query, offset, sqlDateTime(nextSecond(new Date()))).all<{ slug: string; path: string }>();
+  `).bind(site, query, offset, sqlDateTime(nextSecond(new Date())), JSON.stringify(terms)).all<{ slug: string; path: string }>();
 
   return { pages: results.slice(0, 10), more: results.length > 10 };
 }

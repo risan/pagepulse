@@ -155,6 +155,33 @@ describe('GET /dashboard/api/breakdown', () => {
     });
   });
 
+  it('searches terms in any order, ranks full matches first and returns the best path per slug', async () => {
+    const at = '2020-01-01 10:00:00';
+    await seed([
+      { at, slug: 'fix', path: '/fix/' },
+      { at, slug: 'images', path: '/posts/fixing-blurry-images/' },
+      { at, slug: 'images', path: '/posts/unrelated/' },
+      { at, slug: 'blue', path: '/fix/' },
+      { at, slug: 'other', path: '/fixing-blurry/', site: 'other.com' },
+      ...Array.from({ length: 4 }, () => ({ at, slug: 'misc', path: '/flying-ix-blur/' })),
+    ]);
+
+    async function matches(q: string) {
+      const url = BASE + '/dashboard/api/pages?site=example.com&q=' + encodeURIComponent(q);
+      const result = await (await call(new Request(url), devAccess())).json<{ pages: { slug: string; path: string }[] }>();
+      return result.pages;
+    }
+
+    const pages = await matches('FiX   bl');
+    expect(pages.map((page) => page.slug)).toEqual(['blue', 'images', 'misc']);
+    expect(pages[1].path).toBe('/posts/fixing-blurry-images/');
+    expect(await matches('bl fix')).toEqual(pages);
+    expect(await matches('fxng blrr')).toEqual([pages[1]]);
+    expect(await matches('fix bl missing')).toEqual([]);
+    expect((await matches('fix'))[0].slug).toBe('fix');
+    expect(await matches('f%x')).toEqual([]);
+  });
+
   it('round trips slash-bearing custom slugs without resolving them as pasted paths', async () => {
     const at = '2020-03-08 12:00:00';
     await seed([
