@@ -2212,12 +2212,13 @@ describe('GET /dashboard/api/live', () => {
       // Two addresses with one slug, and an address that had another slug before.
       { ago: MINUTE, hash: 'a', slug: 'post', path: '/blog/post/' },
       { ago: MINUTE, hash: 'b', slug: 'post', path: '/post/' },
+      { ago: MINUTE, hash: 'd', slug: 'post', path: '/post/' },
       { ago: 2 * MINUTE, hash: 'c', slug: 'blog/post', path: '/blog/post/' },
     ]);
     const query = 'site=example.com&page=%2Fblog%2Fpost%2F';
 
-    expect((await breakdown(query)).summary.visitors).toBe(2);
-    expect(await count(query)).toBe(2);
+    expect((await breakdown(query)).summary.visitors).toBe(3);
+    expect(await count(query)).toBe(3);
   });
 
   it('refuses unknown sites, bad filters and visitors without Access', async () => {
