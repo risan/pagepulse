@@ -495,7 +495,7 @@ function correctedChannelSql(): string {
   END`;
 }
 
-const EFFECTIVE_SOURCE_GROUP_SQL = correctedChannelSql();
+export const EFFECTIVE_SOURCE_GROUP_SQL = correctedChannelSql();
 
 function referrerPredicate(name: string, firstParameter: number): {
   sql: string;
@@ -676,7 +676,7 @@ function sourceName(row: Omit<SeriesSourceRow, 'bucket'>): string {
   return referrerName(row.referrer);
 }
 
-function rankedSources(rows: Omit<SeriesSourceRow, 'bucket'>[]): TopSource[] {
+export function rankedSources(rows: Omit<SeriesSourceRow, 'bucket'>[]): TopSource[] {
   const sources = new Map<string, TopSource>();
   for (const row of rows) {
     const name = sourceName(row);

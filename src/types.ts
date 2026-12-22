@@ -6,6 +6,14 @@ export interface Env {
   DEFAULT_SITE?: string;
   // Optional: the Access application's audience (AUD) tag; when set, other Access apps are refused.
   ACCESS_AUD?: string;
+  // The weekly and spike emails. Without the binding, a sender and a recipient, nothing is sent.
+  EMAIL?: SendEmail;
+  REPORT_EMAIL?: string;
+  REPORT_FROM?: string;
+  // An IANA name such as Europe/Berlin; UTC when missing.
+  REPORT_TIME_ZONE?: string;
+  // Where the emails link to, such as https://stats.example.com; no links when missing.
+  DASHBOARD_URL?: string;
 }
 
 export interface Site {

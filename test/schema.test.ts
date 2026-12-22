@@ -4,6 +4,7 @@ import schemaV1 from './fixtures/schema-v1.sql?raw';
 import migrationV2 from '../migrations/0002_v2.sql?raw';
 import migrationV3 from '../migrations/0003_scroll_and_slug_index.sql?raw';
 import migrationSites from '../migrations/0004_sites.sql?raw';
+import migrationNotifications from '../migrations/0005_notifications.sql?raw';
 import { resetDb, runSql } from './helpers';
 
 interface Shape {
@@ -52,6 +53,7 @@ describe('schema', () => {
     await runSql(migrationV2);
     await runSql(migrationV3);
     await runSql(migrationSites);
+    await runSql(migrationNotifications);
     const upgraded = await describeSchema();
     const oldLike = await env.DB.prepare('SELECT value, visitor_hash, scroll_depth FROM events').first();
 
@@ -71,7 +73,7 @@ describe('schema', () => {
       idx_events_site_time: ['site', 'created_at DESC'],
       idx_events_visitor: ['visitor_hash', 'slug'],
     });
-    expect(Object.keys(tables)).toEqual(['events', 'page_stats', 'salts', 'sites']);
+    expect(Object.keys(tables)).toEqual(['events', 'notifications', 'page_stats', 'salts', 'sites']);
   });
 
   it('uses idx_events_site_slug_time for single-page breakdown queries', async () => {

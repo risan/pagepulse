@@ -18,6 +18,11 @@ const busy = ref(false);
 const error = ref('');
 const popularUrl = `${window.location.origin}/api/v1/popular?site=${encodeURIComponent(props.site.id)}`;
 
+/** The tracker on the site reads the parameter and remembers the choice in this browser. */
+function ownVisitsUrl(choice: 'ignore' | 'count'): string {
+  return `https://${props.site.domain}/?pagepulse=${choice}`;
+}
+
 async function send(method: string, body: object): Promise<void> {
   if (busy.value) {
     return;
@@ -80,6 +85,12 @@ async function remove() {
       <button class="btn btn-primary" type="submit" :disabled="busy">Save</button>
     </form>
 
+    <p class="own-visits">
+      Your own visits:
+      <a :href="ownVisitsUrl('ignore')" target="_blank" rel="noopener noreferrer">ignore this browser</a> or
+      <a :href="ownVisitsUrl('count')" target="_blank" rel="noopener noreferrer">count it again</a>.
+    </p>
+
     <div v-if="!removing" class="danger">
       <button class="btn remove" type="button" @click="removing = true">Remove site…</button>
     </div>
@@ -134,6 +145,15 @@ async function remove() {
   overflow-wrap: anywhere;
   color: var(--accent);
   font-size: 12px;
+}
+.own-visits {
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.own-visits a {
+  color: var(--accent);
+  text-decoration: underline;
 }
 .remove {
   color: var(--red);
