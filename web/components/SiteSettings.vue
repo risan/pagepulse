@@ -1,5 +1,10 @@
+<script lang="ts">
+// Shared by all dialogs: a dialog can be closed and opened again while its change is still on its way.
+let lastChange: Promise<unknown> = Promise.resolve();
+</script>
+
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { api } from '../api';
 import type { Site } from '../../src/types';
 import ReportDialog from './ReportDialog.vue';
@@ -29,8 +34,28 @@ const popular = computed({
 const removing = ref(false);
 const typedDomain = ref('');
 const busy = ref(false);
+const ready = ref(false);
 const error = ref('');
 const popularUrl = `${window.location.origin}/api/v1/popular?site=${encodeURIComponent(props.site.id)}`;
+
+/** Shows only settings that the server just confirmed. */
+async function load(): Promise<void> {
+  ready.value = false;
+  await lastChange;
+  await props.onChanged();
+  ready.value = true;
+}
+
+async function retry(): Promise<void> {
+  error.value = '';
+  try {
+    await load();
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : 'Could not read the settings. Try again.';
+  }
+}
+
+onMounted(retry);
 
 async function send(method: string, body: object): Promise<void> {
   if (busy.value) {
@@ -39,18 +64,20 @@ async function send(method: string, body: object): Promise<void> {
 
   busy.value = true;
   error.value = '';
+  const change = api('/dashboard/api/sites', {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: props.site.id, ...body }),
+  });
+  lastChange = change.catch(() => {});
   try {
-    await api('/dashboard/api/sites', {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: props.site.id, ...body }),
-    });
-    await props.onChanged();
+    await change;
+    await load();
     emit('close');
   } catch (cause) {
+    // The change can be saved even though its answer was lost, so read the settings again.
+    await retry();
     error.value = cause instanceof Error ? cause.message : 'Could not save this change. Try again.';
-    // The change can be saved even though its answer was lost.
-    void props.onChanged().catch(() => {});
   } finally {
     busy.value = false;
   }
@@ -72,44 +99,53 @@ async function remove() {
 
 <template>
   <ReportDialog title="Site settings" :description="site.domain" @close="emit('close')">
-    <form class="form" @submit.prevent="save">
-      <label>Name <input v-model.trim="name" type="text" maxlength="64" autocomplete="off" required /></label>
-      <label class="switch">
-        <input v-model="popular" type="checkbox" />
-        <span>
-          Public list of popular pages
-          <small>
-            Anyone can then read this site’s page IDs with their views and likes, for example to show popular posts.
-          </small>
-        </span>
-      </label>
-      <a v-if="site.popular && popular" class="address" :href="popularUrl" target="_blank" rel="noopener noreferrer">{{
-        popularUrl
-      }}</a>
-      <button class="btn btn-primary" type="submit" :disabled="busy">Save</button>
-    </form>
+    <p v-if="!ready && !error" role="status">Reading the current settings…</p>
+    <fieldset v-if="ready" class="contents" :disabled="busy">
+      <form class="form" @submit.prevent="save">
+        <label>Name <input v-model.trim="name" type="text" maxlength="64" autocomplete="off" required /></label>
+        <label class="switch">
+          <input v-model="popular" type="checkbox" />
+          <span>
+            Public list of popular pages
+            <small>
+              Anyone can then read this site’s page IDs with their views and likes, for example to show popular posts.
+            </small>
+          </span>
+        </label>
+        <a
+          v-if="site.popular && popular"
+          class="address"
+          :href="popularUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          >{{ popularUrl }}</a
+        >
+        <button class="btn btn-primary" type="submit">Save</button>
+      </form>
 
-    <div v-if="!removing" class="danger">
-      <button class="btn remove" type="button" @click="removing = true">Remove site…</button>
-    </div>
-    <form v-else class="form danger" @submit.prevent="remove">
-      <p>
-        Pagepulse stops counting <strong>{{ site.domain }}</strong> and hides its reports. The data stays: adding the
-        domain again brings everything back.
-      </p>
-      <label>
-        Type {{ site.domain }} to confirm
-        <input v-model.trim="typedDomain" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" />
-      </label>
-      <button
-        class="btn remove"
-        type="submit"
-        :disabled="busy || !typedDomain || typedDomain.toLowerCase() !== site.domain.toLowerCase()"
-      >
-        Remove site
-      </button>
-    </form>
+      <div v-if="!removing" class="danger">
+        <button class="btn remove" type="button" @click="removing = true">Remove site…</button>
+      </div>
+      <form v-else class="form danger" @submit.prevent="remove">
+        <p>
+          Pagepulse stops counting <strong>{{ site.domain }}</strong> and hides its reports. The data stays: adding the
+          domain again brings everything back.
+        </p>
+        <label>
+          Type {{ site.domain }} to confirm
+          <input v-model.trim="typedDomain" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        </label>
+        <button
+          class="btn remove"
+          type="submit"
+          :disabled="!typedDomain || typedDomain.toLowerCase() !== site.domain.toLowerCase()"
+        >
+          Remove site
+        </button>
+      </form>
+    </fieldset>
     <p v-if="error" role="alert">{{ error }}</p>
+    <button v-if="error && !ready" class="btn" type="button" @click="retry">Try again</button>
   </ReportDialog>
 </template>
 
