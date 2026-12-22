@@ -397,6 +397,24 @@ describe('POST /api/v1/engagement', () => {
     await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
   });
 
+  it('stores a missing page with what linked to it, and ignores bots', async () => {
+    const send = (body: Record<string, unknown>, options = {}) =>
+      post('/api/v1/missing', { site: 'example.com', ...body }, options);
+    expect((await send({ path: '/gone/?q=1', referrer: 'https://www.example.com/blog/a/?x=1#top' })).status).toBe(204);
+    expect((await send({ path: '/gone/', referrer: 'https://news.ycombinator.com/item?id=1' })).status).toBe(204);
+    expect((await send({ path: '/gone/' })).status).toBe(204);
+    expect((await send({ path: '/gone/' }, { ua: 'Googlebot/2.1' })).status).toBe(204);
+    expect((await send({ path: 'gone' })).status).toBe(400);
+    expect((await send({ path: '/gone/' }, { origin: 'https://evil.com' })).status).toBe(403);
+
+    expect((await events()).map((row) => [row.type, row.slug, row.path, row.referrer, row.source_group])).toEqual([
+      ['missing', 'missing', '/gone/', '/blog/a/', 'internal'],
+      ['missing', 'missing', '/gone/', 'news.ycombinator.com', expect.any(String)],
+      ['missing', 'missing', '/gone/', 'direct', 'direct'],
+    ]);
+    expect(await pageStat('missing')).toBeNull();
+  });
+
   it('accepts outbound destinations only for the original view owner and discards identifying context', async () => {
     const site = 'example.com';
     const view = await post('/api/v1/views', { site, path: '/post/' });

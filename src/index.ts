@@ -45,6 +45,7 @@ import {
   insertSite,
   recordEngagement,
   recordLikeEvent,
+  recordMissingPage,
   recordOutbound,
   recordViewEvent,
   removeSite,
@@ -215,6 +216,29 @@ async function handleLike(request: Request, env: Env, legacy: boolean): Promise<
   return publicJson({ ok: true, views: result.views, likes: result.likes });
 }
 
+/** A visit to the site's 404 page. It is stored without a visitor hash and never counts as a view. */
+async function handleMissing(request: Request, env: Env): Promise<Response> {
+  const ingest = await readIngest(request, env, env.EVENT_LIMITER, false);
+  if (ingest instanceof Response) {
+    return ingest;
+  }
+
+  const path = sanitizePath(ingest.body.path);
+  if (!path) {
+    return publicJson({ error: 'Invalid or missing path' }, 400);
+  }
+
+  if (!isBotOrPrefetch(request)) {
+    const { referrer } = ingest.body;
+    const source = classifyReferrer(referrer, ingest.site.domain);
+    // For a link on the site itself, the page that holds it is what the owner needs.
+    const linkedFrom = source.group === 'internal' ? sanitizePath(new URL(String(referrer)).pathname) : source.host;
+    await recordMissingPage(env.DB, ingest.site.id, path, linkedFrom ?? source.host, source.group);
+  }
+
+  return new Response(null, { status: 204, headers: CORS_HEADERS });
+}
+
 function outboundDestination(value: unknown, site: string): string | null {
   if (typeof value !== 'string' || !value) {
     return null;
@@ -371,6 +395,10 @@ async function routePublic(request: Request, env: Env, ctx: ExecutionContext, ur
 
   if (method === 'POST' && pathname === '/api/v1/outbound') {
     return handleViewUpdate(request, env, 'outbound');
+  }
+
+  if (method === 'POST' && pathname === '/api/v1/missing') {
+    return handleMissing(request, env);
   }
 
   if (method === 'POST' && pathname === '/api/v1/likes') {

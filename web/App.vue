@@ -13,6 +13,7 @@ import {
 } from '@lucide/vue';
 import { TooltipProvider } from 'reka-ui';
 import CustomDates from './components/CustomDates.vue';
+import MissingPages from './components/MissingPages.vue';
 import CopyReport from './components/CopyReport.vue';
 import PageFinder from './components/PageFinder.vue';
 import SavedFilters from './components/SavedFilters.vue';
@@ -694,6 +695,7 @@ onBeforeUnmount(() => {
             </p>
             <div><RouterLink class="btn" :to="sitesLocation">Review site setup</RouterLink></div>
           </div>
+          <MissingPages v-if="noReportData && data?.missing.length" :data="data" />
 
           <RouterView v-else v-slot="{ Component }">
             <component

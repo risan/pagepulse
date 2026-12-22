@@ -24,6 +24,21 @@
       return;
     }
 
+    // The site owner can turn counting off in their own browser. Nothing is stored for other readers.
+    var ignored = false;
+    try {
+      var url = new URL(location.href);
+      var choice = url.searchParams.get('pagepulse');
+      if (choice) {
+        localStorage.setItem('pagepulse', choice);
+        url.searchParams.delete('pagepulse');
+        history.replaceState(history.state, '', url);
+      }
+
+      ignored = localStorage.getItem('pagepulse') === 'ignore';
+    } catch (error) {
+    }
+
     var json = function (request) {
       return request
         .then(function (response) {
@@ -35,6 +50,11 @@
     };
 
     var post = function (path, body, keepalive) {
+      // Reading the counters keeps them on the page. Without an event id, nothing else is sent either.
+      if (ignored) {
+        return stats(body.slug);
+      }
+
       return json(fetch(api + path, {
         method: 'POST',
         keepalive: !!keepalive,
@@ -197,6 +217,23 @@
 
     window.cfAnalytics = { pageview: pageview, like: like, stats: stats, last: none() };
 
+    var whenOpened = function (run) {
+      if (document.prerendering) {
+        document.addEventListener('prerenderingchange', run, { once: true });
+      } else {
+        run();
+      }
+    };
+
+    if (script.hasAttribute('data-missing')) {
+      whenOpened(function () {
+        if (!ignored) {
+          post('/api/v1/missing', { site: site, path: location.pathname, referrer: referrer || undefined }, true);
+        }
+      });
+      return;
+    }
+
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible') {
         startClock();
@@ -285,9 +322,9 @@
       window.cfAnalytics.last = new Promise(function (resolve) {
         resolveFirst = resolve;
       });
-      document.addEventListener('prerenderingchange', function () {
+      whenOpened(function () {
         resolveFirst(pageview());
-      }, { once: true });
+      });
     } else {
       pageview();
     }

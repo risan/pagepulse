@@ -492,6 +492,39 @@ describe('GET /dashboard/api/breakdown', () => {
     expect(excluded.exits).toEqual(all.exits);
   });
 
+  it('lists missing pages in every period, also without a view, and never as views', async () => {
+    const post = (referrer?: string, path = '/gone/') =>
+      call(
+        new Request(`${BASE}/api/v1/missing`, {
+          method: 'POST',
+          headers: { Origin: 'https://example.com', 'User-Agent': 'Mozilla/5.0 Chrome/126' },
+          body: JSON.stringify({ site: 'example.com', path, referrer }),
+        })
+      );
+    await post('https://example.com/blog/a/');
+    await post('https://example.com/blog/a/');
+    await post('https://t.co/x');
+    await post(undefined, '/wp-login.php');
+
+    const report = await breakdown('site=example.com&period=7d');
+    expect(report.missing).toEqual([
+      { path: '/gone/', source: '/blog/a/', hits: 2 },
+      { path: '/gone/', source: 'X', hits: 1 },
+      { path: '/wp-login.php', source: null, hits: 1 },
+    ]);
+    expect(report.missing_hits).toBe(4);
+    expect(report.summary).toMatchObject({ views: 0, visitors: 0, pages: 0 });
+    expect([report.pages, report.referrers, report.channels, report.hours]).toEqual([[], [], [], []]);
+
+    for (const filter of ['page=missing', 'device=mobile', 'channel=social']) {
+      expect(await breakdown(`site=example.com&period=7d&${filter}`), filter).toMatchObject({
+        missing: [],
+        missing_hits: 0,
+        summary: { views: 0 },
+      });
+    }
+  });
+
   it('counts outbound clicks by originating page and source without changing other analytics', async () => {
     const site = 'example.com';
     const view = await post('/api/v1/views', { site, path: '/post/', referrer: 'https://google.com/' });
@@ -2071,7 +2104,7 @@ describe('breakdown cache', () => {
   it('puts a version in the cache key so a new JSON shape never meets an old entry', () => {
     const key = breakdownCacheKey(BASE, 'example.com', '7d', null);
 
-    expect(BREAKDOWN_CACHE_VERSION).toBe('v13');
+    expect(BREAKDOWN_CACHE_VERSION).toBe('v14');
     expect(new URL(key.url).pathname).toBe(`/dashboard/api/breakdown/cache/${BREAKDOWN_CACHE_VERSION}`);
   });
 

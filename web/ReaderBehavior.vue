@@ -12,6 +12,7 @@ import StackOverflow from '@iconify-icons/logos/stackoverflow-icon';
 import { brandImage } from './brand-image';
 import type { Breakdown } from '../src/types';
 import { belowAveragePages, busiestPageCount, minimumMeasuredViews } from './reading';
+import MissingPages from './components/MissingPages.vue';
 import ReaderCard from './components/ReaderCard.vue';
 import Tip from './components/Tip.vue';
 import type { GridColumn } from './components/data-grid';
@@ -260,6 +261,7 @@ const outboundColumns: GridColumn<Breakdown['outbound'][number]>[] = [
         </div>
       </template>
     </ReaderCard>
+    <MissingPages v-if="data.missing.length" class="wide" :data="data" />
   </div>
 </template>
 
@@ -269,6 +271,9 @@ const outboundColumns: GridColumn<Breakdown['outbound'][number]>[] = [
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   min-width: 0;
+}
+.wide {
+  grid-column: 1 / -1;
 }
 .line {
   display: grid;
