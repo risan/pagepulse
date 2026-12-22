@@ -347,6 +347,7 @@ const statements = [
   'DELETE FROM events;',
   'DELETE FROM page_stats;',
   'DELETE FROM sites;',
+  'DELETE FROM notifications;',
   `INSERT INTO sites (id, name, domain) VALUES (${sqlString(SITE)}, 'Example blog', ${sqlString(SITE)});`,
   "INSERT INTO sites (id, name, domain) VALUES ('docs.example.com', 'Docs', 'docs.example.com');",
 ];

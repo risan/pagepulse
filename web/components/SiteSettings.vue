@@ -38,6 +38,11 @@ const ready = ref(false);
 const error = ref('');
 const popularUrl = `${window.location.origin}/api/v1/popular?site=${encodeURIComponent(props.site.id)}`;
 
+/** The tracker on the site reads the parameter and remembers the choice in this browser. */
+function ownVisitsUrl(host: string, choice: 'ignore' | 'count'): string {
+  return `https://${host}/?pagepulse=${choice}`;
+}
+
 /** Shows only settings that the server just confirmed. */
 async function load(): Promise<void> {
   ready.value = false;
@@ -126,6 +131,28 @@ async function remove() {
         <button class="btn btn-primary" type="submit">Save</button>
       </form>
 
+      <div class="own-visits">
+        <p>Your own visits in this browser. Use the address that your site opens on:</p>
+        <p v-for="host in ['', 'www.'].map((prefix) => prefix + site.domain.replace(/^www\./i, ''))" :key="host">
+          {{ host }}:
+          <a
+            :href="ownVisitsUrl(host, 'ignore')"
+            target="_blank"
+            rel="noopener noreferrer"
+            :aria-label="`Ignore my visits on ${host}`"
+            >ignore</a
+          >
+          or
+          <a
+            :href="ownVisitsUrl(host, 'count')"
+            target="_blank"
+            rel="noopener noreferrer"
+            :aria-label="`Count my visits on ${host}`"
+            >count</a
+          >
+        </p>
+      </div>
+
       <div v-if="!removing" class="danger">
         <button class="btn remove" type="button" @click="removing = true">Remove site…</button>
       </div>
@@ -182,6 +209,15 @@ async function remove() {
   overflow-wrap: anywhere;
   color: var(--accent);
   font-size: 12px;
+}
+.own-visits {
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.own-visits a {
+  color: var(--accent);
+  text-decoration: underline;
 }
 .remove {
   color: var(--red);

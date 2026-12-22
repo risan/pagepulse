@@ -56,3 +56,15 @@ CREATE TABLE IF NOT EXISTS salts (
   day TEXT PRIMARY KEY,
   salt TEXT NOT NULL
 );
+
+-- One row per email: kind "weekly" with an empty site, or "spike" for each site. A run claims the row
+-- before it sends, so runs at the same time send one email.
+CREATE TABLE IF NOT EXISTS notifications (
+  site TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  claim TEXT,
+  claimed_at TEXT,
+  sent_period TEXT,
+  sent_at TEXT,
+  PRIMARY KEY (site, kind)
+);

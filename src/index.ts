@@ -54,6 +54,7 @@ import {
   type EventContext,
 } from './db';
 import { serveDashboardAsset } from './dashboard';
+import { sendDueEmails } from './emails';
 import { TRACKER_JS } from '../generated/dashboard-assets.generated';
 
 const MAX_ENGAGED_MS = 30 * 60 * 1000;
@@ -1014,5 +1015,9 @@ export default {
     }
 
     return handlePublic(request, env, ctx, url);
+  },
+
+  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    await sendDueEmails(env);
   },
 } satisfies ExportedHandler<Env>;

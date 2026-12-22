@@ -4,6 +4,7 @@ import schemaV1 from './fixtures/schema-v1.sql?raw';
 import migrationV2 from '../migrations/0002_v2.sql?raw';
 import migrationV3 from '../migrations/0003_scroll_and_slug_index.sql?raw';
 import migrationSites from '../migrations/0004_sites.sql?raw';
+import migrationNotifications from '../migrations/0005_notifications.sql?raw';
 import { getBreakdown, getLiveVisitors } from '../src/db';
 import { BREAKDOWN_CACHE_VERSION, breakdownCacheKey } from '../src/cache';
 import type { Breakdown, BreakdownFilters, BucketDetails, Period } from '../src/types';
@@ -2070,6 +2071,7 @@ describe('after the v1 upgrade (AC9)', () => {
     await runSql(migrationV2);
     await runSql(migrationV3);
     await runSql(migrationSites);
+    await runSql(migrationNotifications);
 
     const response = await call(
       new Request(`${BASE}/api/v1/views`, {

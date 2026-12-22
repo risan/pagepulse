@@ -61,8 +61,9 @@ Slice 5, email (migration 0005)
   visitors and likes with the change from the week before, top pages and top sources. It is due from
   Monday 08:00 and stays due until it is sent or the next week's email replaces it.
 - AC17 A spike email goes out when a site's last 24 hours have at least 50 views and at least 3
-  times its median day of the 28 days before those 24 hours, counting days without views as 0. A
-  site needs 14 days since its first view. After a sent spike email, that site sends no other for 48
+  times its median day of the 28 days before those 24 hours, counting days without views as 0. Days
+  that ended before the site's first view are left out: as zeros they would give each new busy site
+  one false alert when it is 14 days old. A site needs 14 days since its first view. After a sent spike email, that site sends no other for 48
   hours.
 - AC18 Repeated or overlapping cron runs send one email. After a failed send the next run tries
   again: the weekly email always, a spike only while it still qualifies. One exception: if the mail

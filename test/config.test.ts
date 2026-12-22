@@ -25,6 +25,22 @@ describe('wrangler.jsonc', () => {
     });
   });
 
+  it('checks every hour whether an email is due', () => {
+    expect(parseJsonc(wranglerConfig).triggers).toEqual({ crons: ['0 * * * *'] });
+  });
+
+  it('sends email only from production, and never from a local run or a test', () => {
+    const config = parseJsonc(wranglerConfig) as {
+      send_email: Record<string, unknown>[];
+      vars: Record<string, string>;
+      previews: Record<string, unknown>;
+    };
+
+    expect(config.send_email).toEqual([{ name: 'EMAIL' }]);
+    expect(config.previews.send_email).toBeUndefined();
+    expect(config.vars).not.toHaveProperty('REPORT_EMAIL');
+  });
+
   it('does not route requests through the static asset handler before the Worker', () => {
     const config = parseJsonc(wranglerConfig);
 
