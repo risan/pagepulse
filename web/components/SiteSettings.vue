@@ -33,8 +33,8 @@ const error = ref('');
 const popularUrl = `${window.location.origin}/api/v1/popular?site=${encodeURIComponent(props.site.id)}`;
 
 /** The tracker on the site reads the parameter and remembers the choice in this browser. */
-function ownVisitsUrl(choice: 'ignore' | 'count'): string {
-  return `https://${props.site.domain}/?pagepulse=${choice}`;
+function ownVisitsUrl(host: string, choice: 'ignore' | 'count'): string {
+  return `https://${host}/?pagepulse=${choice}`;
 }
 
 async function send(method: string, body: object): Promise<void> {
@@ -94,12 +94,27 @@ async function remove() {
       <button class="btn btn-primary" type="submit" :disabled="busy">Save</button>
     </form>
 
-    <p class="own-visits">
-      Your own visits:
-      <a :href="ownVisitsUrl('ignore')" target="_blank" rel="noopener noreferrer">ignore this browser</a> or
-      <a :href="ownVisitsUrl('count')" target="_blank" rel="noopener noreferrer">count it again</a>. If the site opens
-      on www., use the same link with www.
-    </p>
+    <div class="own-visits">
+      <p>Your own visits in this browser. Use the address that your site opens on:</p>
+      <p v-for="host in [site.domain, `www.${site.domain}`]" :key="host">
+        {{ host }}:
+        <a
+          :href="ownVisitsUrl(host, 'ignore')"
+          target="_blank"
+          rel="noopener noreferrer"
+          :aria-label="`Ignore my visits on ${host}`"
+          >ignore</a
+        >
+        or
+        <a
+          :href="ownVisitsUrl(host, 'count')"
+          target="_blank"
+          rel="noopener noreferrer"
+          :aria-label="`Count my visits on ${host}`"
+          >count</a
+        >
+      </p>
+    </div>
 
     <div v-if="!removing" class="danger">
       <button class="btn remove" type="button" @click="removing = true">Remove site…</button>

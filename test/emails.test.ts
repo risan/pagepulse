@@ -222,7 +222,7 @@ describe('weekly email', () => {
     await sendDueEmails(fake, new Date(MONDAY.getTime() + 6 * DAY));
     expect(sent).toHaveLength(1);
     expect(await notifications()).toMatchObject([
-      { site: '', kind: 'weekly', claim: null, sent_period: '2026-12-14', sent_at: '2026-12-21 02:00:00' },
+      { site: '', kind: 'weekly', claim: null, sent_period: '2026-12-14', sent_at: '2026-12-21T02:00:00.000Z' },
     ]);
 
     await sendDueEmails(fake, new Date(MONDAY.getTime() + 7 * DAY));
@@ -327,7 +327,7 @@ describe('weekly email', () => {
 
   it('takes over from a run that stopped, after 30 minutes', async () => {
     await env.DB.prepare(
-      "INSERT INTO notifications (site, kind, claim, claimed_at) VALUES ('', 'weekly', 'lost', '2026-12-21 02:00:00')"
+      "INSERT INTO notifications (site, kind, claim, claimed_at) VALUES ('', 'weekly', 'lost', '2026-12-21T02:00:00.000Z')"
     ).run();
     const { fake, sent } = mailEnv();
     await sendDueEmails(fake, new Date(MONDAY.getTime() + 29 * 60 * 1000));
@@ -346,7 +346,7 @@ describe('spike email', () => {
 
   beforeEach(async () => {
     await env.DB.prepare(
-      "INSERT INTO notifications (site, kind, sent_period, sent_at) VALUES ('', 'weekly', '2026-12-14', '2026-12-21 02:00:00')"
+      "INSERT INTO notifications (site, kind, sent_period, sent_at) VALUES ('', 'weekly', '2026-12-14', '2026-12-21T02:00:00.000Z')"
     ).run();
   });
 
@@ -386,6 +386,15 @@ describe('spike email', () => {
     await insert([{ at: ago(HOUR) }]);
     await sendDueEmails(fake, NOW);
     expect(sent.map(({ text }) => text.split('\n')[1])).toEqual(['60 page views in 24 hours. A usual day has 20.']);
+  });
+
+  it('counts the day of the first view as a usual day', async () => {
+    // First seen in the oldest of the 28 days: 14 busy days, then 14 quiet ones.
+    await insert(Array.from({ length: 14 }, (_, day) => many(40, { at: ago((day + 15.5) * DAY) })).flat());
+    await insert(many(50, { at: ago(HOUR) }));
+    const { fake, sent } = mailEnv();
+    await sendDueEmails(fake, NOW);
+    expect(sent).toEqual([]);
   });
 
   it('counts days without views as 0, but needs 50 views and a site of 14 days', async () => {
@@ -459,14 +468,17 @@ describe('spike email', () => {
     await insert([{ at: ago(40 * DAY) }, ...many(60, { at: ago(HOUR) }), ...many(60, { at: ago(-46 * HOUR) })]);
     let now = NOW;
     const { fake, sent } = mailEnv(async () => {
-      now = new Date(NOW.getTime() + 2 * 60 * 1000);
+      now = new Date(NOW.getTime() + 2 * 60 * 1000 + 900);
     });
     await Promise.all([sendAt(fake, () => now), sendAt(fake, () => now)]);
     expect(sent).toHaveLength(1);
     now = new Date(NOW.getTime() + 48 * HOUR);
     await sendAt(fake, () => now);
     expect(sent).toHaveLength(1);
-    now = new Date(NOW.getTime() + 48 * HOUR + 2 * 60 * 1000);
+    now = new Date(NOW.getTime() + 48 * HOUR + 2 * 60 * 1000 + 100);
+    await sendAt(fake, () => now);
+    expect(sent).toHaveLength(1);
+    now = new Date(NOW.getTime() + 48 * HOUR + 2 * 60 * 1000 + 900);
     await sendAt(fake, () => now);
     expect(sent).toHaveLength(2);
   });
@@ -490,29 +502,50 @@ describe('spike email', () => {
       await insert([{ at: ago(40 * DAY), site }, ...many(50, { at: ago(HOUR), site })]);
     }
 
+    // Counts every executed statement. The first two attempts to save each sent email fail.
     let queries = 0;
-    const db = new Proxy(env.DB, {
-      get(target, key) {
-        if (key === 'prepare') {
-          return (sql: string) => {
-            queries += 1;
-            return target.prepare(sql);
-          };
-        }
+    const saves = new Map<string, number>();
+    const counted = (statement: D1PreparedStatement, sql: string, key = ''): D1PreparedStatement =>
+      new Proxy(statement, {
+        get(target, method) {
+          if (method === 'bind') {
+            return (...values: unknown[]) => counted(target.bind(...values), sql, String(values[2]));
+          }
 
-        return Reflect.get(target, key).bind(target);
+          const run = Reflect.get(target, method);
+          if (!['run', 'all', 'first'].includes(String(method))) {
+            return typeof run === 'function' ? run.bind(target) : run;
+          }
+
+          return async (...values: unknown[]) => {
+            queries += 1;
+            const attempt = (saves.get(key) ?? 0) + 1;
+            if (sql.includes('sent_at = ?5') && attempt < 3) {
+              saves.set(key, attempt);
+              throw new Error('D1 is busy');
+            }
+
+            return run.apply(target, values);
+          };
+        },
+      });
+    const db = {
+      prepare: (sql: string) => counted(env.DB.prepare(sql), sql),
+      batch: (statements: D1PreparedStatement[]) => {
+        queries += statements.length;
+        return env.DB.batch(statements);
       },
-    });
+    };
     const { fake, sent } = mailEnv(undefined, { DB: db });
-    await sendDueEmails(fake, new Date(NOW.getTime() + 7 * DAY));
-    expect(sent).toHaveLength(1);
-    await env.DB.prepare("DELETE FROM notifications").run();
-    queries = 0;
+    await env.DB.prepare('DELETE FROM notifications').run();
     await sendDueEmails(fake, NOW);
-    expect(sent).toHaveLength(17);
+    expect(sent).toHaveLength(10);
+    expect(queries).toBeGreaterThan(40);
     expect(queries).toBeLessThanOrEqual(50);
+
     await sendDueEmails(fake, new Date(NOW.getTime() + HOUR));
-    expect(sent).toHaveLength(22);
+    await sendDueEmails(fake, new Date(NOW.getTime() + 2 * HOUR));
+    expect(sent).toHaveLength(21);
   });
 });
 

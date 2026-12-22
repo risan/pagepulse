@@ -11,10 +11,10 @@ const SPIKE_MIN_VIEWS = 50;
 const SPIKE_FACTOR = 3;
 const SPIKE_BASELINE_DAYS = 28;
 const SPIKE_MIN_AGE_DAYS = 14;
-// A free Worker may run 50 queries at a time. The weekly email and the search for spikes need about 10,
-// and each spike email needs two. The rest follow an hour later.
-const MAX_SPIKES_PER_RUN = 15;
 const SAVE_ATTEMPTS = 3;
+// A free Worker may run 50 queries at a time. The weekly email needs up to 8, the search for spikes 4,
+// and each spike email up to 4 (one claim and three attempts to save). The rest follow an hour later.
+const MAX_SPIKES_PER_RUN = 9;
 const LIST_LENGTH = 5;
 // More rows than shown, because hosts such as t.co and x.com become one name.
 const SOURCE_ROWS = 500;
@@ -82,10 +82,10 @@ async function claimNotification(
       site,
       kind,
       randomHex(16),
-      sqlDateTime(now),
-      sqlDateTime(new Date(now.getTime() - CLAIM_MS)),
+      now.toISOString(),
+      new Date(now.getTime() - CLAIM_MS).toISOString(),
       period ?? null,
-      pauseMs ? sqlDateTime(new Date(now.getTime() - pauseMs)) : null,
+      pauseMs ? new Date(now.getTime() - pauseMs).toISOString() : null,
     )
     .first<{ claim: string }>();
   return claimed?.claim ?? null;
@@ -98,7 +98,7 @@ async function saveSent({ db, clock }: Job, { site, kind, period }: Notification
       `UPDATE notifications SET claim = NULL, claimed_at = NULL, sent_period = ?4, sent_at = ?5
       WHERE site = ?1 AND kind = ?2 AND claim = ?3`,
     )
-    .bind(site, kind, claim, period ?? null, sqlDateTime(clock()));
+    .bind(site, kind, claim, period ?? null, clock().toISOString());
   for (let attempt = 1; ; attempt += 1) {
     try {
       await statement.run();
@@ -256,7 +256,7 @@ async function findSpikes({ db, timeZone }: Job, end: Date): Promise<Spike[]> {
     .bind(
       sqlDateTime(from),
       sqlDateTime(end),
-      sqlDateTime(new Date(end.getTime() - SPIKE_PAUSE_MS)),
+      new Date(end.getTime() - SPIKE_PAUSE_MS).toISOString(),
       sqlDateTime(new Date(end.getTime() - SPIKE_MIN_AGE_DAYS * DAY_MS)),
     )
     .all<{ id: string; name: string; domain: string; views: number; first_view: string }>();
@@ -268,18 +268,18 @@ async function findSpikes({ db, timeZone }: Job, end: Date): Promise<Spike[]> {
   const days = starts.map((start, index) => [start, index === 0 ? sqlDateTime(from) : starts[index - 1]]);
   const { results: usual } = await db
     .prepare(
-      `SELECT site.value AS site, day.value ->> 0 AS start, (
+      `SELECT site.value AS site, day.value ->> 1 AS end, (
         SELECT COUNT(*) FROM events WHERE events.site = site.value AND type = 'view'
           AND created_at >= day.value ->> 0 AND created_at < day.value ->> 1
       ) AS views
       FROM json_each(?1) AS site, json_each(?2) AS day`,
     )
     .bind(JSON.stringify(busy.map(({ id }) => id)), JSON.stringify(days))
-    .all<{ site: string; start: string; views: number }>();
+    .all<{ site: string; end: string; views: number }>();
   const spikes = busy
     .map(({ first_view: firstView, ...site }) => {
-      // Days before the first view say nothing about a usual day.
-      const known = usual.filter((day) => day.site === site.id && day.start >= firstView);
+      // Days that ended before the first view say nothing about a usual day.
+      const known = usual.filter((day) => day.site === site.id && day.end > firstView);
       return { ...site, usual: median(known.map(({ views }) => views)) };
     })
     .filter((site) => site.views >= SPIKE_FACTOR * site.usual)

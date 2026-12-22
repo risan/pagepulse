@@ -175,7 +175,7 @@ Pagepulse can send two kinds of email to one address:
   Sunday) for every site, compared with the week before, with the top pages and sources.
 - **Traffic spike**: when a site had at least 50 views in the last 24 hours, and at least three times
   its usual day. The usual day is the median of the 28 days before, or of the days since the first view
-  when the site is younger. A site needs 14 days of history, and sends at most one such email in 48 hours.
+  when the site is younger. Days without views count as 0. A site needs 14 days of history, and sends at most one such email in 48 hours.
 
 Nothing is sent until you finish these steps. Sending to your own verified address is free on every
 Workers plan.
