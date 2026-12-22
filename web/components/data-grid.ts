@@ -5,6 +5,7 @@ export interface GridColumn<TData extends RowData> {
   id: string;
   label: string;
   value: (row: TData) => string | number | null | undefined;
+  format?: (value: unknown) => string;
   searchValue?: (row: TData) => string;
   align?: 'start' | 'end';
   width?: string;
@@ -14,6 +15,15 @@ export interface GridColumn<TData extends RowData> {
 export interface GridSort {
   id: string;
   desc: boolean;
+}
+
+export function gridCsvRows<T extends RowData>(rows: T[], columns: GridColumn<T>[]) {
+  return rows.map((row) =>
+    columns.map((column) => {
+      const value = column.value(row);
+      return column.format ? column.format(value) : (value ?? null);
+    }),
+  );
 }
 
 export function fuzzyMatches(values: readonly unknown[], query: string): boolean {

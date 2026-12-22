@@ -17,6 +17,7 @@ import Linux from '@iconify-icons/logos/linux-tux';
 import Opera from '@iconify-icons/logos/opera';
 import Safari from '@iconify-icons/logos/safari';
 import Windows from '@iconify-icons/logos/microsoft-windows-icon';
+import CardHelp from './components/CardHelp.vue';
 import Tip from './components/Tip.vue';
 import { countryCenter, longitudeDelta, cityCenter, clampZoom, maxZoom, type CityCenters } from './globe';
 import type { GeoProjection } from 'd3-geo';
@@ -679,11 +680,17 @@ function categoryLabel(key: GroupKey, name: string): string {
       <figure class="panel audience-card audience-map-card" aria-labelledby="audience-map-title">
         <div class="map-header">
           <div class="audience-card-heading">
-            <h2 id="audience-map-title" class="section-title">
-              <EarthIcon aria-hidden="true" />
-              Page views by country
-            </h2>
-            <p class="audience-card-description">{{ formatNumber(countryTotalViews) }} reported page views</p>
+            <div class="card-heading">
+              <h2 id="audience-map-title" class="section-title">
+                <EarthIcon aria-hidden="true" />
+                Visitor map
+              </h2>
+              <CardHelp
+                title="Visitor map"
+                text="Color shows page views by country. A visitor can contribute multiple views. Hover over a country or city in the lists to focus the globe."
+              />
+            </div>
+            <p class="audience-card-description">{{ formatNumber(countryTotalViews) }} page views</p>
           </div>
 
           <div v-if="mapFeatures" class="zoom-controls" role="group" aria-label="Globe controls">
@@ -809,7 +816,6 @@ function categoryLabel(key: GroupKey, name: string): string {
 
       <AudienceRows
         title="Top countries"
-        description="Page views by country"
         kind="country"
         @preview="previewCountry"
         :icon="GlobeIcon"
@@ -822,7 +828,6 @@ function categoryLabel(key: GroupKey, name: string): string {
 
       <AudienceRows
         title="Top cities"
-        description="Page views by city"
         kind="city"
         @preview="previewCity"
         :icon="MapPinIcon"
@@ -839,7 +844,6 @@ function categoryLabel(key: GroupKey, name: string): string {
         v-for="group in breakdownRows"
         :key="group.key"
         :title="group.title"
-        description="Filter page views by category"
         :kind="group.kind"
         :icon="group.icon"
         :rows="group.rows"

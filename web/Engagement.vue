@@ -4,6 +4,7 @@ import { computed, nextTick, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { ClockIcon, MouseIcon, Grid3x3Icon } from '@lucide/vue';
 import type { Breakdown } from '../src/types';
+import CardHelp from './components/CardHelp.vue';
 import ViewDataButton from './components/ViewDataButton.vue';
 import ChartDataDialog from './components/ChartDataDialog.vue';
 import { buildHeatmapGrid, heatLevel } from './chart-logic';
@@ -191,12 +192,15 @@ const periodWords: Record<Breakdown['period'], string> = {
     <div class="report-grid">
       <section class="panel engagement-card" aria-labelledby="arrival-title">
         <header class="chart-heading">
-          <div>
+          <div class="card-heading">
             <h2 class="section-title" id="arrival-title">
               <Grid3x3Icon aria-hidden="true" />
-              Activity heatmap
+              Activity by hour
             </h2>
-            <p class="engagement-description">Page views by weekday and hour, in your local time.</p>
+            <CardHelp
+              title="Activity by hour"
+              text="Page views by weekday and hour in your local time. Darker cells indicate more views."
+            />
           </div>
           <ViewDataButton @click="heatTableOpen = true" />
         </header>
@@ -266,12 +270,15 @@ const periodWords: Record<Breakdown['period'], string> = {
 
       <section class="panel engagement-card" aria-labelledby="time-title">
         <header class="chart-heading">
-          <div>
+          <div class="card-heading">
             <h2 class="section-title" id="time-title">
               <ClockIcon aria-hidden="true" />
-              How long they stay
+              Time on page
             </h2>
-            <p class="engagement-description">Time each page stayed open and visible.</p>
+            <CardHelp
+              title="Time on page"
+              text="Time the page was visible, up to 30 minutes per view. Only views reporting a positive duration are included."
+            />
           </div>
           <ViewDataButton @click="timeTableOpen = true" />
         </header>
@@ -312,12 +319,15 @@ const periodWords: Record<Breakdown['period'], string> = {
 
       <section class="panel engagement-card" aria-labelledby="scroll-title">
         <header class="chart-heading">
-          <div>
+          <div class="card-heading">
             <h2 class="section-title" id="scroll-title">
               <MouseIcon aria-hidden="true" />
-              How far they scroll
+              Scroll depth
             </h2>
-            <p class="engagement-description">Farthest point readers reached on the page.</p>
+            <CardHelp
+              title="Scroll depth"
+              text="The farthest point visible on the page. A short page can reach 100% without scrolling. Only measured views are included."
+            />
           </div>
           <ViewDataButton @click="scrollTableOpen = true" />
         </header>
@@ -361,7 +371,7 @@ const periodWords: Record<Breakdown['period'], string> = {
 
     <ChartDataDialog
       :open="heatTableOpen"
-      title="Activity heatmap"
+      title="Activity by hour"
       :file-name="`arrival-heatmap-${data.period}`"
       :headers="heatHeaders"
       :rows="heatRows"
@@ -369,7 +379,7 @@ const periodWords: Record<Breakdown['period'], string> = {
     />
     <ChartDataDialog
       :open="timeTableOpen"
-      title="How long readers stay"
+      title="Time on page"
       :file-name="`time-on-page-${data.period}`"
       :headers="['Time on page', 'Measured views', 'Share of measured views']"
       :rows="timeRows"
@@ -377,7 +387,7 @@ const periodWords: Record<Breakdown['period'], string> = {
     />
     <ChartDataDialog
       :open="scrollTableOpen"
-      title="How far readers scroll"
+      title="Scroll depth"
       :file-name="`scroll-depth-${data.period}`"
       :headers="['Scroll depth', 'Measured views', 'Share of measured views']"
       :rows="scrollRows"
@@ -392,14 +402,9 @@ const periodWords: Record<Breakdown['period'], string> = {
   gap: 8px;
 }
 
-.engagement-description,
 .engagement-caption {
   margin: 0;
   color: var(--muted);
-}
-
-.engagement-description,
-.engagement-caption {
   font-size: 12px;
 }
 

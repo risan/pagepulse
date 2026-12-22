@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { TooltipRoot, TooltipTrigger, TooltipPortal, TooltipContent, TooltipArrow } from 'reka-ui';
 
-defineProps<{ text?: string; delay?: number }>();
+defineProps<{ text?: string; delay?: number; toggleOnClick?: boolean }>();
+const open = defineModel<boolean>('open');
 </script>
 
 <template>
-  <TooltipRoot v-if="text" :delay-duration="delay">
+  <TooltipRoot v-if="text" v-model:open="open" :disable-closing-trigger="toggleOnClick" :delay-duration="delay">
     <TooltipTrigger as-child><slot /></TooltipTrigger>
     <TooltipPortal>
       <TooltipContent class="tip" side="top" :side-offset="4" :collision-padding="8" hide-when-detached>

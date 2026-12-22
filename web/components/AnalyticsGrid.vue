@@ -23,6 +23,7 @@ const props = withDefaults(
     label: string;
     emptyText: string;
     initialSort?: GridSort[];
+    initialSearch?: string;
     scope?: string;
     pageSize?: number;
     fixedPageSize?: boolean;
@@ -30,11 +31,13 @@ const props = withDefaults(
   }>(),
   {
     initialSort: () => [],
+    initialSearch: '',
     pageSize: 10,
   },
 );
 
 interface GridColumnMeta {
+  format?: GridColumn<TData>['format'];
   align?: 'start' | 'end';
   width?: string;
   label?: string;
@@ -59,7 +62,7 @@ const columns = computed<ColumnDef<typeof tableFeaturesConfig, TData>[]>(() =>
     enableSorting: column.sortable !== false,
     sortDescFirst: true,
     sortUndefined: 'last',
-    meta: { align: column.align, width: column.width, label: column.label },
+    meta: { format: column.format, align: column.align, width: column.width, label: column.label },
   })),
 );
 
@@ -83,16 +86,20 @@ const table = useTable({
   data: computed(() => props.rows),
   globalFilterFn: fuzzyFilter,
   initialState: {
-    globalFilter: '',
+    globalFilter: props.initialSearch,
     sorting: props.initialSort,
     pagination: { pageIndex: 0, pageSize: props.pageSize },
   },
 });
 
-const search = ref('');
+const search = ref(props.initialSearch);
 const pageIndex = computed(() => table.atoms.pagination.get().pageIndex);
 const currentPageSize = computed(() => table.atoms.pagination.get().pageSize);
 const filteredCount = computed(() => table.getPrePaginatedRowModel().rows.length);
+// Exports follow the active search and sort across every page.
+const resultRows = computed(() => table.getPrePaginatedRowModel().rows.map((row) => row.original));
+defineExpose({ resultRows });
+
 const visibleRows = computed(() => table.getRowModel().rows);
 const visibleColumns = computed(() => table.getAllLeafColumns());
 const sortableColumns = computed(() => props.columns.filter((column) => column.sortable !== false));
@@ -175,7 +182,7 @@ function toggleMobileSortDirection(): void {
 
 <template>
   <div class="analytics-grid">
-    <div class="analytics-grid-tools">
+    <div class="analytics-grid-tools" :class="{ 'has-actions': $slots.actions }">
       <p v-if="scope">{{ scope }}</p>
       <label class="analytics-grid-search">
         <SearchIcon class="size-4 shrink-0" aria-hidden="true" />
@@ -197,6 +204,7 @@ function toggleMobileSortDirection(): void {
           <XIcon class="size-3.5" aria-hidden="true" />
         </button>
       </label>
+      <slot name="actions" :search="search" :sort="activeSort" />
       <div class="analytics-grid-mobile-sort">
         <label class="analytics-grid-mobile-sort-select">
           <span>Sort by</span>
@@ -277,13 +285,14 @@ function toggleMobileSortDirection(): void {
             "
           >
             <slot :name="`cell-${cell.column.id}`" :row="row.original" :value="cell.getValue()">
-              {{ displayCellValue(cell.getValue()) }}
+              {{ (cell.column.columnDef.meta?.format ?? displayCellValue)(cell.getValue()) }}
             </slot>
           </div>
         </div>
         <div v-if="visibleRows.length === 0" class="analytics-grid-row analytics-grid-empty-row" role="row">
           <div class="analytics-grid-empty" role="cell" :aria-colspan="visibleColumns.length" aria-live="polite">
-            {{ search ? `No ${label.toLowerCase()} match “${search}”.` : emptyText }}
+            <template v-if="search">No {{ label.toLowerCase() }} match “{{ search }}”.</template>
+            <slot v-else name="empty">{{ emptyText }}</slot>
           </div>
         </div>
       </div>
@@ -387,7 +396,9 @@ function toggleMobileSortDirection(): void {
   color: var(--accent);
   flex: none;
 }
-.analytics-grid-cell[data-label='Views'] {
+.analytics-grid-cell[data-label='Views'],
+.analytics-grid-cell[data-label='Completion'],
+.analytics-grid-cell[data-label='Exit rate'] {
   font-weight: 650;
 }
 .analytics-grid-row {
@@ -556,6 +567,10 @@ function toggleMobileSortDirection(): void {
     letter-spacing: 0.02em;
   }
 
+  .analytics-grid-body .analytics-grid-first-cell::before {
+    flex-shrink: 0;
+  }
+
   .analytics-grid-body .analytics-grid-first-cell {
     grid-column: 1 / -1;
     flex-direction: row;
@@ -606,6 +621,28 @@ function toggleMobileSortDirection(): void {
 
   .analytics-grid-search {
     width: 100%;
+  }
+}
+
+.analytics-grid-tools.has-actions {
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.has-actions .analytics-grid-search {
+  margin-left: auto;
+  width: min(14rem, 100% - 66px);
+}
+
+.has-actions .analytics-grid-mobile-sort {
+  flex-basis: 100%;
+}
+
+@container (width < 430px) {
+  .has-actions p {
+    display: none;
   }
 }
 

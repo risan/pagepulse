@@ -146,8 +146,8 @@ City locations are approximate. Pagepulse looks up names locally using [GeoNames
 data via `all-the-cities` (capitals and places with at least 15,000 residents). When names repeat within
 a country, it uses the largest match. If the city is unavailable, it labels the country center instead.
 
-Filter a report by choosing a page, channel, or referrer in **Acquisition**, or a device, browser,
-or operating system in **Audience**. Filters combine across these categories. Active filters appear
+Filter a report by choosing a row in **Pages**, **Traffic sources**, **Top countries**,
+**Top cities**, **Devices**, **Browsers**, or **Operating systems**. Filters combine across these categories. Active filters appear
 as chips above the report; the current site, period, and filters are kept in the URL, so you can
 bookmark or share the filtered view. For example:
 
@@ -155,9 +155,9 @@ bookmark or share the filtered view. For example:
 /dashboard?site=example.com&period=30d&channel=search&device=mobile&browser=Chrome&os=Android
 ```
 
-Choose **View data** on a chart to open its aggregate rows, then choose **Download CSV**. The CSV
-contains the chart's summarized values for the selected report; it does not contain visitor-level
-records.
+Choose **View data** on a chart or report to open its aggregate rows. **Pages** and **Traffic sources**
+open the selected tab with its current search and sort. In searchable tables, **Download CSV** includes
+all matching rows across every page in the displayed order. Exports contain only aggregate data.
 
 ---
 

@@ -3,6 +3,9 @@ import { computed, nextTick, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { FilesIcon, WaypointsIcon } from '@lucide/vue';
 import type { Breakdown, PageBreakdown, SourceGroup } from '../src/types';
+import GridDataDialog from './components/GridDataDialog.vue';
+import ViewDataButton from './components/ViewDataButton.vue';
+import CardHelp from './components/CardHelp.vue';
 import ViewChange from './components/ViewChange.vue';
 import AnalyticsGrid from './components/AnalyticsGrid.vue';
 import RowActions from './components/RowActions.vue';
@@ -20,6 +23,7 @@ const emit = defineEmits<{
 }>();
 
 const route = useRoute();
+const expanded = ref<{ report: 'pages' | SourceMode; search: string; sort: GridSort } | null>(null);
 const pageMode = ref<PageMode>('all');
 const sourceMode = ref<SourceMode>('channels');
 
@@ -51,44 +55,43 @@ const canShowLikes = computed(
     !filterState.value.excludeChannel &&
     !filterState.value.excludeReferrer,
 );
+const pageEmpty = computed(() =>
+  pageMode.value === 'entry' ? 'No visits began on a page in this period.' : 'No page views in this period.',
+);
+const channelEmpty = 'No external visits in this period.';
+const referrerEmpty = 'No other website or app sent visitors in this period.';
+const campaignEmpty = 'No tagged campaign visits in this period.';
+
 const pageScope = computed(() => {
   if (pageMode.value === 'entry') {
     return props.data.entry_pages.length >= 50
-      ? 'Entry pages · top 50 by visits · direct and external visits only'
-      : 'Entry pages with recorded visits · direct and external visits only';
+      ? 'Top 50 by visits from direct and external traffic.'
+      : 'Pages where a direct or external visit began.';
   }
 
   if (props.data.page) {
-    return 'This page only';
+    return 'Only the selected page is included.';
   }
 
-  return props.data.pages.length >= 50 ? 'Top 50 pages by views' : 'Every page with recorded views';
+  return props.data.pages.length >= 50 ? 'Top 50 pages by views.' : 'All pages with recorded views.';
 });
 
-const sourceRows = computed(() => {
-  if (sourceMode.value === 'channels') {
-    return props.data.channels.filter((row) => row.channel !== 'internal');
-  }
-
-  if (sourceMode.value === 'referrers') {
-    return props.data.referrers;
-  }
-
-  return props.data.campaigns;
-});
+const channelRows = computed(() => props.data.channels.filter((row) => row.channel !== 'internal'));
 
 const sourceScope = computed(() => {
   if (sourceMode.value === 'channels') {
-    return 'All external channel groups · share of external page views';
+    return 'Excludes internal navigation. Share is the percentage of direct and external page views.';
   }
 
   if (sourceMode.value === 'referrers') {
     return props.data.referrers.length >= 20
-      ? 'Top 20 referring websites and apps by views'
-      : 'Referring websites and apps with recorded views';
+      ? 'Top 20 referring websites and apps by views.'
+      : 'Websites and apps that referred visitors to the site.';
   }
 
-  return props.data.campaigns.length >= 10 ? 'Top 10 tagged campaigns by views' : 'Campaign links with tracking tags';
+  return props.data.campaigns.length >= 10
+    ? 'Top 10 campaigns by views from tagged links.'
+    : 'Visits from links with campaign tracking tags.';
 });
 
 type ComparedViews = Pick<PageBreakdown, 'views' | 'previous_views'>;
@@ -96,7 +99,8 @@ const changeColumn: GridColumn<ComparedViews> = {
   id: 'change',
   label: 'Change',
   value: changeValue,
-  searchValue: changeText,
+  format: formatChange,
+  searchValue: (row) => formatChange(changeValue(row)),
   align: 'end',
   width: '5rem',
 };
@@ -131,6 +135,7 @@ const pageColumns = computed<GridColumn<PageBreakdown>[]>(() => {
   columns.push(
     {
       id: 'time',
+      format: formatDuration,
       label: 'Time',
       value: (row) => finiteValue(row.avg_engaged_seconds),
       align: 'end',
@@ -138,6 +143,7 @@ const pageColumns = computed<GridColumn<PageBreakdown>[]>(() => {
     },
     {
       id: 'scroll',
+      format: formatScroll,
       label: 'Scroll',
       value: (row) => finiteValue(row.avg_scroll_depth),
       align: 'end',
@@ -176,6 +182,7 @@ const channelColumns: GridColumn<ChannelRow>[] = [
   changeColumn,
   {
     id: 'share',
+    format: formatShare,
     label: 'Share',
     value: (row) => shareValue(row.views, props.data.summary.external_views),
     align: 'end',
@@ -190,6 +197,7 @@ const channelColumns: GridColumn<ChannelRow>[] = [
   },
   {
     id: 'time',
+    format: formatDuration,
     label: 'Time',
     value: (row) => finiteValue(row.avg_engaged_seconds),
     align: 'end',
@@ -253,10 +261,7 @@ const campaignColumns: GridColumn<CampaignRow>[] = [
   changeColumn,
 ];
 
-const pageSort: GridSort[] = [{ id: 'views', desc: true }];
-const channelSort: GridSort[] = [{ id: 'views', desc: true }];
-const referrerSort: GridSort[] = [{ id: 'views', desc: true }];
-const campaignSort: GridSort[] = [{ id: 'views', desc: true }];
+const viewsSort: GridSort[] = [{ id: 'views', desc: true }];
 
 function trackedCount(value: number | null | undefined): number | null {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -331,13 +336,12 @@ function changeValue(row: ComparedViews): number | null {
   return ((row.views - row.previous_views) / row.previous_views) * 100;
 }
 
-function changeText(row: ComparedViews): string {
-  const change = changeValue(row);
+function formatChange(change: unknown): string {
   if (change === Number.POSITIVE_INFINITY) {
     return 'New';
   }
 
-  if (change === null) {
+  if (typeof change !== 'number') {
     return '—';
   }
 
@@ -416,10 +420,7 @@ function rowViews(row: { views: number }): number {
     <div class="acquisition-layout">
       <section class="panel acquisition-card" aria-labelledby="pages-heading">
         <div class="acquisition-list-heading">
-          <h2 id="pages-heading" class="section-title">
-            <FilesIcon aria-hidden="true" />
-            Pages
-          </h2>
+          <h2 id="pages-heading" class="section-title"><FilesIcon aria-hidden="true" />Pages</h2>
           <div class="tabs" role="tablist" aria-label="Page list" @keydown="onPageTabKeydown">
             <button
               id="page-tab-all"
@@ -450,16 +451,25 @@ function rowViews(row: { views: number }): number {
 
         <div id="page-tabpanel" role="tabpanel" :aria-labelledby="`page-tab-${pageMode}`">
           <AnalyticsGrid
-            :scope="pageScope"
+            :scope="
+              pageMode === 'entry'
+                ? 'Direct and external visits'
+                : pageRows.length >= 50
+                  ? 'Top 50 by views'
+                  : undefined
+            "
+            :key="pageMode"
             :rows="pageRows"
             :columns="pageColumns"
-            :initial-sort="pageSort"
+            :initial-sort="viewsSort"
             :row-fill="rowViews"
             label="pages"
-            :empty-text="
-              pageMode === 'entry' ? 'No visits began on a page in this period.' : 'No page views in this period.'
-            "
+            :empty-text="pageEmpty"
           >
+            <template #actions="{ search, sort }">
+              <CardHelp title="Pages" :text="pageScope" />
+              <ViewDataButton @click="expanded = { report: 'pages', search, sort }" />
+            </template>
             <template #cell-path="{ row }">
               <span class="acquisition-value">{{ row.path }}</span>
               <RowActions
@@ -470,11 +480,8 @@ function rowViews(row: { views: number }): number {
                 @filter="forwardFilter"
               />
             </template>
-            <template #cell-visitors="{ value }">{{ value ?? '—' }}</template>
-            <template #cell-time="{ value }">{{ formatDuration(value) }}</template>
-            <template #cell-scroll="{ value }">{{ formatScroll(value) }}</template>
-            <template #cell-change="{ row }">
-              <ViewChange :value="changeValue(row)" :text="changeText(row)" />
+            <template #cell-change="{ row, value }">
+              <ViewChange :value="changeValue(row)" :text="formatChange(value)" />
             </template>
           </AnalyticsGrid>
         </div>
@@ -482,10 +489,7 @@ function rowViews(row: { views: number }): number {
 
       <section class="panel acquisition-card" aria-labelledby="sources-heading">
         <div class="acquisition-list-heading">
-          <h2 id="sources-heading" class="section-title">
-            <WaypointsIcon aria-hidden="true" />
-            Sources
-          </h2>
+          <h2 id="sources-heading" class="section-title"><WaypointsIcon aria-hidden="true" />Traffic sources</h2>
           <div class="tabs" role="tablist" aria-label="Source list" @keydown="onSourceTabKeydown">
             <button
               id="source-tab-channels"
@@ -530,14 +534,17 @@ function rowViews(row: { views: number }): number {
         <div id="source-tabpanel" role="tabpanel" :aria-labelledby="`source-tab-${sourceMode}`">
           <template v-if="sourceMode === 'channels'">
             <AnalyticsGrid
-              :scope="sourceScope"
-              :rows="sourceRows as ChannelRow[]"
+              :rows="channelRows"
               :columns="channelColumns"
-              :initial-sort="channelSort"
+              :initial-sort="viewsSort"
               :row-fill="rowViews"
               label="channels"
-              empty-text="No external visits in this period."
+              :empty-text="channelEmpty"
             >
+              <template #actions="{ search, sort }">
+                <CardHelp title="Traffic sources" :text="sourceScope" />
+                <ViewDataButton @click="expanded = { report: sourceMode, search, sort }" />
+              </template>
               <template #cell-channel="{ row }">
                 <span class="acquisition-value">{{ channelName(row.channel) }}</span>
                 <RowActions
@@ -548,25 +555,26 @@ function rowViews(row: { views: number }): number {
                   @filter="forwardFilter"
                 />
               </template>
-              <template #cell-share="{ value }">{{ formatShare(value) }}</template>
-              <template #cell-visitors="{ value }">{{ value ?? '—' }}</template>
-              <template #cell-time="{ value }">{{ formatDuration(value) }}</template>
-              <template #cell-change="{ row }">
-                <ViewChange :value="changeValue(row)" :text="changeText(row)" />
+              <template #cell-change="{ row, value }">
+                <ViewChange :value="changeValue(row)" :text="formatChange(value)" />
               </template>
             </AnalyticsGrid>
           </template>
 
           <template v-else-if="sourceMode === 'referrers'">
             <AnalyticsGrid
-              :scope="sourceScope"
-              :rows="sourceRows as ReferrerRow[]"
+              :scope="data.referrers.length >= 20 ? 'Top 20 by views' : undefined"
+              :rows="data.referrers"
               :columns="referrerColumns"
-              :initial-sort="referrerSort"
+              :initial-sort="viewsSort"
               :row-fill="rowViews"
               label="referrers"
-              empty-text="No other website or app sent visitors in this period."
+              :empty-text="referrerEmpty"
             >
+              <template #actions="{ search, sort }">
+                <CardHelp title="Traffic sources" :text="sourceScope" />
+                <ViewDataButton @click="expanded = { report: sourceMode, search, sort }" />
+              </template>
               <template #cell-name="{ row }">
                 <span class="acquisition-value">{{ row.name }}</span>
                 <RowActions
@@ -579,36 +587,89 @@ function rowViews(row: { views: number }): number {
                 />
               </template>
               <template #cell-channel="{ row }">{{ channelName(row.channel) }}</template>
-              <template #cell-change="{ row }">
-                <ViewChange :value="changeValue(row)" :text="changeText(row)" />
+              <template #cell-change="{ row, value }">
+                <ViewChange :value="changeValue(row)" :text="formatChange(value)" />
               </template>
             </AnalyticsGrid>
           </template>
 
           <template v-else>
-            <p v-if="sourceRows.length === 0" class="campaign-empty">
-              Add tracking tags to links you share, for example
-              <code>?utm_source=newsletter&amp;utm_medium=email&amp;utm_campaign=weekly-update</code>. Visits from those
-              links will appear here.
-            </p>
             <AnalyticsGrid
-              v-else
-              :scope="sourceScope"
-              :rows="sourceRows as CampaignRow[]"
+              :scope="data.campaigns.length >= 10 ? 'Top 10 by views' : undefined"
+              :rows="data.campaigns"
               :columns="campaignColumns"
-              :initial-sort="campaignSort"
+              :initial-sort="viewsSort"
               :row-fill="rowViews"
               label="campaigns"
-              empty-text="No tagged campaign visits in this period."
+              :empty-text="campaignEmpty"
             >
-              <template #cell-change="{ row }">
-                <ViewChange :value="changeValue(row)" :text="changeText(row)" />
+              <template #empty>
+                <p class="campaign-empty">
+                  Add tracking tags to links you share, for example
+                  <code>?utm_source=newsletter&amp;utm_medium=email&amp;utm_campaign=weekly-update</code>. Visits from
+                  those links will appear here.
+                </p>
+              </template>
+              <template #actions="{ search, sort }">
+                <CardHelp title="Traffic sources" :text="sourceScope" />
+                <ViewDataButton @click="expanded = { report: sourceMode, search, sort }" />
+              </template>
+              <template #cell-change="{ row, value }">
+                <ViewChange :value="changeValue(row)" :text="formatChange(value)" />
               </template>
             </AnalyticsGrid>
           </template>
         </div>
       </section>
     </div>
+    <GridDataDialog
+      v-if="expanded?.report === 'pages'"
+      :title="pageMode === 'entry' ? 'Entry pages' : 'All pages'"
+      :file-name="pageMode + '-pages-' + data.period"
+      :rows="pageRows"
+      :columns="pageColumns"
+      :scope="pageScope"
+      :empty="pageEmpty"
+      :sort="expanded.sort"
+      :search="expanded.search"
+      @close="expanded = null"
+    />
+    <GridDataDialog
+      v-else-if="expanded?.report === 'channels'"
+      title="Traffic sources · Channels"
+      :file-name="'channels-' + data.period"
+      :rows="channelRows"
+      :columns="channelColumns"
+      :scope="sourceScope"
+      :empty="channelEmpty"
+      :sort="expanded.sort"
+      :search="expanded.search"
+      @close="expanded = null"
+    />
+    <GridDataDialog
+      v-else-if="expanded?.report === 'referrers'"
+      title="Traffic sources · Websites &amp; apps"
+      :file-name="'referrers-' + data.period"
+      :rows="data.referrers"
+      :columns="referrerColumns"
+      :scope="sourceScope"
+      :empty="referrerEmpty"
+      :sort="expanded.sort"
+      :search="expanded.search"
+      @close="expanded = null"
+    />
+    <GridDataDialog
+      v-else-if="expanded?.report === 'campaigns'"
+      title="Traffic sources · Campaigns"
+      :file-name="'campaigns-' + data.period"
+      :rows="data.campaigns"
+      :columns="campaignColumns"
+      :scope="sourceScope"
+      :empty="campaignEmpty"
+      :sort="expanded.sort"
+      :search="expanded.search"
+      @close="expanded = null"
+    />
   </section>
 </template>
 
@@ -635,10 +696,13 @@ function rowViews(row: { views: number }): number {
 .acquisition-list-heading {
   container-type: inline-size;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 6px 12px;
   min-width: 0;
+}
+
+.acquisition-list-heading .tabs {
+  flex: none;
 }
 
 .referrer-label-short {
@@ -706,14 +770,12 @@ function rowViews(row: { views: number }): number {
   }
 }
 
-@container (width < 385px) {
+@container (width < 420px) {
   .tab {
     padding-inline: 4px;
     font-size: 12px;
   }
-}
 
-@container (width < 350px) {
   .referrer-label {
     display: none;
   }
@@ -723,7 +785,12 @@ function rowViews(row: { views: number }): number {
   }
 }
 
-@container (width < 310px) {
+@container (width < 350px) {
+  .section-title {
+    gap: 4px;
+    font-size: 12px;
+  }
+
   .tab {
     padding-inline: 2px;
     font-size: 11px;

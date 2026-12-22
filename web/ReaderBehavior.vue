@@ -34,6 +34,10 @@ const visitorCoverage = computed(
     `Daily visitor counts cover ${number.format(props.data.visitor_views)} of ${number.format(props.data.summary.views)} views.`,
 );
 
+function formatRate(value: unknown) {
+  return typeof value === 'number' ? percent.format(value) : '—';
+}
+
 function rate(count: number, total: number) {
   return total ? percent.format(count / total) : '—';
 }
@@ -49,6 +53,7 @@ const readingColumns: GridColumn<Breakdown['pages'][number]>[] = [
   { id: 'completed', label: 'Completed', value: (row) => row.completed_reads, align: 'end', width: '7rem' },
   {
     id: 'rate',
+    format: formatRate,
     label: 'Completion',
     align: 'end',
     width: '7rem',
@@ -64,7 +69,14 @@ const exitColumns: GridColumn<Breakdown['exits'][number]>[] = [
   { id: 'path', label: 'Last page', value: (row) => row.path },
   { id: 'eligible', label: 'Eligible views', value: (row) => row.eligible_views, align: 'end', width: '9rem' },
   { id: 'exits', label: 'Estimated exits', value: (row) => row.exits, align: 'end', width: '10rem' },
-  { id: 'rate', label: 'Exit rate', value: (row) => row.exits / row.eligible_views, align: 'end', width: '7rem' },
+  {
+    id: 'rate',
+    format: formatRate,
+    label: 'Exit rate',
+    value: (row) => row.exits / row.eligible_views,
+    align: 'end',
+    width: '7rem',
+  },
 ];
 const outboundColumns: GridColumn<Breakdown['outbound'][number]>[] = [
   { id: 'destination', label: 'Destination', value: (row) => row.destination, width: '1fr' },

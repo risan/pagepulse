@@ -531,13 +531,15 @@ textarea:focus-visible,
 
 .chart-heading {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.chart-heading .section-title {
-  margin-bottom: 3px;
+.card-heading {
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
 
 .section-title {

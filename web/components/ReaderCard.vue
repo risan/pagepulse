@@ -1,10 +1,8 @@
 <script setup lang="ts" generic="T extends object">
 import { computed, ref, watch, type Component } from 'vue';
-import { InfoIcon } from '@lucide/vue';
-import AnalyticsGrid from './AnalyticsGrid.vue';
-import ChartDataDialog from './ChartDataDialog.vue';
+import CardHelp from './CardHelp.vue';
+import GridDataDialog from './GridDataDialog.vue';
 import GridPager from './GridPager.vue';
-import Tip from './Tip.vue';
 import ViewDataButton from './ViewDataButton.vue';
 import type { GridColumn } from './data-grid';
 
@@ -26,19 +24,6 @@ const pageSize = 5;
 const page = ref(0);
 const expanded = ref(false);
 const visible = computed(() => props.rows.slice(page.value * pageSize, (page.value + 1) * pageSize));
-const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
-function formatRate(value: unknown) {
-  return typeof value === 'number' ? percent.format(value) : '—';
-}
-
-const csvRows = computed(() =>
-  props.rows.map((row) =>
-    props.columns.map((column) => {
-      const value = column.value(row);
-      return column.id === 'rate' ? formatRate(value) : (value ?? null);
-    }),
-  ),
-);
 
 watch(
   () => props.rows,
@@ -52,11 +37,7 @@ watch(
   <section class="panel reader-card" :aria-labelledby="id">
     <header>
       <h2 class="section-title" :id="id"><component :is="icon" aria-hidden="true" />{{ title }}</h2>
-      <Tip :text="help">
-        <button type="button" class="help" :aria-label="'About ' + title">
-          <InfoIcon :size="14" aria-hidden="true" />
-        </button>
-      </Tip>
+      <CardHelp :title="title" :text="help" />
       <div class="expand">
         <ViewDataButton @click="expanded = true" />
       </div>
@@ -80,27 +61,17 @@ watch(
     </template>
     <p v-else class="empty">{{ empty }}</p>
 
-    <ChartDataDialog
+    <GridDataDialog
       v-if="expanded"
-      open
       :title="title"
       :file-name="id + '-' + period"
-      :headers="columns.map((column) => column.label)"
-      :rows="csvRows"
+      :columns="columns"
+      :rows="rows"
+      :scope="help"
+      :sort="{ id: sort, desc: true }"
+      :empty="empty"
       @close="expanded = false"
-    >
-      <AnalyticsGrid
-        :rows="rows"
-        :columns="columns"
-        :label="title"
-        :scope="help"
-        :empty-text="empty"
-        :initial-sort="[{ id: sort, desc: true }]"
-        fixed-page-size
-      >
-        <template #cell-rate="{ value }"><strong>{{ formatRate(value) }}</strong></template>
-      </AnalyticsGrid>
-    </ChartDataDialog>
+    />
   </section>
 </template>
 
@@ -112,17 +83,9 @@ watch(
   font-variant-numeric: tabular-nums;
 }
 header,
-.help,
 .headline {
   display: flex;
   align-items: center;
-}
-.help {
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  color: var(--muted);
-  cursor: help;
 }
 .expand {
   margin-left: auto;
@@ -155,10 +118,5 @@ ol {
 }
 .reader-card > :deep(.grid-pager) {
   margin-top: 10px;
-}
-@media (max-width: 760px) {
-  :deep(.analytics-grid-first-cell::before) {
-    flex-shrink: 0;
-  }
 }
 </style>

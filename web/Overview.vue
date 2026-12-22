@@ -11,6 +11,7 @@ import {
   InfoIcon,
 } from '@lucide/vue';
 import type { Breakdown, Granularity, Insight, SeriesPoint } from '../src/types';
+import CardHelp from './components/CardHelp.vue';
 import ViewDataButton from './components/ViewDataButton.vue';
 import ChartDataDialog from './components/ChartDataDialog.vue';
 import {
@@ -245,6 +246,7 @@ const tableRows = computed(() =>
     .reverse(),
 );
 
+const chartTitle = computed(() => `${metricDefinition.value.label} over time`);
 const chartDialogTitle = computed(() => `${metricDefinition.value.label} per ${granularity.value}`);
 const chartFileName = computed(() => `overview-${metric.value}-${props.data.period}`);
 const chartAccessibleLabel = computed(() => {
@@ -600,26 +602,23 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
 <template>
   <div class="overview-component">
     <div class="overview-grid">
-      <section class="overview-column" aria-labelledby="activity-title">
+      <section class="overview-column" aria-label="Traffic trends">
         <div class="panel activity-panel">
           <header class="chart-heading">
-            <div>
-              <h2 class="section-title" id="activity-title">
-                <ChartSplineIcon aria-hidden="true" />Activity over time
-              </h2>
-              <p class="activity-description">
-                {{ metricDefinition.label }} · {{ capitalize(periodPhrase) }}. {{ metricDefinition.help }}
-              </p>
+            <div class="card-heading">
+              <h2 class="section-title" id="activity-title"><ChartSplineIcon aria-hidden="true" />{{ chartTitle }}</h2>
+              <CardHelp :title="chartTitle" :text="metricDefinition.help" />
             </div>
             <ViewDataButton @click="tableOpen = true" />
           </header>
 
-          <div v-if="metricHasPrevious" class="chart-legend">
+          <div class="chart-legend">
             <span class="legend-current">
               <span class="legend-current-line" aria-hidden="true" />
-              This period
+              {{ capitalize(periodPhrase) }}
             </span>
             <button
+              v-if="metricHasPrevious"
               type="button"
               class="previous-toggle"
               :aria-pressed="previousVisible"
@@ -840,7 +839,7 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
 
       <section class="overview-column" aria-labelledby="insights-title">
         <div class="panel insights-panel">
-          <h2 class="section-title" id="insights-title"><LightbulbIcon aria-hidden="true" />Worth knowing</h2>
+          <h2 class="section-title" id="insights-title"><LightbulbIcon aria-hidden="true" />Insights</h2>
           <p v-if="data.insights.length === 0" class="muted text-sm">{{ insightEmpty }}</p>
           <ol v-else class="insight-list">
             <li v-for="(insight, index) in data.insights" :key="`${insight.kind}-${index}`" class="insight-row">
@@ -911,7 +910,6 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
   gap: 12px;
 }
 
-.activity-description,
 .chart-caption {
   margin: 0;
   color: var(--muted);

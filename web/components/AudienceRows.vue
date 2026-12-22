@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch, type Component } from 'vue';
+import CardHelp from './CardHelp.vue';
 import GridPager from './GridPager.vue';
 import RowActions from './RowActions.vue';
 
@@ -18,7 +19,6 @@ export interface AudienceRow {
 
 const props = defineProps<{
   title: string;
-  description: string;
   kind: AudienceFilterKind;
   icon: Component;
   rows: AudienceRow[];
@@ -86,12 +86,15 @@ function rowRank(index: number): string {
 
 <template>
   <section class="panel audience-card" :aria-labelledby="headingId">
-    <header class="audience-card-heading">
+    <header class="audience-card-heading card-heading">
       <h2 :id="headingId" class="section-title">
         <component :is="icon" aria-hidden="true" />
         {{ title }}
       </h2>
-      <p class="audience-card-description">{{ description }}</p>
+      <CardHelp
+        :title="title"
+        text="Ranked by page views. Percentages show the share of all views in this report. Use the row controls to include or exclude a result."
+      />
     </header>
 
     <div v-if="orderedRows.length" class="audience-table-wrap">
@@ -182,12 +185,6 @@ function rowRank(index: number): string {
 
 .audience-card-heading {
   margin-bottom: 8px;
-}
-
-.audience-card-description {
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: 11px;
 }
 
 .audience-pager {
