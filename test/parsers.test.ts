@@ -7,6 +7,8 @@ import {
   parsePageParam,
   parseReferrerFilter,
   parseUserAgent,
+  sanitizeSlug,
+  slugFromPath,
   referrerHostMatcher,
   referrerName,
 } from '../src/utils';
@@ -341,6 +343,54 @@ describe('dashboard breakdown filters', () => {
       ['Substack', 'social'],
       ['Hashnode', 'social'],
     ]);
+  });
+});
+
+describe('page IDs', () => {
+  it('keeps the ID of every address made of letters, digits, _, -, / and escapes', () => {
+    const before = (path: string) => {
+      const trimmed = path.replace(/^\/+|\/+$/g, '');
+      return (trimmed === '' ? 'index' : trimmed).trim().slice(0, 128).replace(/[^a-zA-Z0-9_\-\/]/g, '').toLowerCase();
+    };
+
+    for (const path of [
+      '/',
+      '/Blog/My-First_Post/',
+      '/2024/05/21/hello',
+      '/a%20b/',
+      '/%E6%97%A5%E6%9C%AC%E8%AA%9E/',
+      '/' + '%E6%97%A5'.repeat(28) + '/',
+      '/' + 'long-'.repeat(50),
+    ]) {
+      expect(slugFromPath(path), path).toBe(before(path));
+    }
+  });
+
+  it.each([
+    ['/v1.2/', 'v1.2'],
+    ['/v12/', 'v12'],
+    ['/@risan/c++/', '@risan/c++'],
+    ["/a~b!$&'()*;=/", "a~b!$&'()*;="],
+    ['/a,b:c/', 'abc'],
+  ])('gives %s the ID %s', (path, slug) => {
+    expect(slugFromPath(path)).toBe(slug);
+    expect(sanitizeSlug(slug)).toBe(slug);
+  });
+
+  it('gives a raw path the ID of the form that browsers send', () => {
+    for (const path of ['/日本語/', '/東京 駅/', '/Привет/', '/naïve{x}/', '/👋🏽/', '/' + '日'.repeat(120) + '/']) {
+      expect(slugFromPath(path), path).toBe(slugFromPath(new URL(path, 'https://example.com').pathname));
+    }
+  });
+
+  it('accepts half an emoji, which a cut can leave behind', () => {
+    expect(slugFromPath('/post-\ud83d')).toBe('post-efbfbd');
+    expect(sanitizeSlug('post-\ud83d')).toBe('post-efbfbd');
+  });
+
+  it('ignores case and spaces in a slug the page sets itself', () => {
+    expect(sanitizeSlug(' My Post ')).toBe('mypost');
+    expect(sanitizeSlug('Жук')).toBe(sanitizeSlug('жук'));
   });
 });
 

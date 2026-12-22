@@ -134,9 +134,6 @@ export interface EventContext {
   visitorHash: string;
   country: string | null;
   city: string | null;
-  region: string | null;
-  timezone: string | null;
-  colo: string | null;
   browser: string;
   os: string;
   device: string;
@@ -165,9 +162,9 @@ export async function recordViewEvent(
     db
       .prepare(
         `INSERT INTO events (
-          site, type, slug, path, referrer, source_group, country, city, region, timezone, colo,
+          site, type, slug, path, referrer, source_group, country, city,
           browser, os, device, visitor_hash, utm_source, utm_medium, utm_campaign, created_at
-        ) VALUES (?1, 'view', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, datetime('now'))
+        ) VALUES (?1, 'view', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, datetime('now'))
         RETURNING id`,
       )
       .bind(
@@ -178,9 +175,6 @@ export async function recordViewEvent(
         params.sourceGroup,
         params.country,
         params.city,
-        params.region,
-        params.timezone,
-        params.colo,
         params.browser,
         params.os,
         params.device,
@@ -204,41 +198,52 @@ export async function recordViewEvent(
   return { id, views, likes };
 }
 
+export const MAX_DAILY_LIKES = 10;
+
+/**
+ * Adds at most what is left of the visitor's daily likes for this page. The batch is one
+ * transaction, so parallel requests cannot both use the same likes. The counter goes first: once the
+ * event is stored, less is left.
+ */
 export async function recordLikeEvent(
   db: D1Database,
   params: EventContext & { count: number },
 ): Promise<{ views: number; likes: number }> {
-  const [, stats] = await db.batch([
+  // The visitor hash changes every UTC day, and with it the daily likes.
+  const allowed = `MAX(0, MIN(?4, ${MAX_DAILY_LIKES} - (
+    SELECT COALESCE(SUM(value), 0) FROM events
+    WHERE visitor_hash = ?3 AND slug = ?2 AND site = ?1 AND type = 'like'
+  )))`;
+  const [stats] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO page_stats (site, slug, views, likes, updated_at)
+        VALUES (?1, ?2, 0, ${allowed}, datetime('now'))
+        ON CONFLICT(site, slug) DO UPDATE SET likes = likes + excluded.likes, updated_at = excluded.updated_at
+        RETURNING views, likes`,
+      )
+      .bind(params.site, params.slug, params.visitorHash, params.count),
     db
       .prepare(
         `INSERT INTO events (
-          site, type, slug, path, referrer, source_group, country, city, region, timezone, colo,
+          site, type, slug, path, referrer, source_group, country, city,
           browser, os, device, visitor_hash, value, created_at
-        ) VALUES (?1, 'like', ?2, ?3, 'direct', 'direct', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, datetime('now'))`,
+        )
+        SELECT ?1, 'like', ?2, ?5, 'direct', 'direct', ?6, ?7, ?8, ?9, ?10, ?3, allowed, datetime('now')
+        FROM (SELECT ${allowed} AS allowed) WHERE allowed > 0`,
       )
       .bind(
         params.site,
         params.slug,
+        params.visitorHash,
+        params.count,
         params.path,
         params.country,
         params.city,
-        params.region,
-        params.timezone,
-        params.colo,
         params.browser,
         params.os,
         params.device,
-        params.visitorHash,
-        params.count,
       ),
-    db
-      .prepare(
-        `INSERT INTO page_stats (site, slug, views, likes, updated_at)
-        VALUES (?1, ?2, 0, ?3, datetime('now'))
-        ON CONFLICT(site, slug) DO UPDATE SET likes = likes + ?3, updated_at = datetime('now')
-        RETURNING views, likes`,
-      )
-      .bind(params.site, params.slug, params.count),
   ]);
 
   return stats.results[0] as { views: number; likes: number };

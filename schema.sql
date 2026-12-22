@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS events (
   source_group TEXT NOT NULL,
   country TEXT,
   city TEXT,
+  -- region, timezone and colo are no longer written: no report used them.
   region TEXT,
   timezone TEXT,
   colo TEXT,

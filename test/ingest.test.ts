@@ -222,6 +222,25 @@ describe('POST /api/v1/views', () => {
     expect((await events())[0]).toMatchObject({ referrer: 'chatgpt.com', source_group: 'ai', utm_source: 'chatgpt.com' });
   });
 
+  it('stores the country and city, but no region, time zone or data center', async () => {
+    for (const path of ['/api/v1/views', '/api/v1/likes']) {
+      await call(
+        new Request(`${BASE}${path}`, {
+          method: 'POST',
+          headers: { Origin: 'https://example.com', 'User-Agent': CHROME, 'CF-Connecting-IP': freshIp() },
+          body: JSON.stringify({ site: 'example.com', path: '/a/' }),
+          cf: { country: 'ID', city: 'Jakarta', region: 'Jakarta', timezone: 'Asia/Jakarta', colo: 'CGK' },
+        }),
+      );
+    }
+
+    const rows = await events();
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row).toMatchObject({ country: 'ID', city: 'Jakarta', region: null, timezone: null, colo: null });
+    }
+  });
+
   it('records a view from a Cubot phone', async () => {
     const ua =
       'Mozilla/5.0 (Linux; Android 13; CUBOT P80) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
@@ -290,9 +309,40 @@ describe('POST /api/v1/likes', () => {
     expect(row.visitor_hash).toMatch(/^[0-9a-f]{16}$/);
   });
 
+  it('gives one visitor 10 likes per page and day, and answers with the totals after that', async () => {
+    const ip = freshIp();
+    const like = async (count: number, extra: Record<string, unknown> = {}, from = ip) => {
+      const response = await post('/api/v1/likes', { site: 'example.com', path: '/post/', count, ...extra }, { ip: from });
+      expect(response.status).toBe(200);
+      return (await response.json<{ likes: number }>()).likes;
+    };
+
+    // Views have the same visitor hash and must not use up likes.
+    await post('/api/v1/views', { site: 'example.com', path: '/post/' }, { ip });
+    await post('/api/v1/views', { site: 'example.com', path: '/post/' }, { ip });
+
+    expect(await like(7)).toBe(7);
+    expect(await like(7)).toBe(10);
+    expect(await like(1)).toBe(10);
+    expect(await like(2, { path: '/other/' })).toBe(2);
+    expect(await like(4, {}, freshIp())).toBe(14);
+    expect((await events()).filter((row) => row.type === 'like').map((row) => row.value)).toEqual([7, 3, 2, 4]);
+    expect(await pageStat('post')).toEqual({ views: 1, likes: 14 });
+  });
+
+  it('keeps the limit when requests arrive together', async () => {
+    const ip = freshIp();
+    await Promise.all(
+      Array.from({ length: 12 }, () => post('/api/v1/likes', { site: 'example.com', slug: 'post', count: 3 }, { ip })),
+    );
+
+    expect(await pageStat('post')).toEqual({ views: 0, likes: 10 });
+    expect((await events()).reduce((sum, row) => sum + Number(row.value), 0)).toBe(10);
+  });
+
   it('clamps the count to 1..10 and derives the slug from the path', async () => {
-    await post('/api/v1/likes', { site: 'example.com', path: '/post/', count: 50 });
-    await post('/api/v1/likes', { site: 'example.com', path: '/post/', count: -3 });
+    await post('/api/v1/likes', { site: 'example.com', path: '/post/', count: 50 }, { ip: freshIp() });
+    await post('/api/v1/likes', { site: 'example.com', path: '/post/', count: -3 }, { ip: freshIp() });
     expect(await pageStat('post')).toEqual({ views: 0, likes: 11 });
     expect((await post('/api/v1/likes', { site: 'example.com' })).status).toBe(400);
   });

@@ -90,10 +90,10 @@ Slice 5, email (migration 0005)
 - Region, time zone, colo: stop writing, keep the old columns and values. Dropping them rewrites
   the table and cannot be undone. (agent)
 - Removing a site sets `sites.removed_at`. Every lookup skips such a row, so ingest, stats and
-  reports refuse the site, and the report looks up the site before its cache. Adding the domain again clears it, so a site keeps its ID. A request that
-  passed the check just before the removal may still store its event, which changes nothing. Code
-  from before this slice would collect for a removed site again, so a rollback after a removal must
-  keep this rule. (agent)
+  reports refuse the site, and the report looks up the site before its cache. Adding the domain
+  again clears it, so a site keeps its ID. A request that passed the check just before the removal
+  may still store its event, which changes nothing. Code from before this slice would collect for a
+  removed site again, so a rollback after a removal must keep this rule. (agent)
 - The popular list reads the site row on every request and caches only the result, for 10 minutes,
   inside the Worker. The response itself is `no-store`. The cache key holds only the site
   ID, the limited count and the cleaned prefix. The prefix is compared with `substr`, not `LIKE`.

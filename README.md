@@ -240,7 +240,9 @@ are omitted. Set `data-outbound="false"` on the script to turn off click reporti
 ### Page id (slug)
 
 Counters are stored per page id. By default the id comes from the path (`/blog/hello/` →
-`blog/hello`, `/` → `index`). To set it yourself:
+`blog/hello`, `/` → `index`). It is lowercase, at most 128 characters long, and keeps letters,
+digits and `/ _ - . ~ + @ ! $ & ' ( ) * ; =`. Commas and colons are left out, and percent-encoded
+characters lose their `%`. To set it yourself:
 
 ```html
 <meta name="cf-analytics:slug" content="hello">
@@ -298,6 +300,8 @@ Write requests must send an `Origin` header from the site's domain. Bodies are J
 | `GET /api/v1/stats` | `?site=&slug=` | `{site, slug, views, likes}` |
 | `GET /api/v1/stats/batch` | `?site=&slugs=a,b,c` (max 50) | `{site, stats: {slug: {views, likes}}}` |
 | `GET /api/v1/health` | | `{status, time}` |
+
+Percent-encode a `slug` in a query string: a raw `+` there means a space.
 
 `POST /api/views`, `POST /api/likes`, and `GET /api/stats` are older names for the same
 routes. They will be removed once every site uses `/script.js`. `POST /api/v1/event` also
@@ -412,7 +416,8 @@ all filtered activity before the row limit. These reports expose no visitor iden
 - **Outbound clicks** count link activations by destination and originating page slug.
   The Worker checks the originating view against the same site and daily visitor hash
   as engagement. Clicks start with the new script and leave public counters unchanged.
-- **Likes**: the sum of all likes given.
+- **Likes**: the sum of all likes given. One visitor can add up to 10 likes per page and UTC day.
+  More likes are answered with the unchanged totals.
 - **Online now**: visitors with a page view in the last 5 minutes. The count is never cached and
   refreshes every minute while the dashboard is visible.
 - **Deltas** compare with the period of the same length just before.

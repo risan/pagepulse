@@ -359,9 +359,29 @@ export function sanitizeString(val: unknown, maxLen: number = 256): string {
   return val.trim().slice(0, maxLen);
 }
 
+const NON_ASCII = /[^\u0000-\u007f]+/g;
+const ESCAPED_IN_PATHS = /(?:[^\u0000-\u007f]|[ "<>{}`])+/g;
+
+/**
+ * The stored page ID. Changing what this returns for an address moves that page to a new counter.
+ * Percent signs are dropped, so "%E6%97%A5" and "日" both give "e697a5". Commas and colons are
+ * dropped because the batch route splits on commas and the dashboard uses the prefix "slug:".
+ */
 export function sanitizeSlug(val: unknown): string {
-  const str = sanitizeString(val, 128);
-  return str.replace(/[^a-zA-Z0-9_\-\/]/g, '').toLowerCase();
+  if (typeof val !== 'string') {
+    return '';
+  }
+
+  // Lowercase first: the tracker reads counters with the lowercased slug, and "Ж" and "ж" escape
+  // differently. Cut before dropping characters, as the IDs stored so far were.
+  return val
+    .trim()
+    .toLowerCase()
+    .toWellFormed()
+    .replace(NON_ASCII, encodeURIComponent)
+    .slice(0, 128)
+    .replace(/[^a-zA-Z0-9_\-\/.~+@!$&'()*;=]/g, '')
+    .toLowerCase();
 }
 
 /**
@@ -386,7 +406,9 @@ export function sanitizePath(val: unknown): string | null {
 
 export function slugFromPath(path: string): string {
   const trimmed = path.replace(/^\/+|\/+$/g, '');
-  return sanitizeSlug(trimmed === '' ? 'index' : trimmed);
+  // Browsers send paths already escaped; other clients may not.
+  const escaped = trimmed.toWellFormed().replace(ESCAPED_IN_PATHS, encodeURIComponent);
+  return sanitizeSlug(escaped === '' ? 'index' : escaped);
 }
 
 export interface PageParam {
