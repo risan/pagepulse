@@ -70,7 +70,9 @@ async function remove() {
       <button class="btn btn-primary" type="submit" :disabled="busy">Save</button>
     </form>
 
-    <button v-if="!removing" class="btn remove" type="button" @click="removing = true">Remove site…</button>
+    <div v-if="!removing" class="danger">
+      <button class="btn remove" type="button" @click="removing = true">Remove site…</button>
+    </div>
     <form v-else class="form danger" @submit.prevent="remove">
       <p>
         Pagepulse stops counting <strong>{{ site.domain }}</strong> and hides its reports. The data stays: adding the
@@ -121,9 +123,6 @@ async function remove() {
 }
 .remove {
   color: var(--red);
-}
-.remove:not(.form .remove) {
-  margin-top: 4px;
 }
 .danger {
   margin-top: 16px;

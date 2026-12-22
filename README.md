@@ -56,15 +56,20 @@ within that time may return the cached snapshot. The response includes its creat
 3. Open the database's **Console** tab and run the SQL:
    - **New install**: paste [`schema.sql`](./schema.sql) and click **Execute**.
    - **Upgrading from v1**: paste [`migrations/0002_v2.sql`](./migrations/0002_v2.sql), then
-     [`migrations/0003_scroll_and_slug_index.sql`](./migrations/0003_scroll_and_slug_index.sql), and
-     click **Execute**. Run each **once**, **before** deploying. A second run fails with
-     "duplicate column name", because SQLite cannot skip a column that already exists.
+     [`migrations/0003_scroll_and_slug_index.sql`](./migrations/0003_scroll_and_slug_index.sql), then
+     [`migrations/0004_sites.sql`](./migrations/0004_sites.sql), and click **Execute**. Run each
+     **once**, **before** deploying. A second run fails with "duplicate column name", because SQLite
+     cannot skip a column that already exists.
    - **Upgrading from v2**: paste [`migrations/0003_scroll_and_slug_index.sql`](./migrations/0003_scroll_and_slug_index.sql)
      and click **Execute** **once**, **before** deploying. It adds the `scroll_depth` column and
-     the `idx_events_site_slug_time` index for single-page breakdowns.
-   - **Upgrading from a version before December 23, 2026**: page ids now keep symbols such as `.`,
-     `+` and `@`, so a page like `/v1.2/` moves from the counter `v12` to a new one, `v1.2`. This
-     query lists the affected addresses. No rows means there is nothing to do:
+     the `idx_events_site_slug_time` index for single-page breakdowns. Then do the next step too.
+   - **Upgrading from a version before December 23, 2026**: paste
+     [`migrations/0004_sites.sql`](./migrations/0004_sites.sql) and click **Execute** **once**,
+     **before** deploying. It adds the columns for the public list and for removed sites.
+
+     Page ids now keep symbols such as `.`, `+` and `@`, so a page like `/v1.2/` moves from the
+     counter `v12` to a new one, `v1.2`. This query lists the affected addresses. No rows means
+     there is nothing to do:
 
      ```sql
      SELECT site, slug, path, COUNT(*) AS events FROM events
@@ -140,6 +145,17 @@ row reopens the installation and likes examples. Copy the install tag into the s
 
 The dialog also provides an optional page-view and likes example. Choose **View stats** in the
 site row to open that site's report.
+
+**Sites** also shows each site's last page view and its views in the last 24 hours, and marks a site
+that had no views for more than 48 hours. The gear icon opens the site's settings:
+
+- **Name**: the name shown in the dashboard.
+- **Public list of popular pages**: off by default. It opens `GET /api/v1/popular` for this site.
+- **Remove site**: stops counting and hides the reports. The data stays in the database, and adding
+  the domain again brings everything back.
+
+> After removing a site, do not roll back to a version from before December 23, 2026: that version
+> does not know removed sites and would start counting them again.
 
 The Worker accepts page views for a site only from pages on that domain (with or without
 `www.`). Subdomains are separate sites.
@@ -312,9 +328,14 @@ Write requests must send an `Origin` header from the site's domain. Bodies are J
 | `POST /api/v1/likes` | `{site, slug?, path?, count?}` | `{ok, views, likes}` |
 | `GET /api/v1/stats` | `?site=&slug=` | `{site, slug, views, likes}` |
 | `GET /api/v1/stats/batch` | `?site=&slugs=a,b,c` (max 50) | `{site, stats: {slug: {views, likes}}}` |
+| `GET /api/v1/popular` | `?site=&limit=&prefix=` (10 pages by default, max 100) | `{site, pages: [{slug, views, likes}]}` |
 | `GET /api/v1/health` | | `{status, time}` |
 
 Percent-encode a `slug` in a query string: a raw `+` there means a space.
+
+`/api/v1/popular` returns the pages with the most views, by the permanent counters, for sites that
+switched on the public list; other sites answer `403`. `prefix` keeps only page ids that start with
+it, for example `blog/`. The list is up to 10 minutes old. Switching it off works at once.
 
 `POST /api/views`, `POST /api/likes`, and `GET /api/stats` are older names for the same
 routes. They will be removed once every site uses `/script.js`. `POST /api/v1/event` also

@@ -86,7 +86,6 @@ const siteColumns: GridColumn<SiteRow>[] = [
     value: (site) => site.views24h,
     searchValue: () => '',
     width: 'minmax(6rem, 0.6fr)',
-    align: 'end',
   },
   {
     id: 'added',
