@@ -405,12 +405,21 @@ function addSite(site: Site) {
   void reloadSites().catch(() => {});
 }
 
-/** Reads the list again after each change, because the answers of two changes can arrive in any order. */
-async function reloadSites() {
-  const request = siteRequests.begin();
+let latestSites: Promise<void> = Promise.resolve();
+
+/**
+ * Reads the list again after each change, because the answers of two changes can arrive in any order.
+ * Resolves only when the newest list is shown.
+ */
+function reloadSites(): Promise<void> {
+  latestSites = readSites(siteRequests.begin());
+  return latestSites;
+}
+
+async function readSites(request: number): Promise<void> {
   const response = await api<SitesResponse>('/dashboard/api/sites');
   if (!siteRequests.isCurrent(request)) {
-    return;
+    return latestSites;
   }
 
   sites.value = response.sites;
