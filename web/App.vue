@@ -13,6 +13,7 @@ import {
 } from '@lucide/vue';
 import { TooltipProvider } from 'reka-ui';
 import CustomDates from './components/CustomDates.vue';
+import MissingPages from './components/MissingPages.vue';
 import CopyReport from './components/CopyReport.vue';
 import PageFinder from './components/PageFinder.vue';
 import SavedFilters from './components/SavedFilters.vue';
@@ -702,14 +703,17 @@ onBeforeUnmount(() => {
             <span>Updating report…</span>
           </div>
 
-          <div v-if="noReportData" class="message-panel" role="status">
-            <CalendarDaysIcon class="section-title-icon icon-21" aria-hidden="true" />
-            <h2 class="message-title">No page views in this period</h2>
-            <p class="message-copy">
-              Choose another period or check that the analytics script is installed on your site.
-            </p>
-            <div><RouterLink class="btn" :to="sitesLocation">Review site setup</RouterLink></div>
-          </div>
+          <template v-if="noReportData">
+            <div class="message-panel" role="status">
+              <CalendarDaysIcon class="section-title-icon icon-21" aria-hidden="true" />
+              <h2 class="message-title">No page views in this period</h2>
+              <p class="message-copy">
+                Choose another period or check that the analytics script is installed on your site.
+              </p>
+              <div><RouterLink class="btn" :to="sitesLocation">Review site setup</RouterLink></div>
+            </div>
+            <MissingPages v-if="data?.missing?.length" class="mt-3" :data="data" />
+          </template>
 
           <RouterView v-else v-slot="{ Component }">
             <component

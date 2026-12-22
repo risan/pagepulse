@@ -16,6 +16,10 @@ interface FakeOptions {
   auto?: string | null;
   outbound?: string;
   webdriver?: boolean;
+  missing?: boolean;
+  // What this browser stored earlier; null makes storage throw.
+  stored?: Record<string, string> | null;
+  replaceStateFails?: boolean;
   slugMeta?: string | null;
   prerendering?: boolean;
   // Holds back the fetch for a path until the returned promise resolves.
@@ -58,6 +62,7 @@ function runTracker(source: string, options: FakeOptions = {}) {
 
   const document = {
     currentScript: {
+      hasAttribute: (name: string) => name === 'data-missing' && options.missing === true,
       src: `${BASE}/script.js`,
       getAttribute: (name: string) => {
         if (name === 'data-site') {
@@ -106,7 +111,18 @@ function runTracker(source: string, options: FakeOptions = {}) {
     },
   };
 
+  const replaced: string[] = [];
   const history = {
+    state: { from: 'router' },
+    replaceState(state: unknown, _title: string, url: URL) {
+      if (options.replaceStateFails) {
+        throw new Error('too many calls');
+      }
+
+      expect(state).toEqual({ from: 'router' });
+      location.search = url.search;
+      replaced.push(String(url));
+    },
     pushState(_state: unknown, _title: string, url: string) {
       location.pathname = url;
     },
@@ -139,9 +155,27 @@ function runTracker(source: string, options: FakeOptions = {}) {
     return call(new Request(url, { ...init, headers }));
   };
 
+  const stored = options.stored === undefined ? {} : options.stored;
+  const localStorage = {
+    getItem: (key: string) => stored![key] ?? null,
+    setItem: (key: string, value: string) => {
+      stored![key] = value;
+    },
+  };
+
   const warn = vi.fn();
-  const run = new Function('window', 'document', 'navigator', 'location', 'history', 'fetch', 'console', 'CustomEvent', source);
-  run(window, document, navigator, location, history, fetch, { warn, error: warn, log: warn }, FakeCustomEvent);
+  const globals = {
+    window,
+    document,
+    navigator,
+    location,
+    history,
+    localStorage,
+    fetch,
+    console: { warn, error: warn, log: warn },
+    CustomEvent: FakeCustomEvent,
+  };
+  new Function(...Object.keys(globals), source)(...Object.values(globals));
 
   const api = window.cfAnalytics as {
     pageview: () => Promise<unknown>;
@@ -156,7 +190,7 @@ function runTracker(source: string, options: FakeOptions = {}) {
     }
   };
 
-  return { api, beacons, requests, dispatched, window, document, history, location, fire, warn };
+  return { api, beacons, requests, dispatched, window, document, history, location, fire, warn, stored, replaced };
 }
 
 function nextTick(): Promise<void> {
@@ -175,7 +209,7 @@ describe('GET /script.js (AC10)', () => {
     const body = await response.text();
     expect(() => new Function(body)).not.toThrow();
     expect(body).not.toContain('http://localhost');
-    expect(body).not.toMatch(/localStorage|sessionStorage|document\.cookie|indexedDB|setInterval/);
+    expect(body).not.toMatch(/sessionStorage|document\.cookie|indexedDB|setInterval/);
     expect(body.length).toBeLessThan(5000);
   });
 
@@ -291,10 +325,14 @@ describe('tracker behavior (R6)', () => {
       gate: (path) => (path === '/blog/first/' ? firstHeld : undefined),
     });
 
+    const first = tracker.api.last;
+    await nextTick();
     tracker.history.pushState({}, '', '/about/');
     await nextTick();
     const second = (await tracker.api.last) as { id: number };
+    expect(tracker.requests.map(({ body }) => (body as { path: string }).path)).toEqual(['/blog/first/', '/about/']);
     releaseFirst();
+    expect(await first).not.toMatchObject({ id: second.id });
     await nextTick();
     await new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -477,6 +515,8 @@ describe('tracker behavior (R6)', () => {
       scroll: { height: 2000, view: 500, top: 500 },
     });
     const pending = tracker.api.last;
+    // The first view starts when the script itself has ended.
+    await nextTick();
     vi.setSystemTime(Date.now() + 1200);
     tracker.document.visibilityState = 'hidden';
     tracker.fire('document:visibilitychange');
@@ -557,5 +597,175 @@ describe('tracker behavior (R6)', () => {
     const body = JSON.parse(tracker.beacons[0].body);
     expect(body).toHaveProperty('engaged_ms', 2000);
     expect(body).not.toHaveProperty('scroll_depth');
+  });
+});
+
+describe('ignoring own visits', () => {
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+    await env.DB.prepare(
+      "INSERT INTO page_stats (site, slug, views, likes) VALUES ('example.com', 'blog/first', 12, 3)"
+    ).run();
+  });
+
+  const countEvents = async () =>
+    (await env.DB.prepare('SELECT COUNT(*) AS n FROM events').first<{ n: number }>())!.n;
+
+  it('turns counting off from the address, keeps the other parameters and still shows the counters', async () => {
+    const tracker = runTracker(await loadScript(), { search: '?a=1&pagepulse=ignore' });
+    await tracker.api.last;
+
+    expect(tracker.stored).toEqual({ pagepulse: 'ignore' });
+    expect(tracker.replaced).toEqual(['https://example.com/blog/first/?a=1']);
+    expect(tracker.dispatched[0].detail).toEqual({ slug: 'blog/first', views: 12, likes: 3 });
+    expect(await tracker.api.last).toEqual({ ok: true, id: null, views: 12, likes: 3 });
+    expect(await tracker.api.like(5)).toEqual({ ok: true, id: null, views: 12, likes: 3 });
+
+    tracker.document.visibilityState = 'hidden';
+    tracker.fire('document:visibilitychange');
+    const link = { protocol: 'https:', hostname: 'github.com', pathname: '/' };
+    tracker.fire('document:click', { type: 'click', button: 0, target: { closest: () => link } });
+    await nextTick();
+
+    expect(tracker.beacons).toEqual([]);
+    expect(tracker.requests.every(({ url }) => url.startsWith(`${BASE}/api/v1/stats?`))).toBe(true);
+    expect(await countEvents()).toBe(0);
+  });
+
+  it('stays off on later pages until counting is turned on again', async () => {
+    const source = await loadScript();
+    await runTracker(source, { stored: { pagepulse: 'ignore' } }).api.last;
+    expect(await countEvents()).toBe(0);
+
+    const tracker = runTracker(source, { stored: { pagepulse: 'ignore' }, search: '?pagepulse=count' });
+    expect(await tracker.api.last).toMatchObject({ views: 13 });
+    expect(tracker.stored).toEqual({ pagepulse: 'count' });
+    expect(tracker.replaced).toEqual(['https://example.com/blog/first/']);
+    expect(await runTracker(source, { stored: tracker.stored }).api.last).toMatchObject({ id: expect.any(Number) });
+  });
+
+  it('stores nothing for other readers and counts when storage is blocked', async () => {
+    const source = await loadScript();
+    const reader = runTracker(source);
+    expect(await reader.api.last).toMatchObject({ views: 13 });
+    expect(reader.stored).toEqual({});
+    expect(reader.replaced).toEqual([]);
+
+    await runTracker(source, { stored: null }).api.last;
+    expect(await countEvents()).toBe(2);
+  });
+
+  it('follows a choice made in another tab, also for a page that was opened earlier', async () => {
+    const source = await loadScript();
+    const stored: Record<string, string> = {};
+    for (const search of ['', '?pagepulse=count']) {
+      delete stored.pagepulse;
+      const tab = runTracker(source, { stored, search });
+      expect(await tab.api.last).toMatchObject({ id: expect.any(Number) });
+      runTracker(source, { stored, search: '?pagepulse=ignore' });
+      await nextTick();
+      expect(stored).toEqual({ pagepulse: 'ignore' });
+
+      const link = { protocol: 'https:', hostname: 'github.com', pathname: '/' };
+      tab.fire('document:click', { type: 'click', button: 0, target: { closest: () => link } });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      tab.document.visibilityState = 'hidden';
+      tab.fire('document:visibilitychange');
+      await nextTick();
+      expect(tab.beacons, search).toEqual([]);
+      expect(await tab.api.like(1), search).toMatchObject({ id: null });
+    }
+
+    expect(await countEvents()).toBe(2);
+  });
+
+  it('leaves any other value of the parameter alone', async () => {
+    const source = await loadScript();
+    for (const search of ['?pagepulse=other', '?pagepulse=IGNORE', '?pagepulse=', '?xpagepulse=ignore']) {
+      const reader = runTracker(source, { search });
+      expect(await reader.api.last, search).toMatchObject({ id: expect.any(Number) });
+      expect([reader.stored, reader.replaced], search).toEqual([{}, []]);
+
+      const owner = runTracker(source, { search, stored: { pagepulse: 'ignore' } });
+      expect(await owner.api.last, search).toMatchObject({ id: null });
+      expect(owner.stored, search).toEqual({ pagepulse: 'ignore' });
+    }
+  });
+
+  it('does not count this page when the choice cannot be stored or the address cannot change', async () => {
+    const source = await loadScript();
+    const search = '?pagepulse=ignore';
+    const blocked = runTracker(source, { search, stored: null });
+    expect(await blocked.api.last).toMatchObject({ id: null });
+    expect(blocked.replaced).toHaveLength(1);
+
+    const fixed = runTracker(source, { search, replaceStateFails: true });
+    expect(await fixed.api.last).toMatchObject({ id: null });
+    expect(fixed.stored).toEqual({ pagepulse: 'ignore' });
+    expect(await countEvents()).toBe(0);
+  });
+
+  it('uses the choice from the moment a prerendered page is opened, and stores none before', async () => {
+    const source = await loadScript();
+    const stored: Record<string, string> = { pagepulse: 'ignore' };
+    const counting = runTracker(source, { search: '?pagepulse=count', prerendering: true, stored });
+    await nextTick();
+    expect(stored).toEqual({ pagepulse: 'ignore' });
+    expect(counting.requests).toEqual([]);
+    counting.fire('document:prerenderingchange');
+    expect(await counting.api.last).toMatchObject({ id: expect.any(Number) });
+    expect(stored).toEqual({ pagepulse: 'count' });
+
+    for (const missing of [false, true]) {
+      stored.pagepulse = 'count';
+      const page = runTracker(source, { prerendering: true, stored, missing });
+      stored.pagepulse = 'ignore';
+      page.fire('document:prerenderingchange');
+      await nextTick();
+      await page.api.last;
+    }
+
+    expect(await countEvents()).toBe(1);
+  });
+});
+
+describe('missing pages', () => {
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+  });
+
+  it('reports the missing page once and nothing else', async () => {
+    const tracker = runTracker(await loadScript(), { missing: true });
+    expect([await tracker.api.pageview(), await tracker.api.like(2), await tracker.api.last]).toEqual([null, null, null]);
+    tracker.history.pushState({}, '', '/other/');
+    tracker.document.visibilityState = 'hidden';
+    tracker.fire('document:visibilitychange');
+    await vi.waitFor(async () => {
+      const { results } = await env.DB.prepare('SELECT type, slug, path, referrer, visitor_hash FROM events').all();
+      expect(results).toEqual([
+        { type: 'missing', slug: 'missing', path: '/blog/first/', referrer: 'google.com', visitor_hash: null },
+      ]);
+    });
+
+    expect(tracker.requests).toEqual([
+      { url: `${BASE}/api/v1/missing`, body: { site: 'example.com', path: '/blog/first/', referrer: 'https://www.google.com/' } },
+    ]);
+    expect(tracker.beacons).toEqual([]);
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM page_stats').first()).toEqual({ n: 0 });
+  });
+
+  it('waits until a prerendered page is opened, and skips a browser that is ignored', async () => {
+    const source = await loadScript();
+    const tracker = runTracker(source, { missing: true, prerendering: true, auto: 'false' });
+    expect(tracker.requests).toEqual([]);
+    tracker.fire('document:prerenderingchange');
+    await nextTick();
+    expect(tracker.requests).toHaveLength(1);
+
+    const ignored = runTracker(source, { missing: true, stored: { pagepulse: 'ignore' } });
+    await nextTick();
+    expect(ignored.requests).toEqual([]);
   });
 });

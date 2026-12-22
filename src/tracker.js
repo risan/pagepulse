@@ -9,7 +9,7 @@
 
     var site = script.getAttribute('data-site');
     if (!site) {
-      console.warn('cf-analytics: add data-site="your-domain.com" to the script tag');
+      console.warn('cf-analytics: the script tag needs data-site');
       return;
     }
 
@@ -19,28 +19,50 @@
       return Promise.resolve(null);
     };
 
-    if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || /\.local$/.test(host) || navigator.webdriver) {
+    if (/^(localhost|127\.0\.0\.1|\[::1])$|\.local$/.test(host) || navigator.webdriver) {
       window.cfAnalytics = { pageview: none, like: none, stats: none, last: none() };
       return;
     }
 
-    var json = function (request) {
-      return request
+    // The site owner can turn counting off in their own browser. Nothing is stored for other readers.
+    var choice = new URLSearchParams(location.search).get('pagepulse');
+    if (choice !== 'ignore' && choice !== 'count') {
+      choice = null;
+    }
+
+    // Read for each event: the choice can change after a prerendered page was loaded. The choice in
+    // the address counts even when the browser blocks storage.
+    var ignored = function () {
+      try {
+        return (choice || localStorage.getItem('pagepulse')) === 'ignore';
+      } catch (error) {
+      }
+    };
+
+    var json = function (path, init) {
+      return fetch(api + path, init)
         .then(function (response) {
           return response.ok ? response.json() : null;
         })
-        .catch(function () {
-          return null;
-        });
+        .catch(none);
     };
 
-    var post = function (path, body, keepalive) {
-      return json(fetch(api + path, {
+    var write = function (path, body, keepalive) {
+      return json(path, {
         method: 'POST',
         keepalive: !!keepalive,
         headers: { 'Content-Type': 'text/plain' },
         body: JSON.stringify(body),
-      }));
+      });
+    };
+
+    // Not counted: the same answer with the current counters. Without an id, nothing else is sent either.
+    var post = function (path, body, keepalive) {
+      return ignored()
+        ? stats(body.slug).then(function (data) {
+          return data && { ok: true, id: null, views: data.views, likes: data.likes };
+        })
+        : write(path, body, keepalive);
     };
 
     var metaSlug = function () {
@@ -60,48 +82,48 @@
     var scrollTimer = null;
 
     var startClock = function () {
+      visibleSince = null;
       if (document.visibilityState === 'visible') {
         visibleSince = Date.now();
         wasVisible = true;
-      } else {
-        visibleSince = null;
       }
     };
 
     var scrollDepth = function () {
-      var doc = document.documentElement;
-      var body = document.body;
-      var height = Math.max(doc ? doc.scrollHeight || 0 : 0, body ? body.scrollHeight || 0 : 0);
-      var view = window.innerHeight || (doc ? doc.clientHeight || 0 : 0);
+      var doc = document.documentElement || {};
+      var body = document.body || {};
+      var height = Math.max(doc.scrollHeight || 0, body.scrollHeight || 0);
+      var view = window.innerHeight || doc.clientHeight;
       if (!(height > 0 && view > 0)) {
         return null;
       }
 
-      var top = window.scrollY || window.pageYOffset || (doc ? doc.scrollTop || 0 : 0);
+      var top = window.scrollY || doc.scrollTop || 0;
       return Math.min(100, Math.max(0, Math.round(((top + view) / height) * 100)));
     };
 
     var updateScroll = function (force) {
-      try {
-        if (!force && document.visibilityState !== 'visible') {
-          return;
-        }
+      if (!force && document.visibilityState !== 'visible') {
+        return;
+      }
 
-        var depth = scrollDepth();
-        if (depth !== null && (maxScroll === null || depth > maxScroll)) {
-          maxScroll = depth;
-        }
-      } catch (error) {
+      var depth = scrollDepth();
+      if (depth !== null && (maxScroll === null || depth > maxScroll)) {
+        maxScroll = depth;
       }
     };
 
     var send = function (path, payload) {
+      if (ignored()) {
+        return true;
+      }
+
       try {
         if (navigator.sendBeacon) {
           return navigator.sendBeacon(api + path, JSON.stringify(payload));
         }
 
-        post(path, payload, true);
+        write(path, payload, true);
         return true;
       } catch (error) {
         return false;
@@ -150,11 +172,10 @@
         path: location.pathname,
         slug: metaSlug(),
         referrer: referrer || undefined,
-        utm_source: params.get('utm_source') || undefined,
-        utm_medium: params.get('utm_medium') || undefined,
-        utm_campaign: params.get('utm_campaign') || undefined,
-        ref: params.get('ref') || undefined,
       };
+      ['utm_source', 'utm_medium', 'utm_campaign', 'ref'].forEach(function (name) {
+        body[name] = params.get(name) || undefined;
+      });
       var slug = currentSlug();
       if (current) {
         // The router may already have swapped the DOM, so do not sample the previous page here.
@@ -185,17 +206,47 @@
     };
 
     var like = function (count, opts) {
-      var options = opts || {};
-      var body = { site: site, slug: options.slug || metaSlug(), path: location.pathname, count: count || 1 };
-      return post('/api/v1/likes', body, options.keepalive);
+      opts = opts || {};
+      return post('/api/v1/likes', { site: site, slug: opts.slug || metaSlug(), path: location.pathname, count: count || 1 }, opts.keepalive);
     };
 
     var stats = function (slug) {
-      var query = '?site=' + encodeURIComponent(site) + '&slug=' + encodeURIComponent(slug || currentSlug());
-      return json(fetch(api + '/api/v1/stats' + query));
+      return json('/api/v1/stats?' + new URLSearchParams({ site: site, slug: slug || currentSlug() }));
     };
 
     window.cfAnalytics = { pageview: pageview, like: like, stats: stats, last: none() };
+
+    // Resolves at once, or when a prerendered page is opened.
+    var opened = new Promise(function (resolve) {
+      if (document.prerendering) {
+        document.addEventListener('prerenderingchange', resolve, { once: true });
+      } else {
+        resolve();
+      }
+    });
+
+    if (choice) {
+      // Blocked storage must not keep the parameter in the address.
+      opened.then(function () {
+        localStorage.setItem('pagepulse', choice);
+        // From now on another tab can change it.
+        choice = null;
+      }).catch(none).then(function () {
+        var url = new URL(location.href);
+        url.searchParams.delete('pagepulse');
+        history.replaceState(history.state, '', url);
+      }).catch(none);
+    }
+
+    if (script.hasAttribute('data-missing')) {
+      window.cfAnalytics.pageview = window.cfAnalytics.like = none;
+      opened.then(function () {
+        if (!ignored()) {
+          write('/api/v1/missing', { site: site, path: location.pathname, referrer: referrer || undefined }, true);
+        }
+      });
+      return;
+    }
 
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible') {
@@ -280,17 +331,7 @@
     };
     window.addEventListener('popstate', onNavigate);
 
-    if (document.prerendering) {
-      var resolveFirst;
-      window.cfAnalytics.last = new Promise(function (resolve) {
-        resolveFirst = resolve;
-      });
-      document.addEventListener('prerenderingchange', function () {
-        resolveFirst(pageview());
-      }, { once: true });
-    } else {
-      pageview();
-    }
+    window.cfAnalytics.last = opened.then(pageview).catch(none);
   } catch (error) {
   }
 })();

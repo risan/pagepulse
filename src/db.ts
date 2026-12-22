@@ -329,6 +329,27 @@ export async function recordLikeEvent(
   return stats.results[0] as { views: number; likes: number };
 }
 
+/**
+ * `path` is the missing page. `referrer` is the website that linked there, or the page when the link
+ * is on the site itself. The slug is fixed: a missing page has no counter, and its path can clean to
+ * nothing.
+ */
+export async function recordMissingPage(
+  db: D1Database,
+  site: string,
+  path: string,
+  linkedFrom: string,
+  sourceGroup: SourceGroup,
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO events (site, type, slug, path, referrer, source_group)
+      VALUES (?1, 'missing', 'missing', ?2, ?3, ?4)`,
+    )
+    .bind(site, path, linkedFrom, sourceGroup)
+    .run();
+}
+
 // Outbound events use path for the destination. Keep only the originating slug
 // and report dimensions, without copying visitor hashes or touching counters.
 export async function recordOutbound(
@@ -811,6 +832,13 @@ function referrerLabelSql(): string {
   return `CASE ${cases.join(' ')} ELSE COALESCE(referrer, 'other') END`;
 }
 
+// A missing page was reached from a page on the site itself (kept as it is), from a website, or unknown.
+const missingSourceSql = `CASE
+  WHEN referrer IN ('direct', 'other', 'internal') THEN NULL
+  WHEN referrer LIKE '/%' THEN referrer
+  ELSE ${referrerLabelSql()}
+END`;
+
 const taggedView = '(utm_source IS NOT NULL OR utm_medium IS NOT NULL OR utm_campaign IS NOT NULL)';
 
 const readingCounts = `
@@ -1108,6 +1136,13 @@ export async function getBreakdown(
       SELECT slug, path AS destination, COUNT(*) AS clicks, SUM(COUNT(*)) OVER () AS total FROM events
       WHERE ${cohortScope} AND type = 'outbound'${tagged ? ' AND 0' : ''}
       GROUP BY slug, path ORDER BY clicks DESC, slug, path LIMIT ${PAGE_LIST_LIMIT}`),
+    // Stored without a device, country or slug of its own, so no filter can apply. "AND 0" skips the scan.
+    missing: db
+      .prepare(`
+        SELECT path, ${missingSourceSql} AS source, COUNT(*) AS hits, SUM(COUNT(*)) OVER () AS total FROM events
+        WHERE ${inWindow} AND type = 'missing'${page || cohortFiltersApplied ? ' AND 0' : ''}
+        GROUP BY 1, 2 ORDER BY hits DESC, path, source LIMIT ${PAGE_LIST_LIMIT}`)
+      .bind(...currentParams.slice(0, 3)),
     totals: current(totalsSql),
     bounce: current(bounceSql),
     previousTotals: previousWindow(totalsSql),
@@ -1299,6 +1334,9 @@ export async function getBreakdown(
   }
 
   const outbound = rows<Breakdown['outbound'][number] & { total: number }>('outbound');
+  const missing = rows<{ path: string; source: string | null; hits: number; total: number }>(
+    'missing',
+  );
   const channels = rows<{
     channel: SourceGroup;
     views: number;
@@ -1371,6 +1409,8 @@ export async function getBreakdown(
     journeys,
     exits,
     outbound: outbound.map(({ slug, destination, clicks }) => ({ slug, destination, clicks })),
+    missing: missing.map(({ path, source, hits }) => ({ path, source, hits })),
+    missing_hits: missing[0]?.total ?? 0,
     reader_totals: {
       reading_views: engagementRow.reading_views,
       completed_reads: engagementRow.completed_reads,

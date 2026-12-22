@@ -23,7 +23,7 @@ export interface SiteActivity {
   views_24h: number;
 }
 
-export type EventType = 'view' | 'like' | 'outbound';
+export type EventType = 'view' | 'like' | 'outbound' | 'missing';
 export type SourceGroup = 'direct' | 'internal' | 'search' | 'social' | 'ai' | 'campaign' | 'other';
 export type DeviceType = 'desktop' | 'mobile' | 'tablet';
 export type Period = '24h' | '7d' | '30d' | '90d' | '12mo' | 'all' | 'custom';
@@ -173,6 +173,9 @@ export interface Breakdown {
   journeys: { path: string; next_path: string; transitions: number }[];
   exits: { path: string; exits: number; eligible_views: number }[];
   outbound: { slug: string; destination: string; clicks: number }[];
+  /** Visits to the site's 404 page; empty while a page or another filter is on. */
+  missing: { path: string; source: string | null; hits: number }[];
+  missing_hits: number;
   entry_pages: PageBreakdown[];
   channels: {
     channel: SourceGroup;

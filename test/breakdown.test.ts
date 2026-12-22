@@ -17,7 +17,7 @@ const DAY = 24 * HOUR;
 interface Seed {
   ago?: number;
   at?: string;
-  type?: 'view' | 'like' | 'outbound';
+  type?: 'view' | 'like' | 'outbound' | 'missing';
   slug?: string;
   path?: string;
   hash?: string | null;
@@ -490,6 +490,69 @@ describe('GET /dashboard/api/breakdown', () => {
     const excluded = await report(null, { excludePage: 'middle' });
     expect(excluded.journeys).toEqual([]);
     expect(excluded.exits).toEqual(all.exits);
+  });
+
+  it('lists missing pages in every period, also without a view, and never as views', async () => {
+    const post = (referrer?: string, path = '/gone/') =>
+      call(
+        new Request(`${BASE}/api/v1/missing`, {
+          method: 'POST',
+          headers: { Origin: 'https://example.com', 'User-Agent': 'Mozilla/5.0 Chrome/126' },
+          body: JSON.stringify({ site: 'example.com', path, referrer }),
+        })
+      );
+    await post('https://example.com/blog/a/');
+    await post('https://example.com/blog/a/');
+    await post('https://t.co/x');
+    await post(undefined, '/wp-login.php');
+
+    const report = await breakdown('site=example.com&period=7d');
+    expect(report.missing).toEqual([
+      { path: '/gone/', source: '/blog/a/', hits: 2 },
+      { path: '/gone/', source: 'X', hits: 1 },
+      { path: '/wp-login.php', source: null, hits: 1 },
+    ]);
+    expect(report.missing_hits).toBe(4);
+    expect(report.summary).toMatchObject({ views: 0, visitors: 0, pages: 0 });
+    expect([report.pages, report.referrers, report.channels, report.hours]).toEqual([[], [], [], []]);
+
+    for (const filter of ['page=missing', 'device=mobile', 'channel=social']) {
+      expect(await breakdown(`site=example.com&period=7d&${filter}`), filter).toMatchObject({
+        missing: [],
+        missing_hits: 0,
+        summary: { views: 0 },
+      });
+    }
+  });
+
+  it('joins the hosts of one website before it cuts the list, and keeps own pages as they are', async () => {
+    const at = new Date(Date.now() - 60_000).toISOString().slice(0, 19).replace('T', ' ');
+    const hit = (path: string, referrer: string, group = 'social') => ({
+      at,
+      type: 'missing' as const,
+      slug: 'missing',
+      path,
+      referrer,
+      group,
+    });
+    await seed([
+      ...Array.from({ length: 600 }, (_, i) => hit(`/a${String(i).padStart(3, '0')}/`, 't.co')),
+      hit('/z/', 't.co'),
+      hit('/z/', 'x.com'),
+      hit('/y/', '/docs.github.com', 'internal'),
+      hit('/y/', '/docs.github.com', 'internal'),
+      hit('/y/', '/docs.github.com', 'internal'),
+      hit('/y/', 'direct', 'direct'),
+      hit('/y/', 'other', 'other'),
+    ]);
+    const report = await breakdown('site=example.com&period=7d');
+    expect(report.missing.slice(0, 3)).toEqual([
+      { path: '/y/', source: '/docs.github.com', hits: 3 },
+      { path: '/y/', source: null, hits: 2 },
+      { path: '/z/', source: 'X', hits: 2 },
+    ]);
+    expect(report.missing).toHaveLength(50);
+    expect(report.missing_hits).toBe(607);
   });
 
   it('counts outbound clicks by originating page and source without changing other analytics', async () => {
@@ -2071,7 +2134,7 @@ describe('breakdown cache', () => {
   it('puts a version in the cache key so a new JSON shape never meets an old entry', () => {
     const key = breakdownCacheKey(BASE, 'example.com', '7d', null);
 
-    expect(BREAKDOWN_CACHE_VERSION).toBe('v13');
+    expect(BREAKDOWN_CACHE_VERSION).toBe('v14');
     expect(new URL(key.url).pathname).toBe(`/dashboard/api/breakdown/cache/${BREAKDOWN_CACHE_VERSION}`);
   });
 

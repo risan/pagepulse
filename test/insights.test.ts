@@ -56,6 +56,8 @@ function makeData(overrides: Partial<InsightData> = {}): InsightData {
     journeys: [],
     exits: [],
     outbound: [],
+    missing: [],
+    missing_hits: 0,
     pages: [],
     entry_pages: [],
     channels: [],
