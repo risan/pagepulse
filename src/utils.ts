@@ -181,7 +181,8 @@ export function referrerName(host: string): string {
  * utm_source to the links they show, so those are not the site owner's campaigns.
  */
 export function taggedSourceGroup(utmSource: string): SourceGroup {
-  return findKnownReferrer(stripWww(utmSource))?.group === 'ai' ? 'ai' : 'campaign';
+  const host = stripWww(utmSource);
+  return isNormalizedReferrerHost(host) && findKnownReferrer(host)?.group === 'ai' ? 'ai' : 'campaign';
 }
 
 function isNormalizedReferrerHost(host: string): boolean {
@@ -343,9 +344,9 @@ export function isBotOrPrefetch(request: Request): boolean {
     return true;
   }
 
-  // Cubot is a phone brand, not a crawler.
+  // Cubot is a phone brand: "(Linux; Android 13; CUBOT P80)".
   const botRegex =
-    /(?<!cu)bot|crawler|spider|crawling|facebookexternalhit|slurp|bingbot|googlebot|duckduckbot|baiduspider|yandex|semrush|ahrefs|sogou|bytespider|exabot|ia_archiver|mj12bot|petalbot|headless|lighthouse|pingdom|uptimerobot|vercel-screenshot|preview|python-requests|curl|wget|go-http-client/i;
+    /(?<!android[^)]*; cu)bot|crawler|spider|crawling|facebookexternalhit|slurp|bingbot|googlebot|duckduckbot|baiduspider|yandex|semrush|ahrefs|sogou|bytespider|exabot|ia_archiver|mj12bot|petalbot|headless|lighthouse|pingdom|uptimerobot|vercel-screenshot|preview|python-requests|curl|wget|go-http-client/i;
 
   return botRegex.test(ua);
 }

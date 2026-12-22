@@ -107,11 +107,13 @@ const shellError = ref<string | null>(null);
 const dataLoadedAt = ref<number | null>(null);
 const currentTime = ref(Date.now());
 let clockTimer: number | null = null;
-const live = ref<number | null>(null);
+const liveCount = ref<{ url: string; live: number | null } | null>(null);
 const liveSequence = createRequestSequence();
 let liveTimer: number | null = null;
 
 const sitesLocation = computed(() => ({ path: '/dashboard/sites', query: patchQuery(route.query, { view: null }) }));
+// Only the count for the filters in the address, never the one of the report shown before.
+const live = computed(() => (liveCount.value?.url === buildLiveUrl(route.query) ? liveCount.value.live : null));
 const isSitesPage = computed(() => route.path === '/dashboard/sites');
 const isDashboardPage = computed(() => route.path === '/dashboard');
 const currentPeriod = computed(() => normalizedPeriod(route.query));
@@ -272,7 +274,6 @@ async function loadBreakdown(): Promise<void> {
   if (data.value && data.value.site !== activeSite.value?.id) {
     data.value = null;
     dataLoadedAt.value = null;
-    live.value = null;
   }
 
   void loadLive();
@@ -309,15 +310,16 @@ async function loadLive(): Promise<void> {
   }
 
   const request = liveSequence.begin();
+  const url = buildLiveUrl(route.query);
   let count: number | null = null;
   try {
-    count = (await api<{ live: number }>(buildLiveUrl(route.query))).live;
+    count = (await api<{ live: number }>(url)).live;
   } catch {
     // The report shows its own error; here an unknown count is only hidden.
   }
 
   if (liveSequence.isCurrent(request)) {
-    live.value = count;
+    liveCount.value = { url, live: count };
   }
 }
 

@@ -20,6 +20,7 @@ import {
   CHANNEL_LABELS,
   knownReferrerGroupMatchers,
   nextSecond,
+  type PageParam,
   periodWindow,
   type PeriodWindow,
   randomHex,
@@ -356,44 +357,33 @@ interface SqlFilter {
 const NORMALIZED_REFERRER_SQL =
   "lower(CASE WHEN lower(COALESCE(referrer, 'other')) LIKE 'www.%' THEN substr(referrer, 5) ELSE COALESCE(referrer, 'other') END)";
 
-// Rows keep the channel they were stored with, so a referrer that was recognized only later
-// needs its channel corrected when reports read it.
-const APP_SOURCES = ['Google', 'X', 'Reddit', 'LinkedIn', 'Facebook', 'Instagram', 'YouTube'];
-const LATER_SOURCES = ['Yandex', 'daily.dev', 'Substack', 'Hashnode', 'Threads'];
-
+/**
+ * Rows keep the channel they were stored with, but the rules have changed since: version 1 matched
+ * parts of names (it stored chatgpt.com as social), and new sources were added later. So reports
+ * give every known website its present channel. Direct, internal and campaign rows keep theirs.
+ */
 function correctedChannelSql(): string {
-  const cases: string[] = [];
-  const correct = (stored: string, group: SourceGroup, exact: string[], domains: string[]) => {
-    const names = [...exact, ...domains].map((host) => `'${host}'`).join(', ');
-    const matches = [
-      `${NORMALIZED_REFERRER_SQL} IN (${names})`,
-      ...domains.map((domain) => `${NORMALIZED_REFERRER_SQL} LIKE '%.${domain}'`),
-    ];
-    cases.push(`WHEN (${stored}) AND (${matches.join(' OR ')}) THEN '${group}'`);
-  };
+  const matches = ({ exact, domains }: { exact: string[]; domains: string[] }) =>
+    [
+      ...exact.map((host) => `referrer = '${host}'`),
+      ...domains.map((domain) => `'.' || referrer LIKE '%.${domain}'`),
+    ].join(' OR ');
 
-  const known = knownReferrerGroupMatchers();
-  const assistants = known.filter(({ group }) => group === 'ai').map(({ matcher }) => matcher);
+  const known = knownReferrerGroupMatchers().filter(({ matcher }) => matcher.exact.length + matcher.domains.length > 0);
+  const channels = known.map(({ group, matcher }) => `WHEN ${matches(matcher)} THEN '${group}'`).join(' ');
+  const assistants = known
+    .filter(({ group }) => group === 'ai')
+    .map(({ matcher }) => matches(matcher))
+    .join(' OR ');
+
   // Assistants tag links with their own host, and a tagged view without a referrer stores the tag as
-  // its referrer. Such rows were once stored as campaigns.
-  correct(
-    "source_group = 'other' OR (source_group = 'campaign' AND utm_source = referrer)",
-    'ai',
-    assistants.flatMap(({ exact }) => exact),
-    assistants.flatMap(({ domains }) => domains),
-  );
-  // Gemini was once part of Google search.
-  correct("source_group = 'search'", 'ai', [], ['gemini.google.com']);
-
-  for (const { name, group, matcher } of known) {
-    if (LATER_SOURCES.includes(name)) {
-      correct("source_group = 'other'", group, matcher.exact, matcher.domains);
-    } else if (APP_SOURCES.includes(name)) {
-      correct("source_group = 'other'", group, matcher.exact, []);
-    }
-  }
-
-  return `CASE ${cases.join(' ')} ELSE source_group END`;
+  // its referrer. Such views were once campaigns. Their outbound clicks have no utm_source.
+  return `CASE
+    WHEN source_group IN ('other', 'search', 'social') THEN CASE ${channels} ELSE source_group END
+    WHEN source_group = 'campaign' AND COALESCE(utm_source, referrer) = referrer
+      AND referrer NOT GLOB '*[^a-z0-9.-]*' AND (${assistants}) THEN 'ai'
+    ELSE source_group
+  END`;
 }
 
 const EFFECTIVE_SOURCE_GROUP_SQL = correctedChannelSql();
@@ -623,6 +613,15 @@ function toTotals(totals: TotalsRow, bounce: BounceRow): Totals {
   };
 }
 
+/** The same path with its trailing slash added or removed. */
+function otherSlashPath(path: string): string {
+  if (path === '/') {
+    return path;
+  }
+
+  return path.endsWith('/') ? path.slice(0, -1) : `${path}/`;
+}
+
 /**
  * Finds the stored slug for a pasted page path within the current and previous windows,
  * matching with or without a trailing slash.
@@ -633,7 +632,6 @@ export async function resolvePageSlug(
   path: string,
   window: PeriodWindow,
 ): Promise<string | null> {
-  const altPath = path === '/' ? '/' : path.endsWith('/') ? path.slice(0, -1) : `${path}/`;
   const row = await db
     .prepare(
       `SELECT slug FROM events
@@ -641,25 +639,38 @@ export async function resolvePageSlug(
         AND type = 'view' AND path IN (?6, ?7)
       ORDER BY created_at DESC LIMIT 1`,
     )
-    .bind(site, sqlDateTime(window.from), sqlDateTime(window.currentLimit), sqlDateTime(window.previousFrom), sqlDateTime(window.previousLimit), path, altPath)
+    .bind(site, sqlDateTime(window.from), sqlDateTime(window.currentLimit), sqlDateTime(window.previousFrom), sqlDateTime(window.previousLimit), path, otherSlashPath(path))
     .first<{ slug: string }>();
   return row?.slug ?? null;
 }
 
-/** Visitors with a page view in the last five minutes, under the same filters as the report. */
+/**
+ * Visitors with a page view in the last five minutes, under the same filters as the report. A pasted
+ * path matches the stored path, because a page can have its own slug.
+ */
 export async function getLiveVisitors(
   db: D1Database,
   site: string,
   filters: BreakdownFilters,
+  page: PageParam | null = null,
   now: Date = new Date(),
 ): Promise<number> {
-  const filter = breakdownFilter(filters, 4);
+  const filter = breakdownFilter(filters, 7);
   const row = await db
     .prepare(
       `SELECT COUNT(DISTINCT visitor_hash) AS live FROM events
-      WHERE site = ?1 AND created_at >= ?2 AND created_at < ?3 AND type = 'view'${filter.sql}`,
+      WHERE site = ?1 AND created_at >= ?2 AND created_at < ?3 AND type = 'view'
+        AND (?4 IS NULL OR slug = ?4 OR path IN (?5, ?6))${filter.sql}`,
     )
-    .bind(site, sqlDateTime(new Date(now.getTime() - LIVE_WINDOW_MS)), sqlDateTime(nextSecond(now)), ...filter.params)
+    .bind(
+      site,
+      sqlDateTime(new Date(now.getTime() - LIVE_WINDOW_MS)),
+      sqlDateTime(nextSecond(now)),
+      page?.slug ?? null,
+      page?.path ?? null,
+      page?.path ? otherSlashPath(page.path) : null,
+      ...filter.params,
+    )
     .first<{ live: number }>();
   return row?.live ?? 0;
 }

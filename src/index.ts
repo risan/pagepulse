@@ -591,7 +591,7 @@ async function handleLive(url: URL, env: Env): Promise<Response> {
     return adminJson({ error: 'Unknown site' }, 404);
   }
 
-  return adminJson({ live: await getLiveVisitors(env.DB, site.id, filters) });
+  return adminJson({ live: await getLiveVisitors(env.DB, site.id, filters, parsePageParam(url.searchParams.get('page'))) });
 }
 
 async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {

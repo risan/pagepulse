@@ -146,7 +146,15 @@ describe('classifyReferrer', () => {
   it('counts only assistant hosts in utm_source as AI assistants', () => {
     expect(taggedSourceGroup('chatgpt.com')).toBe('ai');
     expect(taggedSourceGroup('www.perplexity.ai')).toBe('ai');
-    for (const source of ['chatgpt', 'newsletter', 'google', 'reddit.com', 'notchatgpt.com']) {
+    for (const source of [
+      'chatgpt',
+      'newsletter',
+      'reddit.com',
+      'notchatgpt.com',
+      'newsletter/chat.chatgpt.com',
+      'promo@news.claude.ai',
+      'my chatgpt.com',
+    ]) {
       expect(taggedSourceGroup(source), source).toBe('campaign');
     }
   });
