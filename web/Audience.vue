@@ -679,7 +679,7 @@ function categoryLabel(key: GroupKey, name: string): string {
 
 <template>
   <section class="audience-section" aria-label="Audience">
-    <div class="audience-geography-grid">
+    <div class="report-grid">
       <figure class="panel audience-card audience-map-card" aria-labelledby="audience-map-title">
         <div class="map-header">
           <div class="audience-card-heading">
@@ -863,16 +863,7 @@ function categoryLabel(key: GroupKey, name: string): string {
   min-width: 0;
 }
 
-.audience-geography-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  align-items: stretch;
-  min-width: 0;
-}
-
 .audience-map-card {
-  grid-column: span 2;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -1073,20 +1064,9 @@ function categoryLabel(key: GroupKey, name: string): string {
   min-width: 0;
 }
 
-@media (max-width: 1100px) {
-  .audience-geography-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 720px) {
-  .audience-geography-grid,
   .audience-breakdown-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .audience-map-card {
-    grid-column: auto;
   }
 }
 

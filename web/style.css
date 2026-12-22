@@ -677,6 +677,29 @@ textarea:focus-visible,
   align-items: start;
 }
 
+.report-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+
+@media (min-width: 760px) {
+  .report-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .report-grid > :first-child {
+    grid-column: span 2;
+  }
+}
+
+@media (min-width: 1101px) {
+  .report-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 .loading-state {
   display: flex;
   min-height: 200px;

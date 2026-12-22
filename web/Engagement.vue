@@ -188,8 +188,8 @@ const periodWords: Record<Breakdown['period'], string> = {
 
 <template>
   <section class="engagement-section" aria-label="Engagement">
-    <div class="engagement-grid">
-      <section class="panel engagement-card arrival-card" aria-labelledby="arrival-title">
+    <div class="report-grid">
+      <section class="panel engagement-card" aria-labelledby="arrival-title">
         <header class="chart-heading">
           <div>
             <h2 class="section-title" id="arrival-title">
@@ -383,13 +383,6 @@ const periodWords: Record<Breakdown['period'], string> = {
 .engagement-description,
 .engagement-caption {
   font-size: 12px;
-}
-
-.engagement-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  align-items: stretch;
 }
 
 .engagement-card {
@@ -607,25 +600,7 @@ const periodWords: Record<Breakdown['period'], string> = {
   background: var(--chart);
 }
 
-@media (min-width: 760px) {
-  .engagement-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .arrival-card {
-    grid-column: 1 / -1;
-  }
-}
-
 @media (min-width: 1280px) {
-  .engagement-grid {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
-  }
-
-  .arrival-card {
-    grid-column: auto;
-  }
-
   .heatmap-table {
     min-width: 0;
   }
