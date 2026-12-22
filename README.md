@@ -62,24 +62,25 @@ within that time may return the cached snapshot. The response includes its creat
      cannot skip a column that already exists.
    - **Upgrading from v2**: paste [`migrations/0003_scroll_and_slug_index.sql`](./migrations/0003_scroll_and_slug_index.sql)
      and click **Execute** **once**, **before** deploying. It adds the `scroll_depth` column and
-     the `idx_events_site_slug_time` index for single-page breakdowns. Then do the next step too.
    - **Upgrading from a version before December 23, 2026**: paste
      [`migrations/0004_sites.sql`](./migrations/0004_sites.sql) and click **Execute** **once**,
      **before** deploying. It adds the columns for the public list and for removed sites.
 
      Page ids now keep symbols such as `.`, `+` and `@`, so a page like `/v1.2/` moves from the
-     counter `v12` to a new one, `v1.2`. This query lists the affected addresses. No rows means
-     there is nothing to do:
+     counter `v12` to a new one, `v1.2`. This query lists the page ids that may change, with every
+     address they counted. No rows means there is nothing to do:
 
      ```sql
-     SELECT site, slug, path, COUNT(*) AS events FROM events
-     WHERE type IN ('view', 'like') AND path GLOB '*[^a-zA-Z0-9_/%-]*'
-     GROUP BY site, slug, path;
+     SELECT site, slug, GROUP_CONCAT(DISTINCT path) AS paths, COUNT(*) AS events FROM events
+     WHERE type IN ('view', 'like')
+     GROUP BY site, slug HAVING MAX(path GLOB '*[^a-zA-Z0-9_/%-]*') = 1;
      ```
 
-     To keep the old count of a listed page, change its `slug` in both `page_stats` and `events` to
-     the new id right after deploying. Leave a counter that two pages shared. A page id that you set
-     yourself with such a symbol is not in this list; check those by hand.
+     If a listed id has only one address and that address gets a new id, you can keep its count:
+     right after deploying, change its `slug` in `events` and `page_stats`, adding the numbers
+     together if the new id already has a row. Rolling back needs the reverse. Leave an id that
+     several pages shared, and one you set yourself without a symbol. An id that you set yourself
+     with a symbol may be missing from this list; check those by hand.
 
 Put the database ID in `wrangler.jsonc` (`d1_databases[0].database_id`).
 
