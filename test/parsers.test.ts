@@ -7,6 +7,7 @@ import {
   parsePageParam,
   parseReferrerFilter,
   parseUserAgent,
+  sanitizePath,
   sanitizeSlug,
   slugFromPath,
   referrerHostMatcher,
@@ -378,13 +379,25 @@ describe('page IDs', () => {
   });
 
   it('gives a raw path the ID of the form that browsers send', () => {
-    for (const path of ['/日本語/', '/東京 駅/', '/Привет/', '/naïve{x}/', '/👋🏽/', '/' + '日'.repeat(120) + '/']) {
-      expect(slugFromPath(path), path).toBe(slugFromPath(new URL(path, 'https://example.com').pathname));
+    for (const path of [
+      '/日本語/',
+      '/東京 駅/',
+      '/Привет/',
+      '/naïve{x}^/',
+      '/日\u3000',
+      '/👋🏽/',
+      '/' + '日'.repeat(300) + '/',
+      '/' + '日'.repeat(14) + '/'.repeat(129) + 'x',
+    ]) {
+      const sent = new URL(path, 'https://example.com').pathname;
+      expect(sanitizePath(path), path).toBe(sanitizePath(sent));
+      expect(slugFromPath(sanitizePath(path)!), path).toBe(slugFromPath(sanitizePath(sent)!));
+      expect(parsePageParam(path), path).toEqual(parsePageParam(sent));
     }
   });
 
   it('accepts half an emoji, which a cut can leave behind', () => {
-    expect(slugFromPath('/post-\ud83d')).toBe('post-efbfbd');
+    expect(slugFromPath(sanitizePath('/post-\ud83d')!)).toBe('post-efbfbd');
     expect(sanitizeSlug('post-\ud83d')).toBe('post-efbfbd');
   });
 

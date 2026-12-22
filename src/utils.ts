@@ -360,7 +360,7 @@ export function sanitizeString(val: unknown, maxLen: number = 256): string {
 }
 
 const NON_ASCII = /[^\u0000-\u007f]+/g;
-const ESCAPED_IN_PATHS = /(?:[^\u0000-\u007f]|[ "<>{}`])+/g;
+const ESCAPED_IN_PATHS = /(?:[^\u0000-\u007f]|[ "<>{}^`])+/g;
 
 /**
  * The stored page ID. Changing what this returns for an address moves that page to a new counter.
@@ -385,30 +385,32 @@ export function sanitizeSlug(val: unknown): string {
 }
 
 /**
- * A page path: must start with "/", loses its query and fragment, control characters, and is cut to 256.
+ * Gives a path the form browsers send: without query, fragment and control characters, and escaped.
+ * Escaping comes before the cut, so a raw path and its escaped form always end up the same.
  */
+function cleanPath(raw: string): string {
+  return raw
+    .replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '')
+    .split(/[?#]/)[0]
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .toWellFormed()
+    .replace(ESCAPED_IN_PATHS, encodeURIComponent)
+    .slice(0, 256);
+}
+
+/** A page path, or null when it does not start with "/". */
 export function sanitizePath(val: unknown): string | null {
   if (typeof val !== 'string') {
     return null;
   }
 
-  const path = val
-    .trim()
-    .split(/[?#]/)[0]
-    .replace(/[\u0000-\u001f\u007f]/g, '')
-    .slice(0, 256);
-  if (!path.startsWith('/')) {
-    return null;
-  }
-
-  return path;
+  const path = cleanPath(val);
+  return path.startsWith('/') ? path : null;
 }
 
 export function slugFromPath(path: string): string {
   const trimmed = path.replace(/^\/+|\/+$/g, '');
-  // Browsers send paths already escaped; other clients may not.
-  const escaped = trimmed.toWellFormed().replace(ESCAPED_IN_PATHS, encodeURIComponent);
-  return sanitizeSlug(escaped === '' ? 'index' : escaped);
+  return sanitizeSlug(trimmed === '' ? 'index' : trimmed);
 }
 
 export interface PageParam {
@@ -434,29 +436,22 @@ export function parsePageParam(raw: string | null): PageParam | null {
     return exact && exact === sanitizeSlug(exact) ? { slug: exact, path: null } : null;
   }
 
-  let candidate = trimmed;
-  let wasUrl = false;
+  let path = trimmed.startsWith('/') ? raw : null;
   if (/^https?:\/\//i.test(trimmed)) {
     try {
-      candidate = new URL(trimmed).pathname;
-      wasUrl = true;
+      path = new URL(trimmed).pathname;
     } catch {
       return null;
     }
   }
 
-  const cleaned = candidate
-    .split(/[?#]/)[0]
-    .replace(/[\u0000-\u001f\u007f]/g, '')
-    .slice(0, 256);
-
-  if (wasUrl || cleaned.startsWith('/')) {
-    const normalizedPath = `/${cleaned.replace(/^\/+/, '')}`;
+  if (path !== null) {
+    const normalizedPath = `/${cleanPath(path).replace(/^\/+/, '')}`;
     const slug = slugFromPath(normalizedPath);
     return slug ? { slug, path: normalizedPath } : null;
   }
 
-  const slug = sanitizeSlug(cleaned).replace(/^\/+|\/+$/g, '');
+  const slug = sanitizeSlug(trimmed.split(/[?#]/)[0]).replace(/^\/+|\/+$/g, '');
   return slug ? { slug, path: null } : null;
 }
 

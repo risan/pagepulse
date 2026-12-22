@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { env } from 'cloudflare:test';
 import { loadDailySalt } from '../src/db';
 import { call, resetDb } from './helpers';
@@ -332,12 +332,42 @@ describe('POST /api/v1/likes', () => {
 
   it('keeps the limit when requests arrive together', async () => {
     const ip = freshIp();
-    await Promise.all(
+    const responses = await Promise.all(
       Array.from({ length: 12 }, () => post('/api/v1/likes', { site: 'example.com', slug: 'post', count: 3 }, { ip })),
     );
+    const bodies = await Promise.all(responses.map((response) => response.json<{ likes: number }>()));
 
+    expect(responses.every(({ status }) => status === 200)).toBe(true);
+    expect(bodies.map(({ likes }) => likes).sort((a, b) => a - b)).toEqual([3, 6, 9, ...Array(9).fill(10)]);
+    expect((await events()).map((row) => row.value)).toEqual([3, 3, 3, 1]);
     expect(await pageStat('post')).toEqual({ views: 0, likes: 10 });
-    expect((await events()).reduce((sum, row) => sum + Number(row.value), 0)).toBe(10);
+  });
+
+  it('gives the same visitor new likes on the next UTC day', async () => {
+    const ip = freshIp();
+    const like = async () => {
+      const response = await post('/api/v1/likes', { site: 'example.com', slug: 'post', count: 10 }, { ip });
+      return (await response.json<{ likes: number }>()).likes;
+    };
+
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2030-01-01T12:00:00Z') });
+    try {
+      expect(await like()).toBe(10);
+      expect(await like()).toBe(10);
+      vi.setSystemTime(new Date('2030-01-02T00:00:01Z'));
+      expect(await like()).toBe(20);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('counts one like when the count is not a number', async () => {
+    for (const count of [{ toString: null }, [{ toString: null }], 'many', null, true]) {
+      const response = await post('/api/v1/likes', { site: 'example.com', slug: 'post', count }, { ip: freshIp() });
+      expect(response.status, JSON.stringify(count)).toBe(200);
+    }
+
+    expect(await pageStat('post')).toEqual({ views: 0, likes: 5 });
   });
 
   it('clamps the count to 1..10 and derives the slug from the path', async () => {

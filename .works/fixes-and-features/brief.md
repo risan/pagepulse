@@ -48,8 +48,9 @@ Slice 3, sites and popular posts (migration 0004)
 Slice 4, reader signals
 - AC13 `?pagepulse=ignore` on the site turns counting off for that browser and `?pagepulse=count`
   turns it on again, for views, reading time, outbound clicks and likes. The parameter is removed from the address. Counters still display. Nothing is
-  stored for other readers. Sites offers both links; they ship with slice 5, so every browser has the
-  new tracker by then (the old one may stay cached for an hour).
+  stored for other readers. Sites offers both links; they ship with slice 5, which
+  goes live at least an hour after slice 4 and the blogs' own changes, because browsers may keep the
+  old tracker that long.
 - AC14 A page whose script tag has `data-missing` reports a missing page once and is not counted as
   a view. The dashboard lists missing paths with the linking website or own page, also in a period
   without any view. Page views and counters do not change.
@@ -73,7 +74,7 @@ Slice 5, email (migration 0005)
 
 - Page IDs (AC7): also allow `.`, `~`, `+`, `@`, `!`, `$`, `&`, `'`, `(`, `)`, `*`, `;` and `=`. Comma
   and colon stay dropped: the batch stats API splits on commas and the dashboard uses `slug:`.
-  Order: in a path, percent-encode what a browser encodes (non-ASCII, space, `"<>{}` and backtick);
+  Order: in a path, percent-encode what a browser encodes (non-ASCII, space, `"<>{}^` and backtick);
   in an explicit slug only non-ASCII, so its spaces stay dropped as today. Broken surrogate pairs are
   replaced first, so encoding cannot throw. Then cut at 128, drop the rest, lowercase. An explicit
   slug is lowercased before the encoding, as the tracker does when it reads counters. (agent)
@@ -81,7 +82,8 @@ Slice 5, email (migration 0005)
   ID changes. None of the sitemap paths of either blog (110 and 172) has such a character, and
   risanb.com's explicit slugs are the last part of those paths. If the query finds a page, its
   counter and events are moved, not copied, to the new ID with the owner's yes; a counter that mixes
-  two pages stays where it is.
+  two pages stays where it is. A move happens right after the deploy, and a rollback would need it
+  reversed. Without affected pages none of this applies.
 - Likes (AC8): 10 per visitor, page and day (user accepted). One D1 batch, which runs as a
   transaction: first the counter upsert adds `MAX(0, MIN(count, 10 - used))`, then the event insert
   applies the same expression and skips zero. `used` is `COALESCE(SUM(value), 0)` over the `like`
@@ -137,4 +139,4 @@ Slice 5, email (migration 0005)
 4. pagepulse, `feat/reader-signals`: AC13-AC15 (after: 3). Then risanb.com: its 404 page adds
    `data-missing`, and its like button respects the ignore setting. The 404 page of blog.risanb.com
    counts as a normal view today; it gets both attributes too.
-5. pagepulse, `feat/email-reports`: AC16-AC19 (after: 3)
+5. pagepulse, `feat/email-reports`: AC16-AC19 and the AC13 links (after: 4 live for an hour)
