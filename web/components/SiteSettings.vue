@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { api } from '../api';
 import type { Site } from '../../src/types';
 import ReportDialog from './ReportDialog.vue';
@@ -10,8 +10,22 @@ const props = defineProps<{
   onChanged: () => Promise<void>;
 }>();
 const emit = defineEmits<{ close: [] }>();
-const name = ref(props.site.name);
-const popular = ref(props.site.popular === 1);
+// What the owner touched here is what gets sent, even when it looks the same as the last known state:
+// that state can be old, and another tab may have changed the rest.
+const editedName = ref<string>();
+const editedPopular = ref<boolean>();
+const name = computed({
+  get: () => editedName.value ?? props.site.name,
+  set: (value) => {
+    editedName.value = value;
+  },
+});
+const popular = computed({
+  get: () => editedPopular.value ?? props.site.popular === 1,
+  set: (value) => {
+    editedPopular.value = value;
+  },
+});
 const removing = ref(false);
 const typedDomain = ref('');
 const busy = ref(false);
@@ -41,24 +55,19 @@ async function send(method: string, body: object): Promise<void> {
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : 'Could not save this change. Try again.';
     // The change can be saved even though its answer was lost.
-    void props.onChanged();
+    void props.onChanged().catch(() => {});
   } finally {
     busy.value = false;
   }
 }
 
 async function save() {
-  // Only what changed here: another tab may have changed the rest since.
-  const changes = {
-    name: name.value === props.site.name ? undefined : name.value,
-    popular: popular.value === (props.site.popular === 1) ? undefined : popular.value,
-  };
-  if (changes.name === undefined && changes.popular === undefined) {
+  if (editedName.value === undefined && editedPopular.value === undefined) {
     emit('close');
     return;
   }
 
-  await send('PATCH', changes);
+  await send('PATCH', { name: editedName.value, popular: editedPopular.value });
 }
 
 async function remove() {
