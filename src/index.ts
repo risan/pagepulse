@@ -1,7 +1,10 @@
+import { dateRangeError, localDate } from './report-dates';
 import { breakdownCacheKey } from './cache';
 import type { Env, Period, Site } from './types';
 import {
   CORS_HEADERS,
+  bucketBounds,
+  periodWindow,
   classifyReferrer,
   escapeHtml,
   hashVisitor,
@@ -25,6 +28,7 @@ import {
 import {
   findSite,
   getBreakdown,
+  getBucketDetails,
   getBatchPageStats,
   getDailySalt,
   getPageStats,
@@ -447,6 +451,7 @@ async function handleAddSite(request: Request, env: Env, url: URL): Promise<Resp
 
 // Breakdowns are cached per data center to save D1 reads when the dashboard is reloaded.
 const BREAKDOWN_CACHE_SECONDS: Record<Period, number> = {
+  custom: 60,
   '24h': 60,
   '7d': 60,
   '30d': 600,
@@ -473,6 +478,18 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
   const tzOffset = parseTzOffset(url.searchParams.get('tz'));
   if (tzOffset === null) {
     return adminJson({ error: 'Unknown time zone' }, 400);
+  }
+
+  const now = new Date();
+  const dates = period === 'custom' ? {
+    from: url.searchParams.get('from') ?? '',
+    to: url.searchParams.get('to') ?? '',
+  } : undefined;
+  if (dates) {
+    const error = dateRangeError(dates, localDate(now, tzOffset));
+    if (error) {
+      return adminJson({ error }, 400);
+    }
   }
 
   const channel = parseChannelFilter(url.searchParams.get('channel'));
@@ -570,8 +587,9 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
 
   const pageParam = parsePageParam(url.searchParams.get('page'));
   const cachePage = pageParam ? (pageParam.path ?? pageParam.slug) : null;
-  const cache = typeof caches === 'undefined' ? null : caches.default;
-  const cacheKey = breakdownCacheKey(url.origin, siteParam, period, cachePage, tzOffset, filters);
+  const bucket = url.searchParams.get('bucket');
+  const cache = bucket !== null || typeof caches === 'undefined' ? null : caches.default;
+  const cacheKey = breakdownCacheKey(url.origin, siteParam, period, cachePage, tzOffset, filters, dates);
   const cached = await cache?.match(cacheKey);
   if (cached) {
     return breakdownResponse(cached.body);
@@ -582,13 +600,21 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
     return adminJson({ error: 'Unknown site' }, 404);
   }
 
-  const now = new Date();
-  let page = pageParam?.slug ?? null;
-  if (pageParam?.path) {
-    page = (await resolvePageSlug(env.DB, site.id, period, pageParam.path, now, tzOffset)) ?? pageParam.slug;
+  const bounds = bucket === null ? null : bucketBounds(periodWindow(period, now, tzOffset, dates), bucket, tzOffset);
+  if (bucket !== null && !bounds) {
+    return adminJson({ error: 'This interval is outside the current report. Refresh the report and select a point again.' }, 400);
   }
 
-  const body = JSON.stringify(await getBreakdown(env.DB, site.id, period, page, now, tzOffset, filters));
+  let page = pageParam?.slug ?? null;
+  if (pageParam?.path) {
+    page = (await resolvePageSlug(env.DB, site.id, period, pageParam.path, now, tzOffset, dates)) ?? pageParam.slug;
+  }
+
+  if (bounds) {
+    return adminJson(await getBucketDetails(env.DB, site.id, bounds, page, filters));
+  }
+
+  const body = JSON.stringify(await getBreakdown(env.DB, site.id, period, page, now, tzOffset, filters, dates));
   if (cache) {
     const entry = new Response(body, {
       headers: {

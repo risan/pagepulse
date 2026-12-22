@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parsePeriod, parseTzOffset, periodWindow } from '../src/utils';
+import { bucketBounds, parsePeriod, parseTzOffset, periodWindow } from '../src/utils';
 
 describe('parsePeriod', () => {
   it('accepts the all-time period', () => {
@@ -107,5 +107,39 @@ describe('periodWindow with a time zone', () => {
 
     expect(window.buckets[window.buckets.length - 1]).toBe('2027-01');
     expect(window.previousBuckets).toEqual([]);
+  });
+});
+
+describe('custom date windows', () => {
+  const now = new Date('2026-03-02T19:37:00Z');
+  it('includes both endpoints and compares the same number of local dates across leap day', () => {
+    const window = periodWindow('custom', now, 330, {from:'2024-02-29',to:'2024-03-01'});
+    expect(window.from.toISOString()).toBe('2024-02-28T18:30:00.000Z');
+    expect(window.end.toISOString()).toBe('2024-03-01T18:30:00.000Z');
+    expect(window.buckets).toEqual(['2024-02-29','2024-03-01']);
+    expect(window.previousBuckets).toEqual(['2024-02-27','2024-02-28']);
+  });
+
+  it('shows hourly data for a single local day and stops at the current hour today', () => {
+    const past = periodWindow('custom', now, -300, {from:'2026-03-01',to:'2026-03-01'});
+    expect(past.granularity).toBe('hour');
+    expect(past.buckets).toHaveLength(24);
+    expect(past.previousBuckets[0]).toBe('2026-02-28 00:00');
+    const today = periodWindow('custom', now, 330, {from:'2026-03-03',to:'2026-03-03'});
+    expect(today.buckets).toEqual(['2026-03-03 00:00','2026-03-03 01:00']);
+    expect(today.previousBuckets[0]).toBe('2026-03-02 00:00');
+  });
+});
+
+describe('chart intervals', () => {
+  it('converts local calendar months and partial boundaries to UTC', () => {
+    const now = new Date('2026-03-12T00:00:00Z');
+    const window = periodWindow('all', now, -300);
+    expect(bucketBounds(window,'2026-02',-300)).toEqual({
+      from: new Date('2026-02-01T05:00:00Z'), end:new Date('2026-03-01T05:00:00Z')
+    });
+    expect(bucketBounds(window,'2026-03',-300)?.end).toEqual(now);
+    expect(bucketBounds(window,'1969-12',-300)?.from).toEqual(new Date(0));
+    expect(bucketBounds(window,'2026-04',-300)).toBeNull();
   });
 });

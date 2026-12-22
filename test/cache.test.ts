@@ -4,7 +4,7 @@ import { BREAKDOWN_CACHE_VERSION, breakdownCacheKey } from '../src/cache';
 const ORIGIN = 'https://stats.example.com';
 
 describe('breakdown cache key', () => {
-  it('uses v10 and includes every positive and exclusion filter', () => {
+  it('uses v11 and includes every positive and exclusion filter', () => {
     const key = breakdownCacheKey(ORIGIN, 'example.com', 'all', 'post', 420, {
       channel: 'social',
       referrer: 'Hacker News',
@@ -24,8 +24,8 @@ describe('breakdown cache key', () => {
     });
     const url = new URL(key.url);
 
-    expect(BREAKDOWN_CACHE_VERSION).toBe('v10');
-    expect(url.pathname).toBe('/dashboard/api/breakdown/cache/v10');
+    expect(BREAKDOWN_CACHE_VERSION).toBe('v11');
+    expect(url.pathname).toBe('/dashboard/api/breakdown/cache/v11');
     expect(url.searchParams.get('channel')).toBe('social');
     expect(url.searchParams.get('referrer')).toBe('Hacker News');
     expect(url.searchParams.get('device')).toBe('mobile');
@@ -92,4 +92,10 @@ describe('breakdown cache key', () => {
       ]).size,
     ).toBe(17);
   });
+});
+
+it('isolates custom report ranges', () => {
+  const key = (from: string, to: string) => breakdownCacheKey(ORIGIN, 'example.com', 'custom', null, 0, {}, {from, to}).url;
+  expect(key('2025-01-01','2025-01-02')).not.toBe(key('2025-01-02','2025-01-02'));
+  expect(key('2025-01-01','2025-01-02')).not.toBe(key('2025-01-01','2025-01-03'));
 });

@@ -11,6 +11,7 @@ import {
   InfoIcon,
 } from '@lucide/vue';
 import type { Breakdown, Granularity, Insight, SeriesPoint } from '../src/types';
+import BucketDetails from './components/BucketDetails.vue';
 import CardHelp from './components/CardHelp.vue';
 import ViewDataButton from './components/ViewDataButton.vue';
 import ChartDataDialog from './components/ChartDataDialog.vue';
@@ -26,6 +27,7 @@ import {
 
 const props = defineProps<{
   data: Breakdown;
+  loading: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -37,6 +39,8 @@ const integerFormat = new Intl.NumberFormat('en-US');
 const chartHost = ref<HTMLElement | null>(null);
 const chartSvg = ref<SVGSVGElement | null>(null);
 const chartWidth = ref(680);
+const ongoing = computed(() => props.data.range.to === props.data.generated_at);
+const selectedIndex = ref<number | null>(null);
 const activeIndex = ref<number | null>(null);
 const showPrevious = ref(true);
 const tableOpen = ref(false);
@@ -101,7 +105,7 @@ const chartModel = computed(() => {
   const stepX = count > 1 ? plotWidth / (count - 1) : 0;
   const x = (index: number): number => (count > 1 ? margin.left + stepX * index : margin.left + plotWidth / 2);
   const y = (value: number): number => margin.top + plotHeight - (value / scale.max) * plotHeight;
-  const solidEnd = count > 1 ? lastIndex - 1 : lastIndex;
+  const solidEnd = ongoing.value && count > 1 ? lastIndex - 1 : lastIndex;
   const labelEvery = Math.max(1, Math.ceil(count / Math.max(2, Math.floor(plotWidth / 74))));
 
   const labels: Array<{ x: number; label: string; anchor: 'start' | 'middle' | 'end' }> = [];
@@ -192,7 +196,7 @@ const chartModel = computed(() => {
     labels,
     currentPath: pathFor(currentValues, x, y, 0, solidEnd),
     previousPath: previousVisible.value ? pathFor(previousValues, x, y, 0, lastIndex) : '',
-    partialPath: count > 1 ? pathFor(currentValues, x, y, lastIndex - 1, lastIndex) : '',
+    partialPath: ongoing.value && count > 1 ? pathFor(currentValues, x, y, lastIndex - 1, lastIndex) : '',
     areaPath: areaFor(currentValues, x, y, margin.top + plotHeight),
     dots,
     previousDots,
@@ -251,7 +255,7 @@ const chartDialogTitle = computed(() => `${metricDefinition.value.label} per ${g
 const chartFileName = computed(() => `overview-${metric.value}-${props.data.period}`);
 const chartAccessibleLabel = computed(() => {
   const comparison = previousVisible.value ? `, compared with the ${periodWords[props.data.period].before}` : '';
-  return `${metricDefinition.value.label} per ${granularity.value}, ${periodPhrase.value}${comparison}. Use the left and right arrow keys to read each value, or open the data table.`;
+  return `${metricDefinition.value.label} per ${granularity.value}, ${periodPhrase.value}${comparison}. Use the arrow keys to read each value. Press Enter for top pages and sources.`;
 });
 
 const activeSummary = computed(() => {
@@ -273,7 +277,7 @@ const activeSummary = computed(() => {
 
 const activeDelta = computed(() => {
   const active = activePoint.value;
-  if (!active || !active.previousPoint || active.index === currentSeries.value.length - 1) {
+  if (!active || !active.previousPoint || (ongoing.value && active.index === currentSeries.value.length - 1)) {
     return null;
   }
 
@@ -321,7 +325,8 @@ watch(
   { immediate: true },
 );
 
-watch([metric, () => props.data, previousVisible], () => {
+watch([metric, () => props.data, () => props.loading, previousVisible], () => {
+  selectedIndex.value = null;
   activeIndex.value = null;
 });
 
@@ -343,7 +348,34 @@ onBeforeUnmount(() => {
   resizeObserver?.disconnect();
 });
 
-function onPointerMove(event: PointerEvent): void {
+function selectFromPointer(event: MouseEvent): void {
+  if (props.loading) {
+    return;
+  }
+
+  onPointerMove(event);
+  selectedIndex.value = activeIndex.value;
+}
+
+const detail = computed(() => {
+  if (selectedIndex.value === null || props.loading) {
+    return null;
+  }
+
+  const point = currentSeries.value[selectedIndex.value];
+  const previous = previousSeries.value[selectedIndex.value];
+  return point
+    ? {
+        bucket: point.bucket,
+        title: bucketLong(point.bucket, granularity.value),
+        previous: previous
+          ? { label: bucketLong(previous.bucket, granularity.value), views: previous.views }
+          : undefined,
+      }
+    : null;
+});
+
+function onPointerMove(event: MouseEvent): void {
   const element = chartSvg.value;
   if (!element || currentSeries.value.length === 0) {
     return;
@@ -361,6 +393,12 @@ function onPointerMove(event: PointerEvent): void {
 
 function onChartKeydown(event: KeyboardEvent): void {
   if (currentSeries.value.length === 0) {
+    return;
+  }
+
+  if (event.key === 'Enter' && !props.loading) {
+    event.preventDefault();
+    selectedIndex.value = activeIndex.value ?? 0;
     return;
   }
 
@@ -595,6 +633,7 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
   '30d': { now: 'last 30 days', before: 'previous 30 days' },
   '90d': { now: 'last 90 days', before: 'previous 90 days' },
   '12mo': { now: 'last 12 months', before: 'previous 12 months' },
+  custom: { now: 'selected range', before: 'previous period' },
   all: { now: 'all time', before: 'previous period' },
 };
 </script>
@@ -640,6 +679,8 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
               tabindex="0"
               :aria-label="chartAccessibleLabel"
               @pointermove="onPointerMove"
+              @click="selectFromPointer"
+              aria-haspopup="dialog"
               @pointerleave="clearActivePoint"
               @focus="activeIndex ??= 0"
               @keydown="onChartKeydown"
@@ -786,7 +827,7 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
             >
               <p class="chart-tooltip-date">
                 {{ bucketLong(activePoint.point.bucket, granularity)
-                }}{{ activePoint.index === currentSeries.length - 1 ? ' · so far' : '' }}
+                }}{{ ongoing && activePoint.index === currentSeries.length - 1 ? ' · so far' : '' }}
               </p>
               <div class="mt-2 flex items-center justify-between gap-3">
                 <span>{{ metricDefinition.label }}</span>
@@ -831,9 +872,19 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
           </div>
 
           <p class="chart-caption">
-            The dashed end is the current {{ granularity }}, still in progress. Use the chart arrows to inspect each
-            bucket.
+            <span v-if="chartModel.partialPath">The dashed end is the current {{ granularity }} in progress. </span>
+            Select a point or use the arrow keys and Enter to see top pages and sources.
           </p>
+          <BucketDetails
+            v-if="detail"
+            v-bind="detail"
+            :offset="data.tz_offset"
+            @close="selectedIndex = null"
+            @page="
+              selectedIndex = null;
+              emit('filter', { page: $event, excludePage: null });
+            "
+          />
         </div>
       </section>
 
@@ -971,6 +1022,7 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
 }
 
 .chart-canvas {
+  cursor: pointer;
   display: block;
   width: 100%;
   height: auto;

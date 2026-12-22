@@ -184,6 +184,7 @@ const periodWords: Record<Breakdown['period'], string> = {
   '90d': 'last 90 days',
   '12mo': 'last 12 months',
   all: 'all time',
+  custom: 'selected range',
 };
 </script>
 

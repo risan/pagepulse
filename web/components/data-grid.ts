@@ -5,6 +5,7 @@ export interface GridColumn<TData extends RowData> {
   id: string;
   label: string;
   value: (row: TData) => string | number | null | undefined;
+  changeHint?: (row: TData) => string | undefined;
   format?: (value: unknown) => string;
   searchValue?: (row: TData) => string;
   align?: 'start' | 'end';

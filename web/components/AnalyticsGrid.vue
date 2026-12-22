@@ -14,6 +14,7 @@ import type { ColumnDef, FilterFn, RowData } from '@tanstack/vue-table';
 import { computed, ref, watch } from 'vue';
 import { ArrowDownIcon, ArrowUpIcon, SearchIcon, XIcon } from '@lucide/vue';
 import { displayCellValue, fuzzyMatches, type GridColumn, type GridSort } from './data-grid';
+import ViewChange from './ViewChange.vue';
 import GridPager from './GridPager.vue';
 
 const props = withDefaults(
@@ -37,6 +38,7 @@ const props = withDefaults(
 );
 
 interface GridColumnMeta {
+  changeHint?: GridColumn<TData>['changeHint'];
   format?: GridColumn<TData>['format'];
   align?: 'start' | 'end';
   width?: string;
@@ -62,7 +64,13 @@ const columns = computed<ColumnDef<typeof tableFeaturesConfig, TData>[]>(() =>
     enableSorting: column.sortable !== false,
     sortDescFirst: true,
     sortUndefined: 'last',
-    meta: { format: column.format, align: column.align, width: column.width, label: column.label },
+    meta: {
+      changeHint: column.changeHint,
+      format: column.format,
+      align: column.align,
+      width: column.width,
+      label: column.label,
+    },
   })),
 );
 
@@ -285,7 +293,15 @@ function toggleMobileSortDirection(): void {
             "
           >
             <slot :name="`cell-${cell.column.id}`" :row="row.original" :value="cell.getValue()">
-              {{ (cell.column.columnDef.meta?.format ?? displayCellValue)(cell.getValue()) }}
+              <ViewChange
+                v-if="cell.column.columnDef.meta?.changeHint"
+                :value="cell.getValue()"
+                :hint="cell.column.columnDef.meta.changeHint(row.original)"
+                :text="(cell.column.columnDef.meta.format ?? displayCellValue)(cell.getValue())"
+              />
+              <template v-else>{{
+                (cell.column.columnDef.meta?.format ?? displayCellValue)(cell.getValue())
+              }}</template>
             </slot>
           </div>
         </div>

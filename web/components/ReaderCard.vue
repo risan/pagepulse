@@ -9,6 +9,7 @@ import type { GridColumn } from './data-grid';
 const props = defineProps<{
   id: string;
   title: string;
+  detailTitle?: string;
   icon: Component;
   help: string;
   headline: string;
@@ -43,6 +44,7 @@ watch(
       </div>
     </header>
     <p class="headline"><strong>{{ headline }}</strong> {{ caption }}</p>
+    <slot name="controls" />
     <template v-if="rows.length">
       <slot name="head" />
       <ol :start="page * pageSize + 1">
@@ -63,8 +65,8 @@ watch(
 
     <GridDataDialog
       v-if="expanded"
-      :title="title"
-      :file-name="id + '-' + period"
+      :title="detailTitle ?? title"
+      :file-name="(detailTitle ?? id) + '-' + period"
       :columns="columns"
       :rows="rows"
       :scope="help"

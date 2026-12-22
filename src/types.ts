@@ -18,7 +18,7 @@ export interface Site {
 export type EventType = 'view' | 'like' | 'outbound';
 export type SourceGroup = 'direct' | 'internal' | 'search' | 'social' | 'ai' | 'campaign' | 'other';
 export type DeviceType = 'desktop' | 'mobile' | 'tablet';
-export type Period = '24h' | '7d' | '30d' | '90d' | '12mo' | 'all';
+export type Period = '24h' | '7d' | '30d' | '90d' | '12mo' | 'all' | 'custom';
 
 export interface BreakdownFilters {
   channel?: SourceGroup | null;
@@ -111,11 +111,18 @@ export interface Insight {
   page?: string;
 }
 
+export interface BucketDetails {
+  views: number;
+  pages: TopPage[];
+  sources: TopSource[];
+}
+
 export interface Breakdown {
   site: string;
   period: Period;
   page: string | null;
   range: { from: string; to: string };
+  generated_at: string;
   tz_offset: number;
   summary: Totals & { pages: number; live_visitors: number };
   previous: Totals;

@@ -19,6 +19,7 @@ export const PAGE_LIST_LIMIT = 50;
 const EPSILON = 1e-9;
 
 const PREVIOUS_PERIOD: Record<Exclude<Period, 'all'>, string> = {
+  custom: 'previous period',
   '24h': 'previous 24 hours',
   '7d': 'previous 7 days',
   '30d': 'previous 30 days',
@@ -490,7 +491,7 @@ function quickExits(data: InsightData): Insight | null {
 const WINDOW_HOURS = 3;
 
 function bestTime(data: InsightData): Insight | null {
-  if (data.period === '24h') {
+  if (data.period === '24h' || data.series.granularity === 'hour') {
     return null;
   }
 

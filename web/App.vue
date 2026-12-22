@@ -3,6 +3,10 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import { RefreshCwIcon, LogOutIcon, PanelsTopLeftIcon, CalendarDaysIcon, XIcon } from '@lucide/vue';
 import { TooltipProvider } from 'reka-ui';
+import CustomDates from './components/CustomDates.vue';
+import SavedFilters from './components/SavedFilters.vue';
+import type { Filters } from './saved-filters';
+import { api } from './api';
 import SiteSelect from './SiteSelect.vue';
 import {
   BREAKDOWN_FILTER_KEYS,
@@ -25,10 +29,6 @@ interface MeResponse {
   email?: string;
 }
 
-interface ApiErrorResponse {
-  error?: string;
-}
-
 const route = useRoute();
 const router = useRouter();
 const periods: { key: Period; label: string }[] = [
@@ -46,6 +46,7 @@ const periodWords: Record<Period, string> = {
   '90d': 'Last 90 days',
   '12mo': 'Last 12 months',
   all: 'All time',
+  custom: 'Custom dates',
 };
 const channelNames: Record<string, string> = {
   direct: 'Direct',
@@ -125,30 +126,24 @@ const reportRange = computed(() => {
     return '';
   }
 
-  const from = new Date(data.value.range.from);
-  const toExclusive = new Date(data.value.range.to);
+  // The API uses a fixed offset even across daylight-saving transitions.
+  const shift = data.value.tz_offset * 60_000;
+  const from = new Date(Date.parse(data.value.range.from) + shift);
+  const end = Date.parse(data.value.range.to) + shift;
+  const to = new Date(end - (data.value.range.to === data.value.generated_at ? 0 : 1));
+  const monthDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const year = to.getUTCFullYear();
 
-  if (!Number.isFinite(from.getTime()) || !Number.isFinite(toExclusive.getTime())) {
-    return '';
+  if (from.getUTCFullYear() === year && from.getUTCMonth() === to.getUTCMonth()) {
+    const tail = from.getUTCDate() === to.getUTCDate() ? '' : '–' + to.getUTCDate();
+    return `${monthDay.format(from)}${tail}, ${year}`;
   }
 
-  const to = new Date(toExclusive.getTime() - 1);
-  const monthDay = new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-  });
-  const year = new Intl.DateTimeFormat('en-US', { year: 'numeric' });
-
-  if (from.getFullYear() === to.getFullYear() && from.getMonth() === to.getMonth()) {
-    return `${monthDay.format(from)}–${to.getDate()}, ${year.format(to)}`;
+  if (from.getUTCFullYear() === year) {
+    return `${monthDay.format(from)} – ${monthDay.format(to)}, ${year}`;
   }
 
-  if (from.getFullYear() === to.getFullYear()) {
-    return `${monthDay.format(from)} – ${monthDay.format(to)}, ${year.format(to)}`;
-  }
-
-  const fullDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  return `${fullDate.format(from)} – ${fullDate.format(to)}`;
+  return `${monthDay.format(from)}, ${from.getUTCFullYear()} – ${monthDay.format(to)}, ${year}`;
 });
 const updatedAt = computed(() => {
   if (!data.value || dataLoadedAt.value === null) {
@@ -220,44 +215,6 @@ function countryName(code: string): string {
   return new Intl.DisplayNames(['en'], { type: 'region' }).of(normalized) ?? normalized;
 }
 
-async function api<T>(url: string, init?: RequestInit): Promise<T> {
-  let response: Response;
-
-  try {
-    response = await fetch(url, {
-      ...init,
-      credentials: 'same-origin',
-      headers: {
-        Accept: 'application/json',
-        ...init?.headers,
-      },
-    });
-  } catch {
-    throw new Error(
-      'Could not load the data. Your Access session may have expired, or the network is down. Reload the page.',
-    );
-  }
-
-  let body: unknown = null;
-
-  try {
-    body = await response.json();
-  } catch {
-    body = null;
-  }
-
-  if (response.status === 403) {
-    throw new Error('Your Access session expired. Reload the page to sign in again.');
-  }
-
-  if (!response.ok) {
-    const message = (body as ApiErrorResponse | null)?.error;
-    throw new Error(message || `Something went wrong (error ${response.status}). Reload the page to try again.`);
-  }
-
-  return body as T;
-}
-
 function siteQueryIsCanonical(): boolean {
   const requestedSite = queryString(route.query, 'site');
 
@@ -302,8 +259,8 @@ async function loadBreakdown(): Promise<void> {
     }
 
     data.value = breakdown;
-    const rangeEnd = Date.parse(breakdown.range.to);
-    dataLoadedAt.value = Number.isFinite(rangeEnd) ? rangeEnd : Date.now();
+    const generated = Date.parse(breakdown.generated_at);
+    dataLoadedAt.value = Number.isFinite(generated) ? generated : Date.now();
     loading.value = false;
   } catch (error) {
     if (!requestSequence.isCurrent(request)) {
@@ -367,6 +324,19 @@ function clearFilter(filter: { key: ReportFilterKey }) {
   }
 
   updateFilter(patch);
+}
+
+function describeFilters(filters: Filters): string {
+  return filterKeys
+    .flatMap((key) => {
+      const value = filters[key];
+      return value ? [`${filterLabels[key]}: ${displayFilterValue(key, value)}`] : [];
+    })
+    .join(' · ');
+}
+
+function applyFilters(filters: Filters) {
+  void router.push({ path: route.path, query: { ...clearBreakdownFilters(route.query), ...filters } });
 }
 
 function clearAllFilters() {
@@ -464,12 +434,13 @@ onBeforeUnmount(() => {
             v-for="period in periods"
             :key="period.key"
             class="period-tab"
-            :to="{ path: '/dashboard', query: patchQuery(route.query, { period: period.key }) }"
+            :to="{ path: '/dashboard', query: patchQuery(route.query, { period: period.key, from: null, to: null }) }"
             :aria-current="currentPeriod === period.key ? 'page' : undefined"
             :title="periodWords[period.key]"
           >
             {{ period.label }}
           </RouterLink>
+          <CustomDates :data="data" :selected="currentPeriod === 'custom'" @apply="updateFilter" />
         </nav>
 
         <div class="topbar-actions">
@@ -537,7 +508,20 @@ onBeforeUnmount(() => {
 
         <div v-else-if="loadError" class="error-panel" role="alert">
           <p>{{ loadError }}</p>
-          <div><button class="btn" type="button" @click="retryLoad">Try again</button></div>
+          <div class="flex flex-wrap gap-2">
+            <button class="btn" type="button" @click="retryLoad">Try again</button>
+            <button v-if="reportFilters.length" class="btn" type="button" @click="clearAllFilters">
+              Clear filters
+            </button>
+            <button
+              v-if="currentPeriod === 'custom'"
+              class="btn"
+              type="button"
+              @click="updateFilter({ period: '7d', from: null, to: null })"
+            >
+              Last 7 days
+            </button>
+          </div>
         </div>
 
         <div v-else-if="sites.length === 0" class="message-panel">
@@ -551,6 +535,13 @@ onBeforeUnmount(() => {
           <h1 class="sr-only">{{ activeSite?.domain }} statistics</h1>
           <div class="report-meta" aria-label="Report details">
             <span v-if="reportRange" class="report-range">{{ reportRange }}</span>
+            <SavedFilters
+              :key="data.site"
+              :site="data.site"
+              :account="email"
+              :describe="describeFilters"
+              @apply="applyFilters"
+            />
             <div class="report-meta-status">
               <span
                 v-if="data"

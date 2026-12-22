@@ -1,6 +1,8 @@
+import type { ReportDates } from './report-dates';
 import type {
   Breakdown,
   BreakdownFilters,
+  BucketDetails,
   Granularity,
   PageBreakdown,
   Period,
@@ -552,7 +554,7 @@ function buildSeries(buckets: string[], rows: SeriesRow[], bounceRows: SeriesBou
   });
 }
 
-function sourceName(row: SeriesSourceRow): string {
+function sourceName(row: Omit<SeriesSourceRow, 'bucket'>): string {
   if (row.source_group === 'direct' || row.source_group === 'internal' || !row.referrer || row.referrer === 'other') {
     return CHANNEL_LABELS[row.source_group];
   }
@@ -560,12 +562,11 @@ function sourceName(row: SeriesSourceRow): string {
   return referrerName(row.referrer);
 }
 
-function topSourceByBucket(rows: SeriesSourceRow[]): Map<string, TopSource> {
-  const merged = new Map<string, Map<string, TopSource>>();
+function rankedSources(rows: Omit<SeriesSourceRow, 'bucket'>[]): TopSource[] {
+  const sources = new Map<string, TopSource>();
   for (const row of rows) {
     const name = sourceName(row);
     const channel = row.source_group;
-    const sources = merged.get(row.bucket) ?? new Map<string, TopSource>();
     const key = `${channel}\u0000${name}`;
     const existing = sources.get(key);
     if (existing) {
@@ -573,17 +574,20 @@ function topSourceByBucket(rows: SeriesSourceRow[]): Map<string, TopSource> {
     } else {
       sources.set(key, { name, channel, views: row.views });
     }
-
-    merged.set(row.bucket, sources);
   }
 
-  const top = new Map<string, TopSource>();
-  for (const [bucket, sources] of merged) {
-    const [best] = [...sources.values()].sort((a, b) => b.views - a.views || a.name.localeCompare(b.name));
-    top.set(bucket, best);
+  return [...sources.values()].sort((a, b) => b.views - a.views || a.name.localeCompare(b.name));
+}
+
+function topSourceByBucket(rows: SeriesSourceRow[]): Map<string, TopSource> {
+  const buckets = new Map<string, SeriesSourceRow[]>();
+  for (const row of rows) {
+    const sources = buckets.get(row.bucket) ?? [];
+    sources.push(row);
+    buckets.set(row.bucket, sources);
   }
 
-  return top;
+  return new Map([...buckets].map(([bucket, sources]) => [bucket, rankedSources(sources)[0]]));
 }
 
 function topPageByBucket(rows: SeriesTopPageRow[]): Map<string, TopPage> {
@@ -615,8 +619,9 @@ export async function resolvePageSlug(
   path: string,
   now: Date = new Date(),
   tzOffsetMinutes: number = 0,
+  dates?: ReportDates,
 ): Promise<string | null> {
-  const window = periodWindow(period, now, tzOffsetMinutes);
+  const window = periodWindow(period, now, tzOffsetMinutes, dates);
   const altPath = path === '/' ? '/' : path.endsWith('/') ? path.slice(0, -1) : `${path}/`;
   const row = await db
     .prepare(
@@ -627,6 +632,36 @@ export async function resolvePageSlug(
     .bind(site, sqlDateTime(window.previousFrom), sqlDateTime(window.end), path, altPath)
     .first<{ slug: string }>();
   return row?.slug ?? null;
+}
+
+export async function getBucketDetails(
+  db: D1Database,
+  site: string,
+  bounds: { from: Date; end: Date },
+  page: string | null,
+  filters: BreakdownFilters,
+): Promise<BucketDetails> {
+  const filter = breakdownFilter(filters, page ? 5 : 4);
+  const where = `site = ?1 AND created_at >= ?2 AND created_at < ?3 AND type = 'view'${page ? ' AND slug = ?4' : ''}${filter.sql}`;
+  const args = [site, sqlDateTime(bounds.from), sqlDateTime(bounds.end), ...(page ? [page] : []), ...filter.params];
+  const [pages, sources] = await db.batch([
+    db.prepare(`
+      SELECT slug, MAX(path) AS path, COUNT(*) AS views, SUM(COUNT(*)) OVER () AS total
+      FROM events WHERE ${where}
+      GROUP BY slug ORDER BY views DESC, slug ASC LIMIT 5`).bind(...args),
+    db.prepare(`
+      SELECT referrer, ${effectiveSourceGroupSql()} AS source_group, COUNT(*) AS views
+      FROM events WHERE ${where}${filters.channel === 'internal' ? '' : " AND source_group <> 'internal'"}
+      GROUP BY 1, 2 ORDER BY views DESC, referrer ASC, 2 ASC LIMIT 100`).bind(...args),
+  ]);
+  const ranked = pages.results as (TopPage & { total: number })[];
+  const candidates = sources.results as Omit<SeriesSourceRow, 'bucket'>[];
+
+  return {
+    views: ranked[0]?.total ?? 0,
+    pages: ranked.map(({ slug, path, views }) => ({ slug, path, views })),
+    sources: rankedSources(candidates).slice(0, 5),
+  };
 }
 
 /**
@@ -640,8 +675,10 @@ export async function getBreakdown(
   now: Date = new Date(),
   tzOffsetMinutes: number = 0,
   breakdownFilters: BreakdownFilters = {},
+  dates?: ReportDates,
 ): Promise<Breakdown> {
-  const window = periodWindow(period, now, tzOffsetMinutes);
+  const window = periodWindow(period, now, tzOffsetMinutes, dates);
+  const reportEnd = new Date(Math.min(now.getTime(), window.end.getTime()));
   // tzOffsetMinutes is a validated integer, so it is safe to put in the SQL text.
   const localTime = `'${tzOffsetMinutes < 0 ? '-' : '+'}${Math.abs(tzOffsetMinutes)} minutes'`;
   const inWindow = 'site = ?1 AND created_at >= ?2 AND created_at < ?3';
@@ -799,6 +836,9 @@ export async function getBreakdown(
 
   // Sequence the whole site before filtering starting views. Otherwise a hidden
   // intermediate page would invent a transition or turn the previous view into an exit.
+  // Historical windows have an exclusive end, so a view exactly 30 minutes before
+  // it is still missing the final second of its follow-up.
+  const lastObserved = Math.min(now.getTime(), window.end.getTime() - 1);
   const navigation = db
     .prepare(`
       WITH steps AS (
@@ -823,7 +863,7 @@ export async function getBreakdown(
         ) WHERE n > 0 ORDER BY n DESC, path LIMIT ${PAGE_LIST_LIMIT}
       )
       SELECT * FROM journeys UNION ALL SELECT * FROM exits`)
-    .bind(...currentParams, breakdownFilters.excludePage ?? null, sqlDateTime(new Date(now.getTime() - 30 * 60_000)));
+    .bind(...currentParams, breakdownFilters.excludePage ?? null, sqlDateTime(new Date(lastObserved - 30 * 60_000)));
 
   const readingCounts = `
     COUNT(CASE WHEN type = 'view' AND engaged_ms > 0 AND scroll_depth IS NOT NULL THEN 1 END) AS reading_views,
@@ -1084,7 +1124,8 @@ export async function getBreakdown(
     site,
     period,
     page,
-    range: { from: window.from.toISOString(), to: now.toISOString() },
+    range: { from: window.from.toISOString(), to: reportEnd.toISOString() },
+    generated_at: now.toISOString(),
     tz_offset: tzOffsetMinutes,
     summary: {
       ...summaryTotals,

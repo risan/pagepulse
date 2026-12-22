@@ -1,29 +1,17 @@
 <script setup lang="ts">
-import { ref } from 'vue';
 import { InfoIcon } from '@lucide/vue';
-import Tip from './Tip.vue';
+import HintButton from './HintButton.vue';
 
 defineProps<{ title: string; text: string }>();
-const open = ref(false);
-// Touch fires pointerleave before click, which can dismiss the tooltip mid-tap.
-const openOnPress = ref(false);
 </script>
 
 <template>
-  <Tip v-model:open="open" :text="text" toggle-on-click>
-    <button
-      type="button"
-      class="card-help"
-      @pointerdown="openOnPress = open"
-      @click="open = $event.detail ? !openOnPress : !open"
-      :aria-label="'About ' + title"
-    >
-      <InfoIcon :size="14" aria-hidden="true" />
-    </button>
-  </Tip>
+  <HintButton class="card-help" :label="'About ' + title" :text="text">
+    <InfoIcon :size="14" aria-hidden="true" />
+  </HintButton>
 </template>
 
-<style scoped>
+<style>
 .card-help {
   display: inline-grid;
   flex: none;

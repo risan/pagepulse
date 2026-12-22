@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { TooltipRoot, TooltipTrigger, TooltipPortal, TooltipContent, TooltipArrow } from 'reka-ui';
 
-defineProps<{ text?: string; delay?: number; toggleOnClick?: boolean }>();
+defineProps<{ text?: string; delay?: number; toggleOnClick?: boolean; inline?: boolean }>();
 const open = defineModel<boolean>('open');
 </script>
 
 <template>
   <TooltipRoot v-if="text" v-model:open="open" :disable-closing-trigger="toggleOnClick" :delay-duration="delay">
     <TooltipTrigger as-child><slot /></TooltipTrigger>
-    <TooltipPortal>
+    <TooltipPortal :disabled="inline">
       <TooltipContent class="tip" side="top" :side-offset="4" :collision-padding="8" hide-when-detached>
         {{ text }}
         <TooltipArrow class="tip-arrow" :width="14" :height="7" />

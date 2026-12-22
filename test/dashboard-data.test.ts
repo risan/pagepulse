@@ -169,3 +169,14 @@ describe('dashboard route data helpers', () => {
     expect(requests.isCurrent(invalidated)).toBe(true);
   });
 });
+
+describe('custom reporting URLs', () => {
+  const query = { site:'example.com', period:'custom', from:'2024-02-29', to:'2024-03-02', page:'about' };
+  it('includes both dates in URL and request identity only for a custom range', () => {
+    const url = new URL(buildBreakdownUrl(query, 330), 'https://example.com');
+    expect(Object.fromEntries(url.searchParams)).toEqual({...query, tz:'330'});
+    expect(breakdownRequestKey(query)).not.toBe(breakdownRequestKey({...query, from:'2024-02-28'}));
+    expect(breakdownRequestKey(query)).not.toBe(breakdownRequestKey({...query, to:'2024-03-03'}));
+    expect(buildBreakdownUrl({...query, period:'7d'},0)).not.toMatch(/from=|to=/);
+  });
+});

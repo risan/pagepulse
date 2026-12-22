@@ -1,3 +1,4 @@
+import { DAY_MS, type ReportDates } from './report-dates';
 import type { DeviceType, Granularity, Period, SourceGroup } from './types';
 
 export const CORS_HEADERS: Record<string, string> = {
@@ -532,7 +533,7 @@ export function randomHex(bytes: number): string {
   return Array.from(values, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-const PERIODS: readonly Period[] = ['24h', '7d', '30d', '90d', '12mo', 'all'];
+const PERIODS: readonly Period[] = ['24h', '7d', '30d', '90d', '12mo', 'all', 'custom'];
 
 /**
  * Missing → 7d; legacy "1d" → 24h; anything outside the allowlist → null.
@@ -635,7 +636,7 @@ export function bucketLabel(date: Date, granularity: Granularity): string {
  * same-length window just before it. Buckets are in the viewer's local time: boundaries are
  * built on a clock shifted by the offset, then shifted back to real UTC instants.
  */
-export function periodWindow(period: Period, now: Date, tzOffsetMinutes: number = 0): PeriodWindow {
+export function periodWindow(period: Period, now: Date, tzOffsetMinutes: number = 0, dates?: ReportDates): PeriodWindow {
   const offsetMs = tzOffsetMinutes * MINUTE_MS;
   const local = new Date(now.getTime() + offsetMs);
   const y = local.getUTCFullYear();
@@ -648,7 +649,22 @@ export function periodWindow(period: Period, now: Date, tzOffsetMinutes: number 
   let previousFrom: Date;
   let next: (date: Date) => Date;
 
-  if (period === 'all') {
+  if (period === 'custom') {
+    if (!dates) {
+      throw new Error('Custom reports require dates');
+    }
+
+    const singleDay = dates.from === dates.to;
+    granularity = singleDay ? 'hour' : 'day';
+    from = new Date(dates.from);
+    end = new Date(Date.parse(dates.to) + DAY_MS);
+    previousFrom = new Date(from.getTime() - (end.getTime() - from.getTime()));
+    if (singleDay && end > local) {
+      end = new Date(Date.UTC(y, m, d, local.getUTCHours() + 1));
+    }
+
+    next = (date) => new Date(date.getTime() + (singleDay ? HOUR_MS : DAY_MS));
+  } else if (period === 'all') {
     granularity = 'month';
     from = new Date(offsetMs);
     end = local;
@@ -700,6 +716,26 @@ export function periodWindow(period: Period, now: Date, tzOffsetMinutes: number 
     previousFrom: toUtc(previousFrom),
     buckets,
     previousBuckets: labels(previousFrom, from),
+  };
+}
+
+/** Only parse bucket labels produced by the reporting window, never arbitrary request input. */
+export function bucketBounds(window: PeriodWindow, label: string, offset: number): { from: Date; end: Date } | null {
+  const index = window.buckets.indexOf(label);
+  if (index < 0) {
+    return null;
+  }
+
+  function start(bucket: string): number {
+    const local = bucket.length === 7 ? bucket + '-01' : bucket;
+    const iso = local.length === 10 ? local + 'T00:00:00Z' : local.replace(' ', 'T') + ':00Z';
+    return Date.parse(iso) - offset * MINUTE_MS;
+  }
+
+  const next = window.buckets[index + 1];
+  return {
+    from: new Date(Math.max(window.from.getTime(), start(label))),
+    end: next ? new Date(Math.min(start(next), window.end.getTime())) : window.end,
   };
 }
 

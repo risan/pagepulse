@@ -6,7 +6,6 @@ import type { Breakdown, PageBreakdown, SourceGroup } from '../src/types';
 import GridDataDialog from './components/GridDataDialog.vue';
 import ViewDataButton from './components/ViewDataButton.vue';
 import CardHelp from './components/CardHelp.vue';
-import ViewChange from './components/ViewChange.vue';
 import AnalyticsGrid from './components/AnalyticsGrid.vue';
 import RowActions from './components/RowActions.vue';
 import type { GridColumn, GridSort } from './components/data-grid';
@@ -100,6 +99,13 @@ const changeColumn: GridColumn<ComparedViews> = {
   label: 'Change',
   value: changeValue,
   format: formatChange,
+  changeHint: (row) => {
+    if (changeValue(row) === null) {
+      return undefined;
+    }
+
+    return `${row.previous_views.toLocaleString('en-US')} → ${row.views.toLocaleString('en-US')} views`;
+  },
   searchValue: (row) => formatChange(changeValue(row)),
   align: 'end',
   width: '5rem',
@@ -480,9 +486,6 @@ function rowViews(row: { views: number }): number {
                 @filter="forwardFilter"
               />
             </template>
-            <template #cell-change="{ row, value }">
-              <ViewChange :value="changeValue(row)" :text="formatChange(value)" />
-            </template>
           </AnalyticsGrid>
         </div>
       </section>
@@ -555,9 +558,6 @@ function rowViews(row: { views: number }): number {
                   @filter="forwardFilter"
                 />
               </template>
-              <template #cell-change="{ row, value }">
-                <ViewChange :value="changeValue(row)" :text="formatChange(value)" />
-              </template>
             </AnalyticsGrid>
           </template>
 
@@ -587,9 +587,6 @@ function rowViews(row: { views: number }): number {
                 />
               </template>
               <template #cell-channel="{ row }">{{ channelName(row.channel) }}</template>
-              <template #cell-change="{ row, value }">
-                <ViewChange :value="changeValue(row)" :text="formatChange(value)" />
-              </template>
             </AnalyticsGrid>
           </template>
 
@@ -613,9 +610,6 @@ function rowViews(row: { views: number }): number {
               <template #actions="{ search, sort }">
                 <CardHelp title="Traffic sources" :text="sourceScope" />
                 <ViewDataButton @click="expanded = { report: sourceMode, search, sort }" />
-              </template>
-              <template #cell-change="{ row, value }">
-                <ViewChange :value="changeValue(row)" :text="formatChange(value)" />
               </template>
             </AnalyticsGrid>
           </template>

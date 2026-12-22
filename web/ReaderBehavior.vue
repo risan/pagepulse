@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { BookOpenCheckIcon, RouteIcon, LogOutIcon, ExternalLinkIcon, ArrowRightIcon, GlobeIcon } from '@lucide/vue';
 import Github from '@iconify-icons/logos/github-icon';
 import Gitlab from '@iconify-icons/logos/gitlab';
@@ -10,11 +10,20 @@ import Linkedin from '@iconify-icons/logos/linkedin-icon';
 import StackOverflow from '@iconify-icons/logos/stackoverflow-icon';
 import { brandImage } from './brand-image';
 import type { Breakdown } from '../src/types';
+import { belowAveragePages, busiestPageCount, minimumMeasuredViews } from './reading';
 import ReaderCard from './components/ReaderCard.vue';
 import Tip from './components/Tip.vue';
 import type { GridColumn } from './components/data-grid';
 
 const props = defineProps<{ data: Breakdown }>();
+const emit = defineEmits<{ filter: [patch: Record<string, string | null>] }>();
+const belowOnly = ref(false);
+watch(
+  () => props.data.page,
+  () => {
+    belowOnly.value = false;
+  },
+);
 const icons = new Map([
   ['github.com', brandImage(Github)],
   ['gitlab.com', brandImage(Gitlab)],
@@ -29,6 +38,8 @@ const number = new Intl.NumberFormat('en-US');
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 const pages = computed(() => props.data.pages.filter((page) => page.views > 0));
 const totals = computed(() => props.data.reader_totals);
+const belowAverage = computed(() => belowAveragePages(pages.value, totals.value));
+const performanceNote = `Top ${busiestPageCount} pages by views · At least ${minimumMeasuredViews} measured views · Below the report average`;
 const visitorCoverage = computed(
   () =>
     `Daily visitor counts cover ${number.format(props.data.visitor_views)} of ${number.format(props.data.summary.views)} views.`,
@@ -97,19 +108,47 @@ const outboundColumns: GridColumn<Breakdown['outbound'][number]>[] = [
           ? `${number.format(totals.completed_reads)} of ${number.format(totals.reading_views)} measured views`
           : 'No views with both measurements yet'
       "
-      help="Estimated completion means at least 90% depth and 10 seconds visible. Only views with both measurements count. Pages are ranked by views."
-      :rows="pages"
+      :help="
+        belowOnly
+          ? performanceNote
+          : 'Estimated completion means at least 90% depth and 10 seconds visible. Only views with both measurements count. Pages are ranked by views.'
+      "
+      :rows="belowOnly ? belowAverage : pages"
+      :detail-title="belowOnly ? 'Below-average completion' : undefined"
       :columns="readingColumns"
       sort="views"
       :period="data.period"
-      empty="No page views in this period."
+      :empty="belowOnly ? 'No busy pages meet these criteria.' : 'No page views in this period.'"
     >
+      <template #controls v-if="!data.page">
+        <div class="reading-controls">
+          <div class="tabs" role="group" aria-label="Content performance">
+            <button type="button" class="tab" :aria-pressed="!belowOnly" @click="belowOnly = false">Top pages</button>
+            <button type="button" class="tab" :aria-pressed="belowOnly" @click="belowOnly = true">
+              Below average ({{ belowAverage.length }})
+            </button>
+          </div>
+          <p v-if="belowOnly">{{ performanceNote }}</p>
+        </div>
+      </template>
       <template #head>
-        <div class="line headings"><span>Page</span><span>Completed</span><span>Rate</span></div>
+        <div class="line reading headings">
+          <span>Page</span><span>Views</span><span>Completed</span><span>Rate</span>
+        </div>
       </template>
       <template #default="{ row }">
-        <div class="line">
-          <Tip :text="row.path"><span class="path">{{ row.path }}</span></Tip>
+        <div class="line reading">
+          <Tip :text="'Filter to ' + row.path"
+            ><button
+              type="button"
+              class="path"
+              :aria-label="'Filter to ' + row.path"
+              @click="emit('filter', { page: row.slug, excludePage: null })"
+            >
+              {{ row.path }}
+            </button></Tip
+          >
+          <span>{{ number.format(row.views) }}</span>
           <span class="sample">{{
             row.reading_views ? number.format(row.completed_reads) + ' / ' + number.format(row.reading_views) : '—'
           }}</span>
@@ -234,6 +273,32 @@ const outboundColumns: GridColumn<Breakdown['outbound'][number]>[] = [
   font-size: 12px;
   text-align: right;
 }
+.reading-controls {
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.reading-controls p {
+  margin-top: 6px;
+}
+.reading-controls .tab {
+  font-size: 12px;
+}
+.reading-controls .tab[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--panel);
+  box-shadow: 0 1px 3px #14264224;
+}
+.line.reading {
+  grid-template-columns: minmax(0, 1fr) 4rem 6rem 3.7rem;
+}
+.reading button {
+  cursor: pointer;
+  color: var(--accent);
+}
+.reading button:hover {
+  text-decoration: underline;
+}
 .pair {
   grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr) 4rem;
 }
@@ -291,6 +356,14 @@ const outboundColumns: GridColumn<Breakdown['outbound'][number]>[] = [
   display: none;
 }
 @container (max-width: 440px) {
+  .line.reading {
+    grid-template-columns: minmax(0, 1fr) 3.1rem 5rem 3rem;
+  }
+  .reading-controls .tab {
+    padding-inline: 4px;
+    font-size: 11px;
+  }
+
   .line {
     grid-template-columns: minmax(0, 1fr) 6rem 3.6rem;
     gap: 5px;

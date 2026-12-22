@@ -1,25 +1,41 @@
 <script setup lang="ts">
-defineProps<{ value: number | null; text: string }>();
+import HintButton from './HintButton.vue';
+
+defineProps<{ value: unknown; text: string; hint?: string }>();
 </script>
 
 <template>
-  <span v-if="value === Number.POSITIVE_INFINITY" class="acquisition-new">{{ text }}</span>
-  <span
-    v-else
+  <HintButton
+    v-if="hint"
+    inline
+    :label="text + ' · ' + hint"
+    :text="hint"
     class="view-change"
-    :class="{ positive: value !== null && value > 0, negative: value !== null && value < 0 }"
-    >{{ text }}</span
+    :class="{
+      'acquisition-new': value === Infinity,
+      positive: typeof value === 'number' && value > 0,
+      negative: typeof value === 'number' && value < 0,
+    }"
   >
+    {{ text }}
+  </HintButton>
+  <span v-else>{{ text }}</span>
 </template>
 
-<style scoped>
+<style>
+.view-change {
+  cursor: help;
+  text-decoration: underline dotted var(--line-strong);
+  text-underline-offset: 3px;
+}
 .view-change.positive {
   color: var(--green);
 }
 .view-change.negative {
   color: var(--red);
 }
-.acquisition-new {
+.view-change.acquisition-new {
+  text-decoration: none;
   display: inline-flex;
   padding: 0.12rem 0.38rem;
   border-radius: 4px;

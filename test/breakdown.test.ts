@@ -5,7 +5,7 @@ import migrationV2 from '../migrations/0002_v2.sql?raw';
 import migrationV3 from '../migrations/0003_scroll_and_slug_index.sql?raw';
 import { getBreakdown } from '../src/db';
 import { BREAKDOWN_CACHE_VERSION, breakdownCacheKey } from '../src/cache';
-import type { Breakdown, BreakdownFilters, Period } from '../src/types';
+import type { Breakdown, BreakdownFilters, BucketDetails, Period } from '../src/types';
 import { call, devAccess, resetDb, runSql } from './helpers';
 
 const BASE = 'https://stats.example.com';
@@ -96,6 +96,7 @@ async function purgeCachedBreakdown(query: string): Promise<void> {
       excludeCountry: params.get('excludeCountry'),
       excludeCity: params.get('excludeCity'),
     },
+    params.get('period') === 'custom' ? { from: params.get('from') ?? '', to: params.get('to') ?? '' } : undefined,
   );
   await caches.default.delete(key);
 }
@@ -125,6 +126,79 @@ describe('GET /dashboard/api/breakdown', () => {
   beforeEach(async () => {
     await resetDb();
     await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+  });
+
+  it('uses half-open custom windows for page lookup, previous counts and chart details', async () => {
+    await seed([
+      { at: '2024-02-27 18:30:00', slug: 'article' },
+      { at: '2024-02-28 18:30:00', slug: 'article' },
+      { at: '2024-02-28 18:31:00', slug: 'article', referrer: 'www.google.com', group: 'search' },
+      { at: '2024-02-28 18:33:00', slug: 'excluded', group: 'search' },
+      { at: '2024-02-28 18:40:00', slug: 'article', device: 'mobile' },
+      { at: '2024-02-28 18:45:00', slug: 'article', type: 'like', value: 3 },
+      { at: '2024-02-28 19:30:00', slug: 'other' },
+      { at: '2024-02-29 18:30:00', slug: 'next' },
+    ]);
+    const query = 'site=example.com&period=custom&from=2024-02-29&to=2024-02-29&tz=330&excludePage=excluded&device=desktop';
+    const get = (suffix: string) => call(new Request(`${BASE}/dashboard/api/breakdown?${query}${suffix}`), devAccess());
+    const report = await (await get('')).json<Breakdown>();
+    expect(report.summary.views).toBe(3);
+    expect(report.previous.views).toBe(1);
+    expect(report.range.to).toBe('2024-02-29T18:30:00.000Z');
+    expect(Date.parse(report.generated_at)).toBeGreaterThan(Date.parse(report.range.to));
+    expect(report.series.points[0].views).toBe(2);
+    const bucket = '&bucket=2024-02-29%2000:00';
+    const detail = await (await get(bucket)).json();
+    expect(detail).toMatchObject({
+      pages: [{slug:'article', path:'/article/', views:2}],
+      sources: expect.arrayContaining([expect.objectContaining({name:'Google',views:1}),expect.objectContaining({name:'Direct',views:1})]),
+    });
+    expect(await (await get(bucket+'&page=/other/')).json()).toMatchObject({pages:[],sources:[]});
+    expect(await (await get(bucket+'&channel=search')).json()).toMatchObject({pages:[{slug:'article',views:1}]});
+    expect((await get('&bucket=2024-02-28%2000:00')).status).toBe(400);
+    expect((await get('&bucket=2024-02-29')).status).toBe(400);
+    expect((await get('&bucket=')).status).toBe(400);
+    expect((await call(new Request(`${BASE}/dashboard/api/breakdown?${query}${bucket}`))).status).toBe(403);
+  });
+
+  it('does not invent exits at historical local midnight, even when the UTC day continues', async () => {
+    await seed([
+      { at: '2024-03-01 16:20:00', slug: 'early', hash: 'a' },
+      { at: '2024-03-01 16:30:00', slug: 'edge', hash: 'b' },
+      { at: '2024-03-01 16:59:00', slug: 'late', hash: 'c' },
+      { at: '2024-03-01 17:01:00', slug: 'continued', hash: 'c' },
+    ]);
+    const report = await breakdown('site=example.com&period=custom&from=2024-03-01&to=2024-03-01&tz=420');
+    expect(report.summary.views).toBe(3);
+    expect(report.exits).toEqual([{ path: '/early/', exits: 1, eligible_views: 1 }]);
+  });
+
+  it('groups source aliases before ranking and uses all views for detail shares', async () => {
+    await seed([
+      { at: '2024-02-20 11:01:00', slug: 'one', referrer: 'google.com', group: 'search' },
+      { at: '2024-02-20 12:01:00', slug: 'two', referrer: 'google.co.uk', group: 'search' },
+      { at: '2024-02-20 12:02:00', slug: 'three', referrer: 'example.com', group: 'internal' },
+      { at: '2024-02-21 00:00:00', slug: 'tomorrow' },
+      ...Array.from({ length: 5 }, (_, index) => ({ at: '2024-02-20 14:01:00', slug: 'another' + index })),
+    ]);
+    const url = BASE + '/dashboard/api/breakdown?site=example.com&period=custom&from=2024-02-19&to=2024-02-21&bucket=2024-02-20';
+    const report = await (await call(new Request(url), devAccess())).json<BucketDetails>();
+    expect(report.pages).toHaveLength(5);
+    expect(report.views).toBe(8);
+    expect(report.sources).toEqual([
+      { name: 'Direct', channel: 'direct', views: 5 },
+      { name: 'Google', channel: 'search', views: 2 },
+    ]);
+    const internal = await call(new Request(url + '&channel=internal'), devAccess());
+    expect(await internal.json()).toMatchObject({ views: 1, sources: [{ channel: 'internal', views: 1 }] });
+  });
+
+  it('rejects incomplete, invalid, excessively long, reversed or future date ranges', async () => {
+    for (const dates of ['','from=2024-01-01','from=2024-02-30&to=2024-03-01','from=2024-01-01&to=2023-12-31',
+      'from=2024-01-01&to=2025-01-01','from=2999-01-01&to=2999-01-01','from=2024-1-1&to=2024-01-02']) {
+      const response = await call(new Request(`${BASE}/dashboard/api/breakdown?site=example.com&period=custom&${dates}`), devAccess());
+      expect(response.status, dates).toBe(400);
+    }
   });
 
   it('uses only views with both time and depth to estimate reading completion', async () => {
@@ -1738,7 +1812,7 @@ describe('breakdown cache', () => {
   it('puts a version in the cache key so a new JSON shape never meets an old entry', () => {
     const key = breakdownCacheKey(BASE, 'example.com', '7d', null);
 
-    expect(BREAKDOWN_CACHE_VERSION).toBe('v10');
+    expect(BREAKDOWN_CACHE_VERSION).toBe('v11');
     expect(new URL(key.url).pathname).toBe(`/dashboard/api/breakdown/cache/${BREAKDOWN_CACHE_VERSION}`);
   });
 

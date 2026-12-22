@@ -42,8 +42,8 @@ therefore cover roughly 14,000 page views a day.
 window and, for comparisons, the period before it. Cost depends on traffic volume, selected period
 and filters. The monthly all-time view scans all retained event history for that site and can use
 substantially more reads than a recent period. The Worker caches each breakdown in each data center
-for 60 seconds (24h and 7d) or 10 minutes (30d, 90d, 12mo and all). Reloading or pressing Refresh
-within that time may return the cached snapshot; `range.to` in the response is its data timestamp.
+for 60 seconds (24h, 7d and custom) or 10 minutes (30d, 90d, 12mo and all). Reloading or pressing Refresh
+within that time may return the cached snapshot. The response includes its creation time in `generated_at`.
 
 ---
 
@@ -140,6 +140,13 @@ last 24 hours, 7, 30, or 90 days, 12 months, or all time. Recent periods compare
 period of the same length; all time has no previous-period comparison. The **Sites** route lets you
 add sites, open their installation examples, and choose **View stats**.
 
+Choose **Custom** to select up to 366 consecutive local dates, including both endpoints.
+One date shows hourly traffic. Today stops at the current hour and compares with the full
+previous day. Longer selections show daily traffic and compare with the preceding dates
+of equal length. Select any chart point, or use the arrow keys and Enter, for the five
+leading pages and sources by page views in that interval. Details load on demand and may
+include newer views than the cached chart. Selecting a page filters the full report.
+
 Hover over or focus a **Top countries** or **Top cities** row to center and zoom the globe.
 Drag to rotate it, use **+** and **−** to zoom, and press **Home** to reset while the globe has focus.
 City locations are approximate. Pagepulse looks up names locally using [GeoNames](https://www.geonames.org/)
@@ -154,6 +161,16 @@ bookmark or share the filtered view. For example:
 ```text
 /dashboard?site=example.com&period=30d&channel=search&device=mobile&browser=Chrome&os=Android
 ```
+
+**Saved filters** stores named filter combinations in this dashboard browser, scoped to the
+signed-in email and site. Applying a set replaces the active filters and keeps the current
+dates. Anyone with access to the browser profile can inspect local storage. Use **Remove**
+to delete a set. Saving is unavailable without an email identity or browser storage.
+
+Hover over, focus or tap a **Change** value in **Pages** or **Traffic sources** to see previous
+and current view counts. In **Reading completion**, **Below average** lists pages among the
+ten busiest with at least 20 measured views and a completion rate below the filtered report's
+rate, compared at the displayed precision. Choose a path to filter the report to that page.
 
 Choose **View data** on a chart or report to open its aggregate rows. **Pages** and **Traffic sources**
 open the selected tab with its current search and sort. In searchable tables, **Download CSV** includes
@@ -259,9 +276,15 @@ so send browser page views to `/api/v1/views`.
 
 Dashboard API (Cloudflare Access only): `GET /dashboard/api/breakdown?site=&period=&tz=`,
 `GET /dashboard/api/sites`, `POST /dashboard/api/sites`, `GET /dashboard/api/me`. Periods are
-`24h`, `7d`, `30d`, `90d`, `12mo` and `all`. Recent periods compare with the period of the same
+`24h`, `7d`, `30d`, `90d`, `12mo`, `custom` and `all`. Recent periods compare with the period of the same
 length before them. `all` returns monthly buckets from the first retained event through the current
 month, with no comparison (`previous` totals are zero and `series.previous` is empty).
+
+For `period=custom`, supply `from` and `to` as inclusive `YYYY-MM-DD` dates from 1970 through today.
+For any period, passing a current series label as `bucket` returns only the matching view total,
+top pages and top sources. Source ranking merges aliases among up to 100 raw referrers. It
+includes direct and external traffic unless you filter to internal traffic. Shares use all
+matching views. Reload the report if a rolling interval has expired.
 
 Positive filters are `page`, `channel`, `referrer`, `device`, `browser`, `os`, `country`, and `city`.
 `page` accepts a page slug, path or URL. `channel` accepts a `SourceGroup`: `direct`, `internal`,
@@ -292,8 +315,8 @@ Where comparison data is available, the activity chart can show or hide its prev
 `tz` is the viewer's offset in minutes east of UTC (Jakarta is `420`, range -720 to 840, default
 `0`); days, hours and months are counted in that time zone. One offset covers the whole period, so
 where clocks change for summer time, older events can sit one hour off in the hour grid and near
-midnight on the next or previous day. The response includes `range.to`, the data timestamp used by
-the dashboard's refresh control. Cached responses retain their original timestamp until the cache
+midnight on the next or previous day. The report ends at `range.to`, capped at the request time. The dashboard's
+refresh control uses `generated_at` even for historical selections. Cached responses retain their original timestamp until the cache
 expires. The breakdown JSON also includes the previous period as a second series (`series.previous`),
 a weekday by hour grid (`hours`), a time-on-page histogram (`engagement`), a scroll-depth histogram
 (`scroll`), average scroll depth (`avg_scroll_depth` on `summary`, `previous`, and each page), and
@@ -334,7 +357,7 @@ all filtered activity before the row limit. These reports expose no visitor iden
   same site and daily visitor hash. Filters select the starting view. Excluding a page
   also hides transitions to it. Multiple tabs and shared networks can blur the sequence.
 - **Exit pages** estimate where visits ended after 30 minutes without another site view.
-  Recent views and views in the last 30 minutes of a UTC day lack a complete observation
+  Views in the last 30 minutes of a report or UTC day lack a complete observation
   window and are omitted. The exit rate divides exits by eligible views of that page
   (`eligible_views`). Views without a daily hash are omitted from both navigation reports.
 - **Outbound clicks** count link activations by destination and originating page slug.

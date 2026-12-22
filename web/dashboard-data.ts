@@ -1,7 +1,7 @@
 import type { LocationQuery, LocationQueryRaw } from 'vue-router';
 import type { Period } from '../src/types';
 
-const PERIODS: Period[] = ['24h', '7d', '30d', '90d', '12mo', 'all'];
+const PERIODS: Period[] = ['24h', '7d', '30d', '90d', '12mo', 'all', 'custom'];
 export const BREAKDOWN_FILTER_KEYS = [
   'page',
   'channel',
@@ -104,37 +104,34 @@ export function clearBreakdownFilters(query: DashboardQuery | LocationQuery): Lo
   return patchQuery(query, patch);
 }
 
-export function buildBreakdownUrl(query: DashboardQuery | LocationQuery, tzOffset: number): string {
+function reportParams(query: DashboardQuery | LocationQuery): URLSearchParams {
   const params = new URLSearchParams();
+  const period = normalizedPeriod(query);
   params.set('site', queryString(query, 'site') ?? '');
-  params.set('period', normalizedPeriod(query));
-  params.set('tz', String(tzOffset));
+  params.set('period', period);
+  if (period === 'custom') {
+    params.set('from', queryString(query, 'from') ?? '');
+    params.set('to', queryString(query, 'to') ?? '');
+  }
 
   for (const key of BREAKDOWN_FILTER_KEYS) {
     const value = queryString(query, key);
-
     if (value) {
       params.set(key, value);
     }
   }
 
+  return params;
+}
+
+export function buildBreakdownUrl(query: DashboardQuery | LocationQuery, tzOffset: number): string {
+  const params = reportParams(query);
+  params.set('tz', String(tzOffset));
   return `/dashboard/api/breakdown?${params.toString()}`;
 }
 
 export function breakdownRequestKey(query: DashboardQuery | LocationQuery): string {
-  const params = new URLSearchParams();
-  params.set('site', queryString(query, 'site') ?? '');
-  params.set('period', normalizedPeriod(query));
-
-  for (const key of BREAKDOWN_FILTER_KEYS) {
-    const value = queryString(query, key);
-
-    if (value) {
-      params.set(key, value);
-    }
-  }
-
-  return params.toString();
+  return reportParams(query).toString();
 }
 
 export function createRequestSequence() {
