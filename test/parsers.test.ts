@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   classifyReferrer,
+  taggedSourceGroup,
   knownReferrerGroupMatchers,
   parseChannelFilter,
   parsePageParam,
@@ -8,7 +9,6 @@ import {
   parseUserAgent,
   referrerHostMatcher,
   referrerName,
-  referrerSourceGroup,
 } from '../src/utils';
 
 const UA = {
@@ -121,6 +121,34 @@ describe('classifyReferrer', () => {
     const chatgpt = classifyReferrer('https://chatgpt.com/', site);
     expect(chatgpt.group).toBe('ai');
     expect(referrerName(chatgpt.host)).toBe('ChatGPT');
+  });
+
+  it('recognizes Android apps, Threads and newer assistants', () => {
+    for (const [referrer, name, group] of [
+      ['android-app://com.google.android.googlequicksearchbox/', 'Google', 'search'],
+      ['android-app://com.google.android.gm/', 'Gmail', 'other'],
+      ['android-app://com.linkedin.android/', 'LinkedIn', 'social'],
+      ['android-app://com.openai.chatgpt/', 'ChatGPT', 'ai'],
+      ['https://www.threads.com/@someone', 'Threads', 'social'],
+      ['https://l.threads.com/', 'Threads', 'social'],
+      ['https://chat.mistral.ai/', 'Mistral', 'ai'],
+      ['https://www.meta.ai/', 'Meta AI', 'ai'],
+      ['https://copilot.com/', 'Copilot', 'ai'],
+      ['https://notebooklm.google.com/', 'NotebookLM', 'ai'],
+    ]) {
+      const result = classifyReferrer(referrer, site);
+
+      expect(result.group, referrer).toBe(group);
+      expect(referrerName(result.host), referrer).toBe(name);
+    }
+  });
+
+  it('counts only assistant hosts in utm_source as AI assistants', () => {
+    expect(taggedSourceGroup('chatgpt.com')).toBe('ai');
+    expect(taggedSourceGroup('www.perplexity.ai')).toBe('ai');
+    for (const source of ['chatgpt', 'newsletter', 'google', 'reddit.com', 'notchatgpt.com']) {
+      expect(taggedSourceGroup(source), source).toBe('campaign');
+    }
   });
 
   it('groups Grok and DeepSeek as AI assistants', () => {
@@ -253,13 +281,13 @@ describe('dashboard breakdown filters', () => {
 
   it('returns bounded host aliases for grouped referrer names', () => {
     expect(referrerHostMatcher('X')).toEqual({
-      exact: [],
+      exact: ['com.twitter.android'],
       domains: ['t.co', 'twitter.com', 'x.com'],
       prefixes: [],
       countryRoots: [],
     });
     expect(referrerHostMatcher('Google')).toEqual({
-      exact: [],
+      exact: ['com.google.android.googlequicksearchbox'],
       domains: [],
       prefixes: [],
       countryRoots: ['google'],
@@ -297,9 +325,6 @@ describe('dashboard breakdown filters', () => {
       ['Substack', 'social'],
       ['Hashnode', 'social'],
     ]);
-    expect(referrerSourceGroup('ya.ru', 'other')).toBe('search');
-    expect(referrerSourceGroup('chat.deepseek.com', 'other')).toBe('ai');
-    expect(referrerSourceGroup('unknown.example', 'other')).toBe('other');
   });
 });
 

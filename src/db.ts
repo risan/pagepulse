@@ -353,42 +353,50 @@ interface SqlFilter {
   params: (string | number)[];
 }
 
-const HISTORICAL_OTHER_NAMES = ['Yandex', 'Grok', 'DeepSeek', 'daily.dev', 'Substack', 'Hashnode'] as const;
-
-function historicalSourceHosts(names: readonly string[], sourceGroups: readonly SourceGroup[]) {
-  return knownReferrerGroupMatchers(names).flatMap(({ group, matcher }) => [
-    ...matcher.exact.map((host) => ({ host, subdomains: false, group, sourceGroups })),
-    ...matcher.domains.map((host) => ({ host, subdomains: true, group, sourceGroups })),
-  ]);
-}
-
-const HISTORICAL_SOURCE_HOSTS = [
-  ...historicalSourceHosts(HISTORICAL_OTHER_NAMES, ['other']),
-  ...historicalSourceHosts(['Gemini'], ['other', 'search']),
-];
-
 const NORMALIZED_REFERRER_SQL =
   "lower(CASE WHEN lower(COALESCE(referrer, 'other')) LIKE 'www.%' THEN substr(referrer, 5) ELSE COALESCE(referrer, 'other') END)";
 
-function historicalHostCondition(hosts: typeof HISTORICAL_SOURCE_HOSTS): string {
-  const matches = hosts.map(({ host, subdomains }) => {
-    return subdomains
-      ? `(${NORMALIZED_REFERRER_SQL} = '${host}' OR ${NORMALIZED_REFERRER_SQL} LIKE '%.${host}')`
-      : `${NORMALIZED_REFERRER_SQL} = '${host}'`;
-  });
+// Rows keep the channel they were stored with, so a referrer that was recognized only later
+// needs its channel corrected when reports read it.
+const APP_SOURCES = ['Google', 'X', 'Reddit', 'LinkedIn', 'Facebook', 'Instagram', 'YouTube'];
+const LATER_SOURCES = ['Yandex', 'daily.dev', 'Substack', 'Hashnode', 'Threads'];
 
-  return matches.length > 0 ? `(${matches.join(' OR ')})` : '0';
-}
+function correctedChannelSql(): string {
+  const cases: string[] = [];
+  const correct = (stored: string, group: SourceGroup, exact: string[], domains: string[]) => {
+    const names = [...exact, ...domains].map((host) => `'${host}'`).join(', ');
+    const matches = [
+      `${NORMALIZED_REFERRER_SQL} IN (${names})`,
+      ...domains.map((domain) => `${NORMALIZED_REFERRER_SQL} LIKE '%.${domain}'`),
+    ];
+    cases.push(`WHEN (${stored}) AND (${matches.join(' OR ')}) THEN '${group}'`);
+  };
 
-function effectiveSourceGroupSql(): string {
-  const cases = HISTORICAL_SOURCE_HOSTS.map(({ host, subdomains, group, sourceGroups }) => {
-    const hostCondition = historicalHostCondition([{ host, subdomains, group, sourceGroups }]);
-    const sourceGroupCondition = sourceGroups.map((sourceGroup) => `'${sourceGroup}'`).join(', ');
-    return `WHEN source_group IN (${sourceGroupCondition}) AND ${hostCondition} THEN '${group}'`;
-  });
+  const known = knownReferrerGroupMatchers();
+  const assistants = known.filter(({ group }) => group === 'ai').map(({ matcher }) => matcher);
+  // Assistants tag links with their own host, and a tagged view without a referrer stores the tag as
+  // its referrer. Such rows were once stored as campaigns.
+  correct(
+    "source_group = 'other' OR (source_group = 'campaign' AND utm_source = referrer)",
+    'ai',
+    assistants.flatMap(({ exact }) => exact),
+    assistants.flatMap(({ domains }) => domains),
+  );
+  // Gemini was once part of Google search.
+  correct("source_group = 'search'", 'ai', [], ['gemini.google.com']);
+
+  for (const { name, group, matcher } of known) {
+    if (LATER_SOURCES.includes(name)) {
+      correct("source_group = 'other'", group, matcher.exact, matcher.domains);
+    } else if (APP_SOURCES.includes(name)) {
+      correct("source_group = 'other'", group, matcher.exact, []);
+    }
+  }
 
   return `CASE ${cases.join(' ')} ELSE source_group END`;
 }
+
+const EFFECTIVE_SOURCE_GROUP_SQL = correctedChannelSql();
 
 function referrerPredicate(name: string, firstParameter: number): {
   sql: string;
@@ -448,7 +456,7 @@ function breakdownFilter(filters: BreakdownFilters, firstParameter: number): Sql
   let parameter = firstParameter;
 
   if (filters.channel) {
-    clauses.push(`${effectiveSourceGroupSql()} = ?${parameter}`);
+    clauses.push(`${EFFECTIVE_SOURCE_GROUP_SQL} = ?${parameter}`);
     params.push(filters.channel);
     parameter += 1;
   }
@@ -495,7 +503,7 @@ function breakdownFilter(filters: BreakdownFilters, firstParameter: number): Sql
   }
 
   if (filters.excludeChannel) {
-    clauses.push(`NOT (${effectiveSourceGroupSql()} = ?${parameter})`);
+    clauses.push(`NOT (${EFFECTIVE_SOURCE_GROUP_SQL} = ?${parameter})`);
     params.push(filters.excludeChannel);
     parameter += 1;
   }
@@ -506,7 +514,7 @@ function breakdownFilter(filters: BreakdownFilters, firstParameter: number): Sql
       const channel = filters.excludeReferrer.slice(0, colon);
       const name = filters.excludeReferrer.slice(colon + 1);
       const predicate = referrerPredicate(name, parameter + 1);
-      clauses.push(`NOT (${effectiveSourceGroupSql()} = ?${parameter} AND ${predicate.sql})`);
+      clauses.push(`NOT (${EFFECTIVE_SOURCE_GROUP_SQL} = ?${parameter} AND ${predicate.sql})`);
       params.push(channel, ...predicate.params);
       parameter = predicate.nextParameter;
     }
@@ -638,6 +646,24 @@ export async function resolvePageSlug(
   return row?.slug ?? null;
 }
 
+/** Visitors with a page view in the last five minutes, under the same filters as the report. */
+export async function getLiveVisitors(
+  db: D1Database,
+  site: string,
+  filters: BreakdownFilters,
+  now: Date = new Date(),
+): Promise<number> {
+  const filter = breakdownFilter(filters, 4);
+  const row = await db
+    .prepare(
+      `SELECT COUNT(DISTINCT visitor_hash) AS live FROM events
+      WHERE site = ?1 AND created_at >= ?2 AND created_at < ?3 AND type = 'view'${filter.sql}`,
+    )
+    .bind(site, sqlDateTime(new Date(now.getTime() - LIVE_WINDOW_MS)), sqlDateTime(nextSecond(now)), ...filter.params)
+    .first<{ live: number }>();
+  return row?.live ?? 0;
+}
+
 export async function searchPages(db: D1Database, site: string, query: string, offset: number) {
   const terms = [...new Set(query.split(/\s+/))];
   // Score distinct paths once. For abbreviated words, consume characters in order
@@ -713,14 +739,14 @@ export async function sourceQuality(
 ): Promise<SourceQuality[]> {
   const filter = breakdownFilter(filters, page ? 5 : 4);
   const args = [site, sqlDateTime(bounds.from), sqlDateTime(bounds.end), ...(page ? [page] : []), ...filter.params];
-  let label = effectiveSourceGroupSql();
+  let label = EFFECTIVE_SOURCE_GROUP_SQL;
   let detail = 'NULL';
   let scope = filters.channel === 'internal' ? '' : " AND source_group <> 'internal'";
   let groupBy = '1';
   let limit = 10;
   if (group === 'referrers') {
     label = referrerLabelSql();
-    detail = effectiveSourceGroupSql();
+    detail = EFFECTIVE_SOURCE_GROUP_SQL;
     scope = " AND source_group NOT IN ('direct', 'internal')";
     groupBy = '1, 2';
     limit = 20;
@@ -771,7 +797,7 @@ export async function getBucketDetails(
       FROM events WHERE ${where}
       GROUP BY slug ORDER BY views DESC, slug ASC LIMIT 5`).bind(...args),
     db.prepare(`
-      SELECT referrer, ${effectiveSourceGroupSql()} AS source_group, COUNT(*) AS views
+      SELECT referrer, ${EFFECTIVE_SOURCE_GROUP_SQL} AS source_group, COUNT(*) AS views
       FROM events WHERE ${where}${filters.channel === 'internal' ? '' : " AND source_group <> 'internal'"}
       GROUP BY 1, 2 ORDER BY views DESC, referrer ASC, 2 ASC LIMIT 100`).bind(...args),
   ]);
@@ -830,7 +856,6 @@ export async function getBreakdown(
   const currentFilter = breakdownFilter(breakdownFilters, page ? 5 : 4);
   const previousFilter = breakdownFilter(breakdownFilters, page ? 5 : 4);
   const comparedFilter = breakdownFilter(breakdownFilters, page ? 7 : 6);
-  const liveFilter = breakdownFilter(breakdownFilters, 4);
   const currentPageClause = page ? ' AND slug = ?4' : '';
   const currentTypeClause = sourceFiltersApplied ? " AND type = 'view'" : " AND type IN ('view', 'like')";
   const currentWhere = `${inWindow}${currentPageClause}${currentTypeClause}${currentFilter.sql}`;
@@ -916,7 +941,7 @@ export async function getBreakdown(
       SELECT bucket, referrer, source_group, views,
         ROW_NUMBER() OVER (PARTITION BY bucket ORDER BY views DESC, referrer ASC) AS source_rank
       FROM (
-        SELECT ${bucket} AS bucket, referrer, ${effectiveSourceGroupSql()} AS source_group, COUNT(*) AS views
+        SELECT ${bucket} AS bucket, referrer, ${EFFECTIVE_SOURCE_GROUP_SQL} AS source_group, COUNT(*) AS views
         FROM events WHERE ${views}${breakdownFilters.channel === 'internal' ? '' : " AND source_group <> 'internal'"}
         GROUP BY 1, 2, 3
       )
@@ -999,11 +1024,6 @@ export async function getBreakdown(
     bounce: current(bounceSql),
     previousTotals: previousWindow(totalsSql),
     previousBounce: previousWindow(bounceSql),
-    live: db
-      .prepare(
-        `SELECT COUNT(DISTINCT visitor_hash) AS live FROM events WHERE site = ?1 AND created_at >= ?2 AND created_at < ?3 AND type = 'view'${liveFilter.sql}`,
-      )
-      .bind(site, sqlDateTime(new Date(now.getTime() - LIVE_WINDOW_MS)), sqlDateTime(nextSecond(now)), ...liveFilter.params),
     series: current(seriesSql),
     previousSeries: previousWindow(seriesSql),
     seriesBounce: current(seriesBounceSql),
@@ -1061,7 +1081,7 @@ export async function getBreakdown(
       SELECT cur.channel, cur.views, cur.visitors, cur.timed_views, cur.avg_engaged_ms,
         COALESCE(prev.views, 0) AS previous_views
       FROM (
-        SELECT ${effectiveSourceGroupSql()} AS channel, COUNT(*) AS views,
+        SELECT ${EFFECTIVE_SOURCE_GROUP_SQL} AS channel, COUNT(*) AS views,
           COUNT(DISTINCT visitor_hash) AS visitors,
           COALESCE(SUM(CASE WHEN engaged_ms > 0 THEN 1 ELSE 0 END), 0) AS timed_views,
           AVG(CASE WHEN engaged_ms > 0 THEN engaged_ms END) AS avg_engaged_ms
@@ -1069,17 +1089,17 @@ export async function getBreakdown(
         GROUP BY channel
       ) AS cur
       LEFT JOIN (
-        SELECT ${effectiveSourceGroupSql()} AS channel, COUNT(*) AS views
+        SELECT ${EFFECTIVE_SOURCE_GROUP_SQL} AS channel, COUNT(*) AS views
         FROM events WHERE ${previousViews}${listedChannelWhere}
         GROUP BY channel
       ) AS prev ON prev.channel = cur.channel
       ORDER BY cur.views DESC, cur.channel ASC`),
     referrers: current(`
-      SELECT COALESCE(referrer, 'other') AS referrer, ${effectiveSourceGroupSql()} AS channel, COUNT(*) AS views
+      SELECT COALESCE(referrer, 'other') AS referrer, ${EFFECTIVE_SOURCE_GROUP_SQL} AS channel, COUNT(*) AS views
       FROM events WHERE ${views} AND source_group NOT IN ('internal', 'direct')
       GROUP BY 1, 2 ORDER BY views DESC LIMIT 100`),
     previousReferrers: previousWindow(`
-      SELECT COALESCE(referrer, 'other') AS referrer, ${effectiveSourceGroupSql()} AS channel, COUNT(*) AS views
+      SELECT COALESCE(referrer, 'other') AS referrer, ${EFFECTIVE_SOURCE_GROUP_SQL} AS channel, COUNT(*) AS views
       FROM events WHERE ${views} AND source_group NOT IN ('internal', 'direct')
       GROUP BY 1, 2 ORDER BY views DESC LIMIT 500`),
     // Only the fading-page note reads this, and it is off with a page filter. "AND 0" makes SQLite
@@ -1135,7 +1155,6 @@ export async function getBreakdown(
   const [bounce] = rows<BounceRow>('bounce');
   const [previousTotals] = rows<TotalsRow>('previousTotals');
   const [previousBounce] = rows<BounceRow>('previousBounce');
-  const [{ live }] = rows<{ live: number }>('live');
 
   const seriesRows = rows<SeriesRow>('series');
   let currentBuckets = window.buckets;
@@ -1256,7 +1275,6 @@ export async function getBreakdown(
     summary: {
       ...summaryTotals,
       pages: totals.pages,
-      live_visitors: live,
     },
     previous: toTotals(previousTotals, previousBounce),
     series: { granularity: window.granularity, points, previous: previousSeries },

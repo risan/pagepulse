@@ -120,6 +120,21 @@ export function clearBreakdownFilters(query: DashboardQuery | LocationQuery): Lo
   return patchQuery(query, patch);
 }
 
+function addFilters(params: URLSearchParams, query: DashboardQuery | LocationQuery) {
+  for (const key of BREAKDOWN_FILTER_KEYS) {
+    const value = queryString(query, key);
+    if (value) {
+      params.set(key, value);
+    }
+  }
+}
+
+export function buildLiveUrl(query: DashboardQuery | LocationQuery): string {
+  const params = new URLSearchParams({ site: queryString(query, 'site') ?? '' });
+  addFilters(params, query);
+  return `/dashboard/api/live?${params.toString()}`;
+}
+
 function reportParams(query: DashboardQuery | LocationQuery): URLSearchParams {
   const params = new URLSearchParams();
   const period = normalizedPeriod(query);
@@ -135,12 +150,7 @@ function reportParams(query: DashboardQuery | LocationQuery): URLSearchParams {
     params.set('to', queryString(query, 'to') ?? '');
   }
 
-  for (const key of BREAKDOWN_FILTER_KEYS) {
-    const value = queryString(query, key);
-    if (value) {
-      params.set(key, value);
-    }
-  }
+  addFilters(params, query);
 
   return params;
 }

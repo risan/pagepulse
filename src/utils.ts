@@ -38,19 +38,23 @@ function hostMatcher(matcher: Partial<ReferrerHostMatcher> = {}): ReferrerHostMa
 // products on the same domain never count as search.
 const MASTODON_INSTANCES = ['mastodon.social', 'mastodon.online', 'mstdn.social'];
 
-// Order matters: an entry above wins over a broader one below.
+// Order matters: an entry above wins over a broader one below. Exact names starting with "com."
+// are Android apps, which send android-app://<package> as the referrer.
 const KNOWN_REFERRERS: KnownReferrer[] = [
-  { name: 'ChatGPT', group: 'ai', matcher: hostMatcher({ domains: ['chatgpt.com', 'chat.openai.com'] }) },
+  { name: 'ChatGPT', group: 'ai', matcher: hostMatcher({ exact: ['com.openai.chatgpt'], domains: ['chatgpt.com', 'chat.openai.com'] }) },
   { name: 'Perplexity', group: 'ai', matcher: hostMatcher({ domains: ['perplexity.ai'] }) },
   { name: 'Claude', group: 'ai', matcher: hostMatcher({ domains: ['claude.ai'] }) },
   { name: 'Gemini', group: 'ai', matcher: hostMatcher({ domains: ['gemini.google.com'] }) },
-  { name: 'Copilot', group: 'ai', matcher: hostMatcher({ domains: ['copilot.microsoft.com'] }) },
+  { name: 'Copilot', group: 'ai', matcher: hostMatcher({ domains: ['copilot.microsoft.com', 'copilot.com'] }) },
   { name: 'Grok', group: 'ai', matcher: hostMatcher({ domains: ['grok.com'] }) },
   { name: 'DeepSeek', group: 'ai', matcher: hostMatcher({ domains: ['deepseek.com'] }) },
-  { name: 'Gmail', group: 'other', matcher: hostMatcher({ domains: ['mail.google.com'] }) },
+  { name: 'Mistral', group: 'ai', matcher: hostMatcher({ domains: ['chat.mistral.ai'] }) },
+  { name: 'Meta AI', group: 'ai', matcher: hostMatcher({ domains: ['meta.ai'] }) },
+  { name: 'NotebookLM', group: 'ai', matcher: hostMatcher({ domains: ['notebooklm.google.com'] }) },
+  { name: 'Gmail', group: 'other', matcher: hostMatcher({ exact: ['com.google.android.gm'], domains: ['mail.google.com'] }) },
   { name: 'Google News', group: 'other', matcher: hostMatcher({ domains: ['news.google.com'] }) },
   { name: 'Yahoo Mail', group: 'other', matcher: hostMatcher({ domains: ['mail.yahoo.com'] }) },
-  { name: 'Google', group: 'search', matcher: hostMatcher({ countryRoots: ['google'] }) },
+  { name: 'Google', group: 'search', matcher: hostMatcher({ exact: ['com.google.android.googlequicksearchbox'], countryRoots: ['google'] }) },
   { name: 'Bing', group: 'search', matcher: hostMatcher({ domains: ['bing.com'] }) },
   { name: 'DuckDuckGo', group: 'search', matcher: hostMatcher({ domains: ['duckduckgo.com'] }) },
   { name: 'Yahoo', group: 'search', matcher: hostMatcher({ exact: ['yahoo.com'], domains: ['search.yahoo.com'] }) },
@@ -61,17 +65,17 @@ const KNOWN_REFERRERS: KnownReferrer[] = [
   { name: 'Kagi', group: 'search', matcher: hostMatcher({ domains: ['kagi.com'] }) },
   { name: 'Brave Search', group: 'search', matcher: hostMatcher({ domains: ['search.brave.com'] }) },
   { name: 'Startpage', group: 'search', matcher: hostMatcher({ domains: ['startpage.com'] }) },
-  { name: 'X', group: 'social', matcher: hostMatcher({ domains: ['t.co', 'twitter.com', 'x.com'] }) },
+  { name: 'X', group: 'social', matcher: hostMatcher({ exact: ['com.twitter.android'], domains: ['t.co', 'twitter.com', 'x.com'] }) },
   { name: 'GitHub', group: 'social', matcher: hostMatcher({ domains: ['github.com'] }) },
-  { name: 'Reddit', group: 'social', matcher: hostMatcher({ domains: ['reddit.com', 'redd.it'] }) },
+  { name: 'Reddit', group: 'social', matcher: hostMatcher({ exact: ['com.reddit.frontpage'], domains: ['reddit.com', 'redd.it'] }) },
   { name: 'Hacker News', group: 'social', matcher: hostMatcher({ domains: ['news.ycombinator.com'] }) },
   { name: 'Lobsters', group: 'social', matcher: hostMatcher({ domains: ['lobste.rs'] }) },
-  { name: 'LinkedIn', group: 'social', matcher: hostMatcher({ domains: ['linkedin.com', 'lnkd.in'] }) },
-  { name: 'Facebook', group: 'social', matcher: hostMatcher({ domains: ['facebook.com', 'fb.me'] }) },
-  { name: 'Instagram', group: 'social', matcher: hostMatcher({ domains: ['instagram.com'] }) },
-  { name: 'Threads', group: 'social', matcher: hostMatcher({ domains: ['threads.net'] }) },
+  { name: 'LinkedIn', group: 'social', matcher: hostMatcher({ exact: ['com.linkedin.android'], domains: ['linkedin.com', 'lnkd.in'] }) },
+  { name: 'Facebook', group: 'social', matcher: hostMatcher({ exact: ['com.facebook.katana', 'com.facebook.lite'], domains: ['facebook.com', 'fb.me'] }) },
+  { name: 'Instagram', group: 'social', matcher: hostMatcher({ exact: ['com.instagram.android'], domains: ['instagram.com'] }) },
+  { name: 'Threads', group: 'social', matcher: hostMatcher({ exact: ['com.instagram.barcelona'], domains: ['threads.net', 'threads.com'] }) },
   { name: 'Bluesky', group: 'social', matcher: hostMatcher({ domains: ['bsky.app'] }) },
-  { name: 'YouTube', group: 'social', matcher: hostMatcher({ domains: ['youtube.com', 'youtu.be'] }) },
+  { name: 'YouTube', group: 'social', matcher: hostMatcher({ exact: ['com.google.android.youtube'], domains: ['youtube.com', 'youtu.be'] }) },
   { name: 'DEV', group: 'social', matcher: hostMatcher({ domains: ['dev.to'] }) },
   { name: 'Medium', group: 'social', matcher: hostMatcher({ domains: ['medium.com'] }) },
   { name: 'daily.dev', group: 'social', matcher: hostMatcher({ domains: ['daily.dev'] }) },
@@ -172,8 +176,12 @@ export function referrerName(host: string): string {
   return host;
 }
 
-export function referrerSourceGroup(host: string, fallback: SourceGroup): SourceGroup {
-  return findKnownReferrer(stripWww(host))?.group ?? fallback;
+/**
+ * The channel for a tagged link that sent no referrer. AI assistants add their own host as
+ * utm_source to the links they show, so those are not the site owner's campaigns.
+ */
+export function taggedSourceGroup(utmSource: string): SourceGroup {
+  return findKnownReferrer(stripWww(utmSource))?.group === 'ai' ? 'ai' : 'campaign';
 }
 
 function isNormalizedReferrerHost(host: string): boolean {
@@ -335,8 +343,9 @@ export function isBotOrPrefetch(request: Request): boolean {
     return true;
   }
 
+  // Cubot is a phone brand, not a crawler.
   const botRegex =
-    /bot|crawler|spider|crawling|facebookexternalhit|slurp|bingbot|googlebot|duckduckbot|baiduspider|yandex|semrush|ahrefs|sogou|bytespider|exabot|ia_archiver|mj12bot|petalbot|headless|lighthouse|pingdom|uptimerobot|vercel-screenshot|preview|python-requests|curl|wget|go-http-client/i;
+    /(?<!cu)bot|crawler|spider|crawling|facebookexternalhit|slurp|bingbot|googlebot|duckduckbot|baiduspider|yandex|semrush|ahrefs|sogou|bytespider|exabot|ia_archiver|mj12bot|petalbot|headless|lighthouse|pingdom|uptimerobot|vercel-screenshot|preview|python-requests|curl|wget|go-http-client/i;
 
   return botRegex.test(ua);
 }

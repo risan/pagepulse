@@ -3,7 +3,7 @@ import { env } from 'cloudflare:test';
 import schemaV1 from './fixtures/schema-v1.sql?raw';
 import migrationV2 from '../migrations/0002_v2.sql?raw';
 import migrationV3 from '../migrations/0003_scroll_and_slug_index.sql?raw';
-import { getBreakdown } from '../src/db';
+import { getBreakdown, getLiveVisitors } from '../src/db';
 import { BREAKDOWN_CACHE_VERSION, breakdownCacheKey } from '../src/cache';
 import type { Breakdown, BreakdownFilters, BucketDetails, Period } from '../src/types';
 import { call, devAccess, resetDb, runSql } from './helpers';
@@ -317,7 +317,8 @@ describe('GET /dashboard/api/breakdown', () => {
       { at: '2099-02-28 11:10:01', hash:'b',slug:'future'},
     ]);
     const report = await getBreakdown(env.DB, 'example.com','7d',null,now);
-    expect(report.summary).toMatchObject({views:1,live_visitors:1});
+    expect(report.summary).toMatchObject({views:1});
+    expect(await getLiveVisitors(env.DB, 'example.com', {}, now)).toBe(1);
     expect(report.previous.views).toBe(1);
     const response = await call(new Request(BASE + '/dashboard/api/pages?site=example.com&q=future'), devAccess());
     expect(await response.json()).toEqual({pages:[],more:false});
@@ -564,7 +565,6 @@ describe('GET /dashboard/api/breakdown', () => {
       views_per_visitor: null,
       external_views: 0,
       pages: 0,
-      live_visitors: 0,
     });
     expect(data.previous).toEqual({
       visitors: 0,
@@ -627,7 +627,7 @@ describe('GET /dashboard/api/breakdown', () => {
     // The row without a visitor hash (pre-upgrade data) counts as a view, not in views per visitor.
     expect(summary.views_per_visitor).toBeCloseTo(5 / 4);
     expect(summary.pages).toBe(2);
-    expect(summary.live_visitors).toBe(1);
+    expect(await getLiveVisitors(env.DB, 'example.com', {})).toBe(1);
   });
 
   it('compares with the same-length window just before', async () => {
@@ -1209,7 +1209,8 @@ describe('all-time and source filters', () => {
     const data = await getBreakdown(env.DB, 'example.com', '7d', null, now, 0, { channel: 'search' });
     const page = await getBreakdown(env.DB, 'example.com', '7d', 'landing', now, 0, { channel: 'search' });
 
-    expect(data.summary).toMatchObject({ views: 2, likes: 0, visitors: 1, external_views: 2, live_visitors: 1 });
+    expect(data.summary).toMatchObject({ views: 2, likes: 0, visitors: 1, external_views: 2 });
+    expect(await getLiveVisitors(env.DB, 'example.com', { channel: 'search' }, now)).toBe(1);
     expect(data.previous).toMatchObject({ views: 1, likes: 0, visitors: 1 });
     expect(data.summary.bounce_rate).toBe(0);
     expect(data.pages).toEqual([
@@ -2064,7 +2065,7 @@ describe('breakdown cache', () => {
   it('puts a version in the cache key so a new JSON shape never meets an old entry', () => {
     const key = breakdownCacheKey(BASE, 'example.com', '7d', null);
 
-    expect(BREAKDOWN_CACHE_VERSION).toBe('v12');
+    expect(BREAKDOWN_CACHE_VERSION).toBe('v13');
     expect(new URL(key.url).pathname).toBe(`/dashboard/api/breakdown/cache/${BREAKDOWN_CACHE_VERSION}`);
   });
 
@@ -2084,5 +2085,64 @@ describe('breakdown cache', () => {
 
     await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('later.com', 'Later', 'later.com')").run();
     expect((await call(new Request(url), devAccess())).status).toBe(200);
+  });
+});
+
+describe('referrers recognized after their rows were stored', () => {
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+  });
+
+  it('reports assistants tagged as campaigns and later additions in their real channel', async () => {
+    await seed([
+      { ago: HOUR, hash: 'a', referrer: 'chatgpt.com', group: 'campaign', utm: ['chatgpt.com', null, null] },
+      { ago: HOUR, hash: 'b', referrer: 'chatgpt.com', group: 'ai' },
+      { ago: HOUR, hash: 'c', referrer: 'chat.mistral.ai', group: 'other' },
+      { ago: HOUR, hash: 'd', referrer: 'threads.com', group: 'other' },
+      { ago: HOUR, hash: 'e', referrer: 'com.reddit.frontpage', group: 'other' },
+      { ago: HOUR, hash: 'f', referrer: 'com.google.android.googlequicksearchbox', group: 'other' },
+      { ago: HOUR, hash: 'g', referrer: 'com.google.android.gm', group: 'other' },
+      { ago: HOUR, hash: 'h', referrer: 'newsletter', group: 'campaign', utm: ['newsletter', null, null] },
+      { ago: HOUR, hash: 'i', referrer: 'reddit.com', group: 'campaign', utm: ['reddit.com', null, null] },
+    ]);
+
+    const data = await breakdown('site=example.com&period=7d');
+    const channels = Object.fromEntries(data.channels.map((row) => [row.channel, row.views]));
+    expect(channels).toEqual({ ai: 3, social: 2, campaign: 2, search: 1, other: 1 });
+    expect(data.referrers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'ChatGPT', channel: 'ai', views: 2 }),
+        expect.objectContaining({ name: 'Threads', channel: 'social', views: 1 }),
+        expect.objectContaining({ name: 'Google', channel: 'search', views: 1 }),
+        expect.objectContaining({ name: 'Gmail', channel: 'other', views: 1 }),
+      ]),
+    );
+    expect((await breakdown('site=example.com&period=7d&channel=ai&referrer=ChatGPT')).summary.views).toBe(2);
+  });
+
+  it('filters and excludes the Tor network', async () => {
+    await seed([{ ago: HOUR, hash: 'a', country: 'T1' }, { ago: HOUR, hash: 'b', country: 'ID' }]);
+
+    expect((await breakdown('site=example.com&country=T1')).summary.views).toBe(1);
+    expect((await breakdown('site=example.com&excludeCountry=T1')).summary.views).toBe(1);
+  });
+
+  it('serves the live count apart from the cached report, with the same filters and Access check', async () => {
+    await seed([
+      { ago: MINUTE, hash: 'a', country: 'T1' },
+      { ago: MINUTE, hash: 'b', country: 'ID' },
+      { ago: HOUR, hash: 'c', country: 'ID' },
+    ]);
+    const live = (query: string, access = true) =>
+      call(new Request(`${BASE}/dashboard/api/live?${query}`), access ? devAccess() : undefined);
+
+    const response = await live('site=example.com');
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(await response.json()).toEqual({ live: 2 });
+    expect(await (await live('site=example.com&country=ID')).json()).toEqual({ live: 1 });
+    expect((await live('site=example.com&country=nope')).status).toBe(400);
+    expect((await live('site=unknown.com')).status).toBe(404);
+    expect((await live('site=example.com', false)).status).toBe(403);
   });
 });
