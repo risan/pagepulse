@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from '@heroicons/vue/24/outline';
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from '@lucide/vue';
 import {
   SelectContent,
   SelectItem,

@@ -2,6 +2,7 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { extname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import cities from 'all-the-cities';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const distDirectory = join(root, 'dist');
@@ -39,6 +40,21 @@ async function collectFiles(directory) {
 
   return files;
 }
+
+// Keep the embedded Worker small. Reports only identify a city by country and
+// name, so prefer the most populous match when multiple cities share a name.
+const centers = {};
+for (const city of cities.sort((a, b) => b.population - a.population)) {
+  if (city.population < 15000 && city.featureCode !== 'PPLC') {
+    continue;
+  }
+
+  const name = city.name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const key = city.country + ':' + name;
+  centers[key] ??= city.loc.coordinates.map((value) => Number(value.toFixed(2)));
+}
+
+await writeFile(join(distDirectory, 'assets', 'city-centers.json'), JSON.stringify(centers));
 
 const files = (await collectFiles(distDirectory)).sort();
 if (!files.some((path) => relative(distDirectory, path) === 'index.html')) {

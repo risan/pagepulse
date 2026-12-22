@@ -32,7 +32,8 @@ const tokens = computed(() => highlightCode(props.code, props.language));
   font-size: 0.76rem;
   line-height: 1.65;
   tab-size: 2;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .hljs-tag,

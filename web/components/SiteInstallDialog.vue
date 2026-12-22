@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import {
   DialogClose,
   DialogContent,
@@ -10,18 +10,35 @@ import {
   DialogTitle,
   DialogTrigger,
 } from 'reka-ui';
-import { CheckIcon, CodeBracketIcon, DocumentDuplicateIcon, XMarkIcon } from '@heroicons/vue/24/outline';
+import Tip from './Tip.vue';
+import { normalizeDomain } from '../../src/utils';
+import { PlusIcon, CheckIcon, CodeXmlIcon, CopyIcon, XIcon } from '@lucide/vue';
 import type { Site } from '../../src/types';
 import CodeExample from './CodeExample.vue';
 
-const props = defineProps<{ site: Site }>();
+const props = defineProps<{ site?: Site }>();
+const emit = defineEmits<{ added: [site: Site] }>();
+const createdSite = ref<Site>();
+const site = computed(() => props.site ?? createdSite.value);
+const domain = ref('');
+const name = ref('');
+const submitting = ref(false);
+const errorMessage = ref('');
+const copyButton = ref<HTMLButtonElement>();
+const installId = computed(() => site.value?.id ?? normalizeDomain(domain.value));
 
 const open = ref(false);
 const copied = ref<'install' | 'likes' | null>(null);
 const copyError = ref<string | null>(null);
 
 const installCode = computed(
-  () => '<script defer src="' + window.location.origin + '/script.js" data-site="' + props.site.id + '"></' + 'script>',
+  () =>
+    '<script defer src="' +
+    window.location.origin +
+    '/script.js" data-site="' +
+    (installId.value ?? 'example.com') +
+    '"></' +
+    'script>',
 );
 const likesCode = `document.addEventListener("cf-analytics:pageview", (event) => {
   if (event.detail) {
@@ -32,6 +49,67 @@ const likesCode = `document.addEventListener("cf-analytics:pageview", (event) =>
 function onLike() {
   return cfAnalytics.like(1);
 }`;
+
+function setOpen(value: boolean) {
+  if (submitting.value) {
+    return;
+  }
+
+  if (value) {
+    domain.value = '';
+    name.value = '';
+    createdSite.value = undefined;
+    errorMessage.value = '';
+    copied.value = null;
+    copyError.value = null;
+  }
+
+  open.value = value;
+}
+
+watch(installId, () => {
+  copied.value = null;
+  copyError.value = null;
+});
+
+async function addSite(): Promise<void> {
+  if (submitting.value) {
+    return;
+  }
+
+  submitting.value = true;
+  errorMessage.value = '';
+
+  try {
+    const response = await fetch('/dashboard/api/sites', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ domain: domain.value, name: name.value }),
+    });
+    const body = (await response.json().catch(() => null)) as { error?: string; site?: Site } | null;
+
+    if (response.status === 403) {
+      throw new Error('Your Access session expired. Reload the page to sign in again.');
+    }
+
+    if (!response.ok || !body?.site) {
+      throw new Error(body?.error ?? `Something went wrong (error ${response.status}). Reload the page to try again.`);
+    }
+
+    createdSite.value = body.site;
+    emit('added', body.site);
+    await nextTick();
+    copyButton.value?.focus();
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : 'Could not add this site. Try again.';
+  } finally {
+    submitting.value = false;
+  }
+}
 
 async function copyExample(kind: 'install' | 'likes', code: string): Promise<void> {
   copyError.value = null;
@@ -50,39 +128,91 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
 </script>
 
 <template>
-  <DialogRoot v-model:open="open">
-    <DialogTrigger as-child>
-      <button
-        class="site-icon-button"
-        type="button"
-        :aria-label="`Installation and likes examples for ${site.name || site.domain}`"
-      >
-        <CodeBracketIcon class="size-4 shrink-0" aria-hidden="true" />
+  <DialogRoot :open="open" @update:open="setOpen">
+    <DialogTrigger v-if="!props.site" as-child>
+      <button type="button" class="btn btn-primary sites-add-button">
+        <PlusIcon class="size-[17px]" aria-hidden="true" /> Add site
       </button>
     </DialogTrigger>
+    <Tip v-else text="Installation code">
+      <DialogTrigger as-child>
+        <button
+          class="site-icon-button"
+          type="button"
+          :aria-label="`Installation and likes examples for ${props.site.name || props.site.domain}`"
+        >
+          <CodeXmlIcon class="size-[17px] shrink-0" aria-hidden="true" />
+        </button>
+      </DialogTrigger>
+    </Tip>
     <DialogPortal>
       <DialogOverlay class="site-dialog-overlay" />
       <DialogContent class="site-dialog-content">
         <div class="site-dialog-heading">
           <div>
-            <DialogTitle class="site-dialog-title">Install {{ site.name || site.domain }}</DialogTitle>
+            <DialogTitle class="site-dialog-title">{{
+              site ? `Install ${site.name || site.domain}` : 'Add site'
+            }}</DialogTitle>
             <DialogDescription class="site-dialog-description">
-              Add the tracker to your site and use the optional counters where you need them.
+              <span v-if="createdSite" role="status">Site added. </span>
+              {{
+                site
+                  ? 'Paste the install tag into your site’s <head>. The page view and like counters are optional.'
+                  : 'Register a domain to start collecting page views.'
+              }}
             </DialogDescription>
           </div>
           <DialogClose as-child>
-            <button class="site-icon-button" type="button" aria-label="Close installation examples">
-              <XMarkIcon class="size-4 shrink-0" aria-hidden="true" />
+            <button class="site-icon-button" type="button" :disabled="submitting" aria-label="Close dialog">
+              <XIcon class="size-[17px] shrink-0" aria-hidden="true" />
             </button>
           </DialogClose>
         </div>
 
+        <form v-if="!site" class="sites-form" @submit.prevent="addSite">
+          <label class="sites-field">
+            <span>Domain</span>
+            <input
+              v-model.trim="domain"
+              type="text"
+              name="domain"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="example.com"
+              required
+            />
+          </label>
+          <label class="sites-field">
+            <span>Name <span class="muted">(optional)</span></span>
+            <input
+              v-model.trim="name"
+              type="text"
+              name="name"
+              maxlength="64"
+              autocomplete="off"
+              placeholder="My blog"
+            />
+          </label>
+          <p class="muted sites-help">Page views are accepted only from the registered domain, with or without www.</p>
+          <p v-if="errorMessage" class="sites-message is-error" role="alert">{{ errorMessage }}</p>
+          <button class="btn btn-primary sites-add-button" type="submit" :disabled="submitting">
+            <PlusIcon class="size-[17px] shrink-0" aria-hidden="true" />
+            {{ submitting ? 'Adding…' : 'Add site' }}
+          </button>
+        </form>
         <section class="site-example" aria-labelledby="install-example-heading">
           <div class="site-example-heading">
-            <h3 id="install-example-heading">Install tag</h3>
-            <button class="btn site-copy-button" type="button" @click="copyExample('install', installCode)">
+            <h3 id="install-example-heading">{{ site ? 'Install tag' : 'Install tag preview' }}</h3>
+            <button
+              ref="copyButton"
+              class="btn site-copy-button"
+              type="button"
+              :disabled="!installId"
+              @click="copyExample('install', installCode)"
+            >
               <CheckIcon v-if="copied === 'install'" class="size-[14px] shrink-0" aria-hidden="true" />
-              <DocumentDuplicateIcon v-else class="size-[14px] shrink-0" aria-hidden="true" />
+              <CopyIcon v-else class="size-[14px] shrink-0" aria-hidden="true" />
               {{ copied === 'install' ? 'Copied' : 'Copy' }}
             </button>
           </div>
@@ -94,7 +224,7 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
             <h3 id="likes-example-heading">Page views and likes</h3>
             <button class="btn site-copy-button" type="button" @click="copyExample('likes', likesCode)">
               <CheckIcon v-if="copied === 'likes'" class="size-[14px] shrink-0" aria-hidden="true" />
-              <DocumentDuplicateIcon v-else class="size-[14px] shrink-0" aria-hidden="true" />
+              <CopyIcon v-else class="size-[14px] shrink-0" aria-hidden="true" />
               {{ copied === 'likes' ? 'Copied' : 'Copy' }}
             </button>
           </div>
@@ -108,32 +238,75 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
 </template>
 
 <style scoped>
-.site-icon-button {
-  --install-accent: var(--accent);
+.sites-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--line);
+}
 
-  display: inline-flex;
-  width: 2rem;
-  height: 2rem;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 1px solid var(--line);
+.sites-field {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.sites-field input {
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--line-strong);
   border-radius: 6px;
+  outline: 0;
   background: #fff;
   color: var(--ink);
-  cursor: pointer;
+  font: inherit;
+  font-weight: 400;
 }
 
-.site-icon-button:hover {
-  border-color: var(--install-accent);
-  background: var(--accent-wash);
-  color: var(--install-accent);
+.sites-field input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-wash);
 }
 
-.site-icon-button:focus-visible,
-.site-copy-button:focus-visible {
-  outline: 2px solid var(--install-accent);
-  outline-offset: 2px;
+.sites-add-button {
+  justify-self: end;
+  display: inline-flex;
+  min-height: 2.25rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  padding: 0.4rem 0.65rem;
+  border-color: var(--accent);
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  white-space: nowrap;
+}
+
+.sites-add-button:hover:not(:disabled) {
+  border-color: var(--accent-dark);
+  background: var(--accent-dark);
+  color: #fff;
+}
+
+.sites-add-button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.sites-message,
+.sites-help {
+  margin: 0;
+  font-size: 0.75rem;
+}
+
+.sites-message.is-error {
+  color: #b91c1c;
 }
 
 .site-dialog-overlay {
@@ -152,6 +325,7 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
   top: 50%;
   left: 50%;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   width: min(44rem, calc(100vw - 2rem));
   max-height: min(88vh, 54rem);
   gap: 0.85rem;
@@ -166,6 +340,7 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
 
 .site-dialog-heading {
   margin: -1rem -1rem 0;
+  overflow-wrap: anywhere;
   padding: 1rem;
   background: var(--canvas);
   border-bottom: 1px solid var(--line);
@@ -195,6 +370,7 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
 
 .site-example {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.45rem;
 }
 
@@ -233,7 +409,6 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
   .site-dialog-content {
     width: calc(100vw - 1rem);
     max-height: 92vh;
-    padding: 0.8rem;
   }
 }
 </style>

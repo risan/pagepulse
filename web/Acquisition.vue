@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
 import { useRoute } from 'vue-router';
-import { DocumentTextIcon, RadioIcon } from '@heroicons/vue/24/outline';
+import { FilesIcon, WaypointsIcon } from '@lucide/vue';
 import type { Breakdown, PageBreakdown, SourceGroup } from '../src/types';
 import ViewChange from './components/ViewChange.vue';
 import AnalyticsGrid from './components/AnalyticsGrid.vue';
@@ -418,7 +418,7 @@ function rowViews(row: { views: number }): number {
         <div class="acquisition-list-heading">
           <div>
             <h3 id="pages-heading" class="section-title">
-              <DocumentTextIcon class="size-4 shrink-0" aria-hidden="true" />
+              <FilesIcon class="size-4 shrink-0" aria-hidden="true" />
               Pages
             </h3>
           </div>
@@ -486,7 +486,7 @@ function rowViews(row: { views: number }): number {
         <div class="acquisition-list-heading">
           <div>
             <h3 id="sources-heading" class="section-title">
-              <RadioIcon class="size-4 shrink-0" aria-hidden="true" />
+              <WaypointsIcon class="size-4 shrink-0" aria-hidden="true" />
               Sources
             </h3>
           </div>

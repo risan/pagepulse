@@ -88,7 +88,7 @@ function rowRank(index: number): string {
   <section class="panel audience-card" :aria-labelledby="headingId">
     <header class="audience-card-heading">
       <div class="audience-card-title-row">
-        <component :is="icon" class="h-4 w-4 audience-card-icon" aria-hidden="true" />
+        <component :is="icon" class="size-[19px] audience-card-icon" aria-hidden="true" />
         <h3 :id="headingId" class="audience-card-title">{{ title }}</h3>
       </div>
       <p class="audience-card-description">{{ description }}</p>

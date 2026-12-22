@@ -117,9 +117,9 @@ Keep the Access application on the `dashboard` path only. The tracker and the pu
 
 ### 4. Add a site
 
-Open **Sites** in the dashboard (at `/dashboard/sites`). Enter the site's domain and, optionally,
-a display name, then choose **Add site**. In the new table row, open the code icon to see the
-installation and likes examples. Copy the install tag into the site's `<head>`:
+Open **Sites** in the dashboard (at `/dashboard/sites`). Choose **Add site** and enter the site's domain
+and optional display name. Submit the form to see the saved install tag. The code icon in each
+row reopens the installation and likes examples. Copy the install tag into the site's `<head>`:
 
 ```html
 <script defer src="https://stats.example.com/script.js" data-site="example.com"></script>
@@ -139,6 +139,12 @@ The **Stats** page starts with the selected site's last seven days. Use the peri
 last 24 hours, 7, 30, or 90 days, 12 months, or all time. Recent periods compare with the previous
 period of the same length; all time has no previous-period comparison. The **Sites** route lets you
 add sites, open their installation examples, and choose **View stats**.
+
+Hover over or focus a **Top countries** or **Top cities** row to center and zoom the globe.
+Drag to rotate it, use **+** and **−** to zoom, and press **Home** to reset while the globe has focus.
+City locations are approximate. Pagepulse looks up names locally using [GeoNames](https://www.geonames.org/)
+data via `all-the-cities` (capitals and places with at least 15,000 residents). When names repeat within
+a country, it uses the largest match. If the city is unavailable, it labels the country center instead.
 
 Filter a report by choosing a page, channel, or referrer in **Acquisition**, or a device, browser,
 or operating system in **Audience**. Filters combine across these categories. Active filters appear

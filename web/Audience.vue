@@ -16,17 +16,23 @@ import Linux from '@iconify-icons/logos/linux-tux';
 import Opera from '@iconify-icons/logos/opera';
 import Safari from '@iconify-icons/logos/safari';
 import Windows from '@iconify-icons/logos/microsoft-windows-icon';
-import { countryCenter, longitudeDelta } from './globe';
+import Tip from './components/Tip.vue';
+import { countryCenter, longitudeDelta, cityCenter, clampZoom, maxZoom, type CityCenters } from './globe';
 import type { GeoProjection } from 'd3-geo';
 import {
-  ComputerDesktopIcon,
-  CpuChipIcon,
-  DevicePhoneMobileIcon,
-  DeviceTabletIcon,
-  GlobeAltIcon,
+  PlusIcon,
+  MinusIcon,
+  RotateCcwIcon,
+  EarthIcon,
+  AppWindowMacIcon,
+  MonitorIcon,
+  CpuIcon,
+  SmartphoneIcon,
+  TabletIcon,
+  GlobeIcon,
   MapPinIcon,
-  WindowIcon,
-} from '@heroicons/vue/24/outline';
+  AppWindowIcon,
+} from '@lucide/vue';
 import AudienceRows, { type AudienceRow } from './components/AudienceRows.vue';
 import type { Breakdown } from '../src/types';
 
@@ -71,7 +77,10 @@ const countryNames = new Intl.DisplayNames(['en'], { type: 'region' });
 const choroplethPalette = ['#d4e6fa', '#aacdf2', '#7baae1', '#5387c5', '#345d9c'];
 const center = ref<[number, number]>([15, 24]);
 const projection = shallowRef<GeoProjection>();
+const zoom = ref(1);
 const selected = ref<string>();
+const countryFallback = ref(false);
+let cities: Promise<CityCenters> | undefined;
 const rotating = ref(false);
 let animation = 0;
 let drag: { id: number; x: number; y: number; lon: number; lat: number } | undefined;
@@ -135,7 +144,7 @@ const groups = computed<AudienceGroup[]>(() => [
     key: 'devices',
     filter: 'device',
     title: 'Devices',
-    icon: ComputerDesktopIcon,
+    icon: MonitorIcon,
     items: props.data.devices.map((item) => ({
       name: item.name,
       views: item.views,
@@ -147,7 +156,7 @@ const groups = computed<AudienceGroup[]>(() => [
     key: 'browsers',
     filter: 'browser',
     title: 'Browsers',
-    icon: GlobeAltIcon,
+    icon: AppWindowMacIcon,
     items: props.data.browsers.map((item) => ({
       name: item.name,
       views: item.views,
@@ -157,7 +166,7 @@ const groups = computed<AudienceGroup[]>(() => [
     key: 'operating_systems',
     filter: 'os',
     title: 'Operating systems',
-    icon: CpuChipIcon,
+    icon: CpuIcon,
     items: props.data.operating_systems.map((item) => ({
       name: item.name,
       views: item.views,
@@ -171,7 +180,7 @@ const countryRows = computed<AudienceRow[]>(() =>
     value: country.code,
     name: countryName(country.code),
     flagSource: flagSource(country.code),
-    icon: GlobeAltIcon,
+    icon: GlobeIcon,
     views: country.views,
   })),
 );
@@ -243,7 +252,7 @@ const globePaths = computed(() => {
   }
 
   const [lon, lat] = center.value;
-  projection.value.rotate([-lon, -lat]);
+  projection.value.rotate([-lon, -lat]).scale(196 * zoom.value);
   return mapShapes.value.flatMap((shape) => {
     const d = path(shape.feature);
     return d ? [{ shape, d }] : [];
@@ -262,18 +271,78 @@ const locations = computed(() => {
   return centers;
 });
 const locatedRows = computed(() => countryRows.value.filter((row) => locations.value.has(row.key)));
-const highlighted = computed(() => locatedRows.value.find((row) => row.key === selected.value));
+const highlighted = computed(
+  () =>
+    countryRows.value.find((row) => row.key === selected.value) ??
+    cityRows.value.find((row) => row.key === selected.value),
+);
 
-function centerCountry(code: string, animate = true): void {
-  const location = locations.value.get(code);
-  if (!location || drag) {
+function stopMotion() {
+  cancelAnimationFrame(animation);
+  rotating.value = false;
+  mapTooltipShape.value = null;
+}
+
+function previewCountry(code: string, animate = true) {
+  const point = locations.value.get(code);
+  if (drag) {
     return;
   }
 
-  cancelAnimationFrame(animation);
-  mapTooltipShape.value = null;
+  if (!point) {
+    stopMotion();
+    selected.value = undefined;
+    return;
+  }
+
   selected.value = code;
+  countryFallback.value = false;
+  moveTo(point, animate ? 1.8 : 1, animate);
+}
+
+async function previewCity(key: string) {
+  if (drag) {
+    return;
+  }
+
+  stopMotion();
+  selected.value = key;
   rotating.value = true;
+  countryFallback.value = false;
+  cities ??= fetch(import.meta.env.BASE_URL + 'assets/city-centers.json')
+    .then((response) => {
+      if (!response.ok) {
+        throw new Error('City coordinates unavailable');
+      }
+
+      return response.json() as Promise<CityCenters>;
+    })
+    .catch(() => {
+      cities = undefined;
+      return {};
+    });
+
+  const point = cityCenter(await cities, key);
+  if (selected.value !== key || drag) {
+    return;
+  }
+
+  const country = key.split(':')[0];
+  const location = point ?? countryCenter(country) ?? outlineCenters.value.get(country);
+  if (!location) {
+    selected.value = undefined;
+    rotating.value = false;
+    return;
+  }
+
+  countryFallback.value = !point;
+  moveTo(location, point ? 4 : 1.8, true);
+}
+
+function moveTo(location: [number, number], targetZoom: number, animate: boolean) {
+  stopMotion();
+  rotating.value = true;
+  const startZoom = zoom.value;
   const [lon, lat] = location;
   const [startLon, startLat] = center.value;
   const delta = longitudeDelta(startLon, lon);
@@ -282,6 +351,7 @@ function centerCountry(code: string, animate = true): void {
   function rotate(time: number) {
     const t = instant ? 1 : Math.min(1, Math.max(0, time - start) / 460);
     const eased = 1 - (1 - t) ** 3;
+    zoom.value = startZoom + (targetZoom - startZoom) * eased;
     center.value = [startLon + delta * eased, startLat + (lat - startLat) * eased];
     if (t < 1) {
       animation = requestAnimationFrame(rotate);
@@ -294,23 +364,40 @@ function centerCountry(code: string, animate = true): void {
   rotate(start);
 }
 
-watch(
-  locatedRows,
-  (rows) => {
+function resetGlobe() {
+  stopMotion();
+  selected.value = undefined;
+  const first = locatedRows.value[0];
+  if (first) {
+    previewCountry(first.key, false);
+  } else {
+    moveTo([15, 24], 1, false);
+  }
+}
+
+function changeZoom(factor: number) {
+  if (rotating.value) {
     selected.value = undefined;
-    mapTooltipShape.value = null;
-    cancelAnimationFrame(animation);
-    if (rows.length) {
-      centerCountry(rows[0].key, false);
-    }
-  },
-  { immediate: true },
-);
-onUnmounted(() => cancelAnimationFrame(animation));
+  }
+
+  stopMotion();
+  zoom.value = clampZoom(zoom.value * factor);
+}
+
+watch(locatedRows, resetGlobe, { immediate: true });
+onUnmounted(() => {
+  selected.value = undefined;
+  stopMotion();
+});
 
 function startDrag(event: PointerEvent) {
   if (!event.isPrimary || event.button !== 0) {
     return;
+  }
+
+  if (rotating.value) {
+    selected.value = undefined;
+    stopMotion();
   }
 
   moved = false;
@@ -332,9 +419,8 @@ function rotateGlobe(event: PointerEvent) {
   svg.setPointerCapture(event.pointerId);
   moved = true;
   selected.value = undefined;
-  mapTooltipShape.value = null;
-  cancelAnimationFrame(animation);
-  const degrees = 160 / svg.clientWidth;
+  stopMotion();
+  const degrees = 160 / (svg.clientWidth * zoom.value);
   center.value = [drag.lon - dx * degrees, Math.max(-90, Math.min(90, drag.lat + dy * degrees))];
 }
 
@@ -428,6 +514,21 @@ function clearMapPointerTooltip(): void {
 }
 
 function handleMapKeydown(event: KeyboardEvent): void {
+  if (event.ctrlKey || event.metaKey || event.altKey) {
+    return;
+  }
+
+  if (['+', '=', '-', 'Home'].includes(event.key)) {
+    event.preventDefault();
+    if (event.key === 'Home') {
+      resetGlobe();
+    } else {
+      changeZoom(event.key === '-' ? 1 / 1.4 : 1.4);
+    }
+
+    return;
+  }
+
   const backward = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
   const forward = event.key === 'ArrowRight' || event.key === 'ArrowDown';
   const rows = locatedRows.value;
@@ -438,7 +539,7 @@ function handleMapKeydown(event: KeyboardEvent): void {
   event.preventDefault();
   const index = rows.findIndex((row) => row.key === selected.value);
   const next = index < 0 ? 0 : (index + (backward ? -1 : 1) + rows.length) % rows.length;
-  centerCountry(rows[next].key);
+  previewCountry(rows[next].key);
 }
 
 function formatEngagedTime(seconds: number | null | undefined): string {
@@ -477,21 +578,21 @@ function categoryIcon(key: GroupKey, name: string): Component {
 
   if (key === 'devices') {
     if (normalizedName.includes('mobile') || normalizedName.includes('phone')) {
-      return DevicePhoneMobileIcon;
+      return SmartphoneIcon;
     }
 
     if (normalizedName.includes('tablet')) {
-      return DeviceTabletIcon;
+      return TabletIcon;
     }
 
     if (normalizedName.includes('desktop')) {
-      return ComputerDesktopIcon;
+      return MonitorIcon;
     }
 
-    return WindowIcon;
+    return AppWindowIcon;
   }
 
-  return key === 'browsers' ? GlobeAltIcon : CpuChipIcon;
+  return key === 'browsers' ? GlobeIcon : CpuIcon;
 }
 
 function brandImage(icon: typeof Chrome): string {
@@ -580,14 +681,33 @@ function categoryLabel(key: GroupKey, name: string): string {
   <section class="audience-section" aria-label="Audience">
     <div class="audience-geography-grid">
       <figure class="panel audience-card audience-map-card" aria-labelledby="audience-map-title">
-        <div class="audience-card-heading">
-          <div class="audience-card-title-row">
-            <GlobeAltIcon class="h-4 w-4 audience-card-icon" aria-hidden="true" />
-            <h3 id="audience-map-title" class="audience-card-title">Page views by country</h3>
+        <div class="map-header">
+          <div class="audience-card-heading">
+            <div class="audience-card-title-row">
+              <EarthIcon class="size-[19px] audience-card-icon" aria-hidden="true" />
+              <h3 id="audience-map-title" class="audience-card-title">Page views by country</h3>
+            </div>
+            <p class="audience-card-description">{{ formatNumber(countryTotalViews) }} reported page views</p>
           </div>
-          <p class="audience-card-description">{{ formatNumber(countryTotalViews) }} reported page views</p>
-        </div>
 
+          <div v-if="mapFeatures" class="zoom-controls" role="group" aria-label="Globe controls">
+            <Tip text="Zoom out">
+              <button type="button" aria-label="Zoom out" :disabled="zoom <= 1" @click="changeZoom(1 / 1.4)">
+                <MinusIcon aria-hidden="true" />
+              </button>
+            </Tip>
+            <Tip text="Reset globe">
+              <button type="button" aria-label="Reset globe" @click="resetGlobe">
+                <RotateCcwIcon aria-hidden="true" />
+              </button>
+            </Tip>
+            <Tip text="Zoom in">
+              <button type="button" aria-label="Zoom in" :disabled="zoom >= maxZoom" @click="changeZoom(1.4)">
+                <PlusIcon aria-hidden="true" />
+              </button>
+            </Tip>
+          </div>
+        </div>
         <div class="map-frame">
           <svg
             v-if="mapFeatures"
@@ -608,19 +728,24 @@ function categoryLabel(key: GroupKey, name: string): string {
             "
             @keydown="handleMapKeydown"
           >
+            <defs>
+              <clipPath id="globe-horizon"><circle cx="200" cy="200" r="196" /></clipPath>
+            </defs>
             <circle cx="200" cy="200" r="196" fill="#f5f9ff" stroke="#d7e1ed" />
-            <path
-              v-for="{ shape, d } in globePaths"
-              :key="shape.key"
-              :d="d"
-              :fill="countryFill(shape.views)"
-              :data-country-code="shape.code"
-              class="map-country"
-              @pointerenter="showMapPointerTooltip(shape, $event)"
-              @pointermove="showMapPointerTooltip(shape, $event)"
-              @pointerleave="clearMapPointerTooltip"
-              @click.stop="showMapTapTooltip(shape, $event)"
-            ></path>
+            <g clip-path="url(#globe-horizon)">
+              <path
+                v-for="{ shape, d } in globePaths"
+                :key="shape.key"
+                :d="d"
+                :fill="countryFill(shape.views)"
+                :data-country-code="shape.code"
+                class="map-country"
+                @pointerenter="showMapPointerTooltip(shape, $event)"
+                @pointermove="showMapPointerTooltip(shape, $event)"
+                @pointerleave="clearMapPointerTooltip"
+                @click.stop="showMapTapTooltip(shape, $event)"
+              ></path>
+            </g>
             <circle
               v-if="highlighted && !rotating"
               cx="200"
@@ -636,7 +761,8 @@ function categoryLabel(key: GroupKey, name: string): string {
             <span>{{ mapLoadFailed ? 'Map unavailable' : 'Loading map…' }}</span>
           </div>
           <p id="audience-map-instructions" class="sr-only">
-            Drag to rotate or use the arrow keys to inspect countries with page views. Tap a country for details.
+            Drag to rotate or use the arrow keys to inspect countries with page views. Tap a country for details. Use
+            plus or minus to zoom and Home to reset.
           </p>
           <div
             v-if="mapTooltipShape"
@@ -653,7 +779,10 @@ function categoryLabel(key: GroupKey, name: string): string {
         </div>
 
         <p class="globe-label" role="status">
-          <strong v-if="highlighted">{{ highlighted.name }} · {{ formatNumber(highlighted.views) }} views</strong>
+          <strong v-if="highlighted">
+            {{ highlighted.name }} · {{ formatNumber(highlighted.views) }} views
+            <span v-if="countryFallback"> · {{ highlighted.detail }} center</span>
+          </strong>
           <span>Drag to rotate</span>
         </p>
         <div class="map-legend" role="img" aria-label="Map colour scale from fewer to more views">
@@ -672,7 +801,13 @@ function categoryLabel(key: GroupKey, name: string): string {
           <a href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer">Natural Earth</a>
           via world-atlas. Flags:
           <a href="https://openmoji.org/" target="_blank" rel="noreferrer">OpenMoji</a>
-          (CC BY-SA 4.0), bundled locally.
+          (CC BY-SA 4.0). City centers adapted from
+          <a href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames</a> (<a
+            href="https://creativecommons.org/licenses/by/4.0/"
+            target="_blank"
+            rel="noreferrer"
+            >CC BY 4.0</a
+          >).
         </figcaption>
       </figure>
 
@@ -680,8 +815,8 @@ function categoryLabel(key: GroupKey, name: string): string {
         title="Top countries"
         description="Page views by country"
         kind="country"
-        @preview="centerCountry"
-        :icon="GlobeAltIcon"
+        @preview="previewCountry"
+        :icon="GlobeIcon"
         :rows="countryRows"
         :total-views="data.summary.views"
         :filters="filters"
@@ -693,6 +828,7 @@ function categoryLabel(key: GroupKey, name: string): string {
         title="Top cities"
         description="Page views by city"
         kind="city"
+        @preview="previewCity"
         :icon="MapPinIcon"
         :rows="cityRows"
         :total-views="data.summary.views"
@@ -775,6 +911,46 @@ function categoryLabel(key: GroupKey, name: string): string {
   font-size: 11px;
 }
 
+.map-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.zoom-controls {
+  display: flex;
+  gap: 4px;
+}
+
+.zoom-controls button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.zoom-controls button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.zoom-controls button:enabled:hover {
+  background: var(--canvas);
+  border-color: var(--line-strong);
+}
+
+.zoom-controls svg {
+  width: 16px;
+  height: 16px;
+}
+
 .map-frame {
   position: relative;
   width: 100%;
@@ -793,7 +969,7 @@ function categoryLabel(key: GroupKey, name: string): string {
   aspect-ratio: 1;
   touch-action: pan-y;
   cursor: grab;
-  border-radius: 4px;
+  border-radius: 50%;
   outline: none;
 }
 

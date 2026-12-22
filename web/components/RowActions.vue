@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import Tip from './Tip.vue';
 import { computed } from 'vue';
-import { FunnelIcon, NoSymbolIcon } from '@heroicons/vue/24/outline';
+import { FunnelIcon, BanIcon } from '@lucide/vue';
 
 type RowKind = 'page' | 'channel' | 'referrer' | 'device' | 'browser' | 'os' | 'country' | 'city';
 
@@ -118,26 +119,28 @@ function excludeRow(): void {
 
 <template>
   <span class="row-actions" :data-active="isActive">
-    <button
-      class="row-action row-action-include"
-      type="button"
-      :aria-label="`${includeSelected ? 'Clear filter for' : 'Filter by'} ${itemType} ${label}`"
-      :aria-pressed="includeSelected"
-      :title="`${includeSelected ? 'Clear filter for' : 'Filter by'} ${itemType} ${label}`"
-      @click="includeRow"
-    >
-      <FunnelIcon class="size-4 shrink-0" aria-hidden="true" />
-    </button>
-    <button
-      class="row-action row-action-exclude"
-      type="button"
-      :aria-label="`${excludeSelected ? 'Include' : 'Exclude'} ${itemType} ${label}`"
-      :aria-pressed="excludeSelected"
-      :title="`${excludeSelected ? 'Include' : 'Exclude'} ${itemType} ${label}`"
-      @click="excludeRow"
-    >
-      <NoSymbolIcon class="size-4 shrink-0" aria-hidden="true" />
-    </button>
+    <Tip :text="includeSelected ? 'Clear filter' : 'Filter'">
+      <button
+        class="row-action row-action-include"
+        type="button"
+        :aria-label="`${includeSelected ? 'Clear filter for' : 'Filter by'} ${itemType} ${label}`"
+        :aria-pressed="includeSelected"
+        @click="includeRow"
+      >
+        <FunnelIcon class="size-[15px] shrink-0" aria-hidden="true" />
+      </button>
+    </Tip>
+    <Tip :text="excludeSelected ? 'Include' : 'Exclude'">
+      <button
+        class="row-action row-action-exclude"
+        type="button"
+        :aria-label="`${excludeSelected ? 'Include' : 'Exclude'} ${itemType} ${label}`"
+        :aria-pressed="excludeSelected"
+        @click="excludeRow"
+      >
+        <BanIcon class="size-[15px] shrink-0" aria-hidden="true" />
+      </button>
+    </Tip>
   </span>
 </template>
 
@@ -146,7 +149,7 @@ function excludeRow(): void {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
-  gap: 2px;
+  gap: 3px;
   opacity: 0;
   transition: opacity 100ms ease;
 }
@@ -161,16 +164,16 @@ function excludeRow(): void {
   height: 1.75rem;
   place-items: center;
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
   color: var(--muted);
   cursor: pointer;
 }
 
 .row-action:hover,
 .row-action:focus-visible {
-  border-color: var(--line);
+  border-color: var(--line-strong);
   background: var(--panel);
   color: var(--ink);
 }

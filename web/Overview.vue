@@ -1,14 +1,17 @@
 <script setup lang="ts">
+import Tip from './components/Tip.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import {
-  ArrowTrendingDownIcon,
-  ArrowTrendingUpIcon,
+  ChartSplineIcon,
+  LightbulbIcon,
+  TrendingDownIcon,
+  TrendingUpIcon,
   ArrowUpRightIcon,
   ClockIcon,
-  InformationCircleIcon,
-  TableCellsIcon,
-} from '@heroicons/vue/24/outline';
+  InfoIcon,
+  Table2Icon,
+} from '@lucide/vue';
 import type { Breakdown, Granularity, Insight, SeriesPoint } from '../src/types';
 import ChartDataDialog from './components/ChartDataDialog.vue';
 import {
@@ -386,14 +389,14 @@ function insightIcon({ tone, kind }: Insight) {
   }
 
   if (tone === 'good') {
-    return ArrowTrendingUpIcon;
+    return TrendingUpIcon;
   }
 
   if (tone === 'bad' || kind === 'channel_shift') {
-    return ArrowTrendingDownIcon;
+    return TrendingDownIcon;
   }
 
-  return InformationCircleIcon;
+  return InfoIcon;
 }
 
 function chartScale(maximum: number, kind: string): { max: number; ticks: number[] } {
@@ -600,20 +603,22 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
     <div class="overview-grid">
       <section class="overview-column" aria-labelledby="activity-title">
         <div class="panel activity-panel">
-          <h2 class="section-title" id="activity-title">Activity over time</h2>
+          <h2 class="section-title" id="activity-title"><ChartSplineIcon aria-hidden="true" />Activity over time</h2>
           <header class="activity-header">
             <p class="activity-description">
               {{ metricDefinition.label }} · {{ capitalize(periodPhrase) }}. {{ metricDefinition.help }}
             </p>
-            <button
-              type="button"
-              class="btn inline-flex min-h-9 items-center gap-2"
-              aria-haspopup="dialog"
-              @click="tableOpen = true"
-            >
-              <TableCellsIcon class="h-[15px] w-[15px]" aria-hidden="true" />
-              <span class="sr-only">View data</span>
-            </button>
+            <Tip text="View data">
+              <button
+                type="button"
+                class="btn inline-flex min-h-9 items-center gap-2"
+                aria-haspopup="dialog"
+                @click="tableOpen = true"
+              >
+                <Table2Icon class="size-[17px]" aria-hidden="true" />
+                <span class="sr-only">View data</span>
+              </button>
+            </Tip>
           </header>
 
           <div v-if="metricHasPrevious" class="chart-legend">
@@ -842,7 +847,7 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
 
       <section class="overview-column" aria-labelledby="insights-title">
         <div class="panel insights-panel">
-          <h2 class="section-title" id="insights-title">Worth knowing</h2>
+          <h2 class="section-title" id="insights-title"><LightbulbIcon aria-hidden="true" />Worth knowing</h2>
           <p v-if="data.insights.length === 0" class="muted text-sm">{{ insightEmpty }}</p>
           <ol v-else class="insight-list">
             <li v-for="(insight, index) in data.insights" :key="`${insight.kind}-${index}`" class="insight-row">

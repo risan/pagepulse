@@ -16,3 +16,17 @@ export function longitudeDelta(start: number, target: number): number {
   const distance = target - start;
   return distance - 360 * Math.round(distance / 360);
 }
+
+export type CityCenters = Record<string, [number, number]>;
+
+export function cityCenter(centers: CityCenters, key: string): [number, number] | undefined {
+  const name = key.slice(3).trim().normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const normalized = key.slice(0, 2).toUpperCase() + ':' + name;
+  return centers[normalized] ?? centers[normalized + ' city'];
+}
+
+export const maxZoom = 6;
+
+export function clampZoom(value: number): number {
+  return Math.min(maxZoom, Math.max(1, value));
+}

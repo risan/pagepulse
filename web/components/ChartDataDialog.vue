@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowDownTrayIcon, XMarkIcon } from '@heroicons/vue/24/outline';
+import { DownloadIcon, XIcon } from '@lucide/vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import { csvText } from '../chart-logic';
 
@@ -78,7 +78,7 @@ onMounted(() => syncDialog(props.open));
         <p class="chart-data-count">{{ rows.length.toLocaleString('en-US') }} rows</p>
       </div>
       <button type="button" class="chart-data-icon-button" aria-label="Close data table" @click="closeDialog">
-        <XMarkIcon class="size-[18px]" aria-hidden="true" />
+        <XIcon class="size-[18px]" aria-hidden="true" />
       </button>
     </div>
 
@@ -110,7 +110,7 @@ onMounted(() => syncDialog(props.open));
 
     <div class="chart-data-footer">
       <button type="button" class="chart-data-button" @click="downloadCsv">
-        <ArrowDownTrayIcon class="size-4 shrink-0" aria-hidden="true" />
+        <DownloadIcon class="size-4 shrink-0" aria-hidden="true" />
         Download CSV
       </button>
       <button type="button" class="chart-data-button chart-data-button-primary" @click="closeDialog">Done</button>

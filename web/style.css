@@ -87,10 +87,6 @@ textarea:focus-visible,
   min-height: 100vh;
 }
 
-.app-shell {
-  min-height: 100vh;
-}
-
 .topbar {
   position: sticky;
   z-index: 20;
@@ -972,4 +968,39 @@ textarea:focus-visible,
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+.lucide {
+  stroke-width: 1.85;
+}
+
+.section-title > svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.site-icon-button {
+  display: inline-flex;
+  width: 2rem;
+  height: 2rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.site-icon-button:hover {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+
+.site-icon-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }

@@ -1,13 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
-import {
-  ArrowPathIcon,
-  ArrowRightOnRectangleIcon,
-  BuildingOffice2Icon,
-  CalendarDaysIcon,
-  XMarkIcon,
-} from '@heroicons/vue/24/outline';
+import { RefreshCwIcon, LogOutIcon, PanelsTopLeftIcon, CalendarDaysIcon, XIcon } from '@lucide/vue';
+import { TooltipProvider } from 'reka-ui';
 import SiteSelect from './SiteSelect.vue';
 import {
   BREAKDOWN_FILTER_KEYS,
@@ -448,7 +443,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="app-shell">
+  <TooltipProvider :delay-duration="180" :skip-delay-duration="350" disable-hoverable-content>
     <header class="topbar">
       <div class="topbar-inner">
         <RouterLink
@@ -515,7 +510,7 @@ onBeforeUnmount(() => {
           </RouterLink>
 
           <a class="sign-out" href="/cdn-cgi/access/logout" aria-label="Sign out" title="Sign out">
-            <ArrowRightOnRectangleIcon class="icon-16" aria-hidden="true" /> Sign out
+            <LogOutIcon class="icon-16" aria-hidden="true" /> Sign out
           </a>
         </div>
       </div>
@@ -523,7 +518,7 @@ onBeforeUnmount(() => {
 
     <main class="app-main">
       <div v-if="!ready" class="loading-state" role="status" aria-live="polite">
-        <ArrowPathIcon class="loading-spinner icon-19" aria-hidden="true" />
+        <RefreshCwIcon class="loading-spinner icon-19" aria-hidden="true" />
         <span>Loading dashboard…</span>
       </div>
 
@@ -535,7 +530,7 @@ onBeforeUnmount(() => {
       <template v-else-if="isDashboardPage">
         <template v-if="!data && loading">
           <div class="loading-state" role="status" aria-live="polite">
-            <ArrowPathIcon class="loading-spinner icon-19" aria-hidden="true" />
+            <RefreshCwIcon class="loading-spinner icon-19" aria-hidden="true" />
             <span>Loading the numbers…</span>
           </div>
         </template>
@@ -546,7 +541,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-else-if="sites.length === 0" class="message-panel">
-          <BuildingOffice2Icon class="section-title-icon icon-22" aria-hidden="true" />
+          <PanelsTopLeftIcon class="section-title-icon icon-22" aria-hidden="true" />
           <h1 class="message-title">Add your first site to start tracking</h1>
           <p class="message-copy">Register a domain, then add the analytics script to your site.</p>
           <div><RouterLink class="btn btn-primary" to="/dashboard/sites">Manage sites</RouterLink></div>
@@ -576,7 +571,7 @@ onBeforeUnmount(() => {
                 title="Request the latest dashboard data. A recent cached response may be returned."
                 @click="retryLoad"
               >
-                <ArrowPathIcon class="icon-14" aria-hidden="true" />
+                <RefreshCwIcon class="icon-14" aria-hidden="true" />
                 <span>{{ updatedAt || 'Refresh' }}</span>
               </button>
             </div>
@@ -592,14 +587,14 @@ onBeforeUnmount(() => {
                 :title="`Clear ${filterLabels[filter.key].toLowerCase()} filter`"
                 @click="clearFilter(filter)"
               >
-                <XMarkIcon class="icon-13" aria-hidden="true" />
+                <XIcon class="icon-13" aria-hidden="true" />
               </button>
             </span>
             <button class="filter-reset" type="button" @click="clearAllFilters">Clear all</button>
           </div>
 
           <div v-if="loading" class="loading-inline" role="status" aria-live="polite">
-            <ArrowPathIcon class="loading-spinner icon-14" aria-hidden="true" />
+            <RefreshCwIcon class="loading-spinner icon-14" aria-hidden="true" />
             <span>Updating report…</span>
           </div>
 
@@ -628,5 +623,5 @@ onBeforeUnmount(() => {
         <component :is="Component" v-if="Component" :sites="sites" @added="addSite" @select="selectSite" />
       </RouterView>
     </main>
-  </div>
+  </TooltipProvider>
 </template>

@@ -53,6 +53,20 @@ describe('dashboard shell and assets', () => {
     }
   });
 
+  it('bundles the logo, touch icons and city lookup for the dashboard', async () => {
+    const html = await (await dashboard()).text();
+    for (const file of ['pulse.svg', 'pulse-32.png', 'pulse-180.png']) {
+      const path = '/dashboard/assets/' + file;
+      expect(html).toContain(path);
+      expect((await dashboard(path)).headers.get('Content-Type')).toMatch(/^image\//);
+    }
+
+    const response = await dashboard('/dashboard/assets/city-centers.json');
+    const cities = await response.json<Record<string, [number, number]>>();
+    expect(cities['ID:jakarta'][0]).toBeCloseTo(106.85, 0);
+    expect(cities['ID:jakarta'][1]).toBeCloseTo(-6.21, 0);
+  });
+
   it('keeps a restrictive CSP on the HTML shell and returns 404 for missing assets', async () => {
     const response = await dashboard();
     const policy = response.headers.get('Content-Security-Policy') ?? '';

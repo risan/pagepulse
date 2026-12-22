@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import Tip from './components/Tip.vue';
+import { computed, ref, watch, type Component } from 'vue';
 import { useRoute } from 'vue-router';
-import { InformationCircleIcon } from '@heroicons/vue/24/outline';
+import { InfoIcon, UsersRoundIcon, EyeIcon, LayersIcon, CornerUpLeftIcon, TimerIcon, HeartIcon } from '@lucide/vue';
 import type { Breakdown, Totals } from '../src/types';
 import {
   canCompare as canCompareBreakdown,
@@ -22,6 +23,15 @@ const props = defineProps<{
 const emit = defineEmits<{
   filter: [patch: Record<string, string | null>];
 }>();
+
+const metricIcons = {
+  visitors: UsersRoundIcon,
+  views: EyeIcon,
+  views_per_visitor: LayersIcon,
+  bounce_rate: CornerUpLeftIcon,
+  avg_engaged_seconds: TimerIcon,
+  likes: HeartIcon,
+} satisfies Record<MetricKey, Component>;
 
 const route = useRoute();
 const numberFormatter = new Intl.NumberFormat('en-US');
@@ -128,11 +138,13 @@ function sparkline(metric: MetricKey): string | null {
 }
 
 const cards = computed(() =>
-  visibleMetrics.value.map((metric) => ({
-    ...metric,
-    path: sparkline(metric.key),
-    delta: comparison(metric),
-  })),
+  visibleMetrics.value.map((metric) => {
+    const delta = comparison(metric);
+    const previous = delta ? `Previously ${delta.previous}.` : '';
+    const hint = [coverageDetails.value[metric.key], previous].filter(Boolean).join(' ');
+
+    return { ...metric, path: sparkline(metric.key), delta, hint };
+  }),
 );
 
 function comparison(metric: MetricDefinition): (MetricDelta & { previous: string }) | null {
@@ -160,63 +172,52 @@ function selectMetric(metric: MetricKey) {
 <template>
   <section class="stats-section" aria-label="Key metrics">
     <div class="stats-grid" role="group" aria-label="Overview metrics">
-      <button
-        v-for="metric in cards"
-        :key="metric.key"
-        class="stat-card"
-        type="button"
-        :aria-pressed="selectedMetric === metric.key"
-        :aria-label="`${metric.label}: ${formatValue(valueFor(data.summary, metric.key), metric.key)}`"
-        :aria-describedby="coverageDetails[metric.key] ? `metric-coverage-${metric.key}` : undefined"
-        @click="selectMetric(metric.key)"
-      >
-        <span class="stat-card-top">
-          <span class="stat-label-group">
-            <span class="stat-label">{{ metric.label }}</span>
-            <InformationCircleIcon
-              v-if="coverageDetails[metric.key]"
-              class="stat-help-icon h-3.5 w-3.5"
-              aria-hidden="true"
-            />
+      <Tip v-for="metric in cards" :key="metric.key" :text="metric.hint">
+        <button
+          class="stat-card"
+          type="button"
+          :aria-pressed="selectedMetric === metric.key"
+          :aria-label="`${metric.label}: ${formatValue(valueFor(data.summary, metric.key), metric.key)}`"
+          :aria-describedby="metric.hint ? `metric-hint-${metric.key}` : undefined"
+          @click="selectMetric(metric.key)"
+        >
+          <span class="stat-card-top">
+            <span class="stat-label-group">
+              <component :is="metricIcons[metric.key]" class="metric-icon" aria-hidden="true" />
+              <span class="stat-label">{{ metric.label }}</span>
+              <InfoIcon v-if="coverageDetails[metric.key]" class="stat-help-icon h-3.5 w-3.5" aria-hidden="true" />
+            </span>
           </span>
-        </span>
-        <span class="stat-summary">
-          <span class="stat-value">{{ formatValue(valueFor(data.summary, metric.key), metric.key) }}</span>
-          <span
-            v-if="metric.delta"
-            class="stat-change"
-            :data-tone="metric.delta.tone"
-            :title="`Previously ${metric.delta.previous}`"
+          <span class="stat-summary">
+            <span class="stat-value">{{ formatValue(valueFor(data.summary, metric.key), metric.key) }}</span>
+            <span v-if="metric.delta" class="stat-change" :data-tone="metric.delta.tone">
+              {{ metric.delta.direction === 1 ? '↗' : metric.delta.direction === -1 ? '↘' : ''
+              }}{{ metric.delta.text.replace(/^[+-]/, '') }}
+            </span></span
           >
-            {{ metric.delta.direction === 1 ? '↗' : metric.delta.direction === -1 ? '↘' : ''
-            }}{{ metric.delta.text.replace(/^[+-]/, '') }}
-          </span></span
-        >
-        <svg
-          v-if="metric.path"
-          class="stat-sparkline"
-          viewBox="0 0 200 50"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <path :d="`${metric.path} L200 50 H0 Z`" fill="var(--chart-wash)" />
-          <path
-            :d="metric.path"
-            fill="none"
-            stroke="var(--chart)"
-            stroke-opacity="0.58"
-            stroke-width="1.4"
-            vector-effect="non-scaling-stroke"
-            stroke-linejoin="round"
-          />
-        </svg>
-        <span v-if="coverageDetails[metric.key]" class="stat-tooltip" role="tooltip" aria-hidden="true">
-          {{ coverageDetails[metric.key] }}
-        </span>
-        <span v-if="coverageDetails[metric.key]" :id="`metric-coverage-${metric.key}`" class="sr-only">
-          {{ coverageDetails[metric.key] }}
-        </span>
-      </button>
+          <svg
+            v-if="metric.path"
+            class="stat-sparkline"
+            viewBox="0 0 200 50"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <path :d="`${metric.path} L200 50 H0 Z`" fill="var(--chart-wash)" />
+            <path
+              :d="metric.path"
+              fill="none"
+              stroke="var(--chart)"
+              stroke-opacity="0.58"
+              stroke-width="1.4"
+              vector-effect="non-scaling-stroke"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span v-if="metric.hint" :id="`metric-hint-${metric.key}`" class="sr-only">
+            {{ metric.hint }}
+          </span>
+        </button>
+      </Tip>
     </div>
   </section>
 </template>
@@ -282,35 +283,20 @@ function selectMetric(metric: MetricKey) {
   height: 40px;
   border-radius: 0 0 9px 9px;
 }
-.stat-tooltip {
-  position: absolute;
-  z-index: 3;
-  top: calc(100% + 6px);
-  left: 0;
-  display: none;
-  width: max-content;
-  max-width: min(240px, calc(100vw - 32px));
-  padding: 8px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: var(--panel);
-  box-shadow: var(--shadow);
+.metric-icon {
+  width: 17px;
+  height: 17px;
   color: var(--ink);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.4;
-  white-space: normal;
+  flex: none;
 }
 
-.stat-card:hover .stat-tooltip,
-.stat-card:focus .stat-tooltip {
-  display: block;
+.stat-card[aria-pressed='true'] .metric-icon {
+  color: var(--accent);
 }
-
-@media (max-width: 600px) {
-  .stat-card:nth-child(even) .stat-tooltip {
-    right: 0;
-    left: auto;
+@media (max-width: 400px) {
+  .stat-label-group {
+    font-size: 12px;
+    gap: 4px;
   }
 }
 </style>

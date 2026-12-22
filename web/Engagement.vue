@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import Tip from './components/Tip.vue';
 import { computed, nextTick, ref } from 'vue';
 import { useRoute } from 'vue-router';
-import { TableCellsIcon, ClockIcon, CursorArrowRaysIcon, Squares2X2Icon } from '@heroicons/vue/24/outline';
+import { Table2Icon, ClockIcon, MouseIcon, Grid3x3Icon } from '@lucide/vue';
 import type { Breakdown } from '../src/types';
 import ChartDataDialog from './components/ChartDataDialog.vue';
 import { buildHeatmapGrid, heatLevel } from './chart-logic';
@@ -191,14 +192,16 @@ const periodWords: Record<Breakdown['period'], string> = {
         <header class="engagement-card-heading">
           <div>
             <div class="section-title">
-              <Squares2X2Icon class="h-4 w-4" aria-hidden="true" />
+              <Grid3x3Icon class="h-4 w-4" aria-hidden="true" />
               <h3 id="arrival-title">When readers arrive</h3>
             </div>
             <p class="engagement-description">Page views by weekday and hour, in your local time.</p>
           </div>
-          <button type="button" class="btn min-h-9 px-3" aria-haspopup="dialog" @click="heatTableOpen = true">
-            <TableCellsIcon class="size-4" aria-hidden="true" /><span class="sr-only">View data</span>
-          </button>
+          <Tip text="View data">
+            <button type="button" class="btn min-h-9 px-3" aria-haspopup="dialog" @click="heatTableOpen = true">
+              <Table2Icon class="size-[17px]" aria-hidden="true" /><span class="sr-only">View data</span>
+            </button>
+          </Tip>
         </header>
 
         <p v-if="heatmap.total === 0" class="empty-note">
@@ -225,25 +228,29 @@ const periodWords: Record<Breakdown['period'], string> = {
                   <th scope="row" role="rowheader" class="heatmap-day-heading heatmap-row-heading">
                     {{ dayShort[day] }}
                   </th>
-                  <td
+                  <Tip
                     v-for="(views, hour) in row"
-                    :key="`${day}-${hour}`"
-                    role="gridcell"
-                    :data-heat-cell="`${day}-${hour}`"
-                    :tabindex="activeHeatCell.day === day && activeHeatCell.hour === hour ? 0 : -1"
-                    :aria-label="`${days[day]}, ${String(hour).padStart(2, '0')}:00 to ${String((hour + 1) % 24).padStart(2, '0')}:00, ${integer(views)} ${views === 1 ? 'page view' : 'page views'}`"
-                    :title="`${days[day]}, ${String(hour).padStart(2, '0')}:00–${String((hour + 1) % 24).padStart(2, '0')}:00 · ${integer(views)} ${views === 1 ? 'view' : 'views'}`"
-                    class="heatmap-cell"
-                    @focus="onHeatFocus(day, hour)"
-                    @pointerenter="onHeatPointer(day, hour)"
-                    @keydown="onHeatKeydown($event, day, hour)"
+                    :key="hour"
+                    :text="`${days[day]}, ${String(hour).padStart(2, '0')}:00–${String((hour + 1) % 24).padStart(2, '0')}:00 · ${integer(views)} ${views === 1 ? 'view' : 'views'}`"
+                    :delay="0"
                   >
-                    <span
-                      class="heatmap-cell-fill"
-                      :class="`heat-level-${heatLevel(views, heatmap.percentileMax)}`"
-                      aria-hidden="true"
-                    />
-                  </td>
+                    <td
+                      role="gridcell"
+                      :data-heat-cell="`${day}-${hour}`"
+                      :tabindex="activeHeatCell.day === day && activeHeatCell.hour === hour ? 0 : -1"
+                      :aria-label="`${days[day]}, ${String(hour).padStart(2, '0')}:00 to ${String((hour + 1) % 24).padStart(2, '0')}:00, ${integer(views)} ${views === 1 ? 'page view' : 'page views'}`"
+                      class="heatmap-cell"
+                      @focus="onHeatFocus(day, hour)"
+                      @pointerenter="onHeatPointer(day, hour)"
+                      @keydown="onHeatKeydown($event, day, hour)"
+                    >
+                      <span
+                        class="heatmap-cell-fill"
+                        :class="`heat-level-${heatLevel(views, heatmap.percentileMax)}`"
+                        aria-hidden="true"
+                      />
+                    </td>
+                  </Tip>
                 </tr>
               </tbody>
             </table>
@@ -269,9 +276,11 @@ const periodWords: Record<Breakdown['period'], string> = {
             </div>
             <p class="engagement-description">Time each page stayed open and visible.</p>
           </div>
-          <button type="button" class="btn min-h-9 px-3" aria-haspopup="dialog" @click="timeTableOpen = true">
-            <TableCellsIcon class="size-4" aria-hidden="true" /><span class="sr-only">View data</span>
-          </button>
+          <Tip text="View data">
+            <button type="button" class="btn min-h-9 px-3" aria-haspopup="dialog" @click="timeTableOpen = true">
+              <Table2Icon class="size-[17px]" aria-hidden="true" /><span class="sr-only">View data</span>
+            </button>
+          </Tip>
         </header>
 
         <p v-if="timeTotal === 0" class="empty-note">{{ emptyTimeText }}</p>
@@ -302,14 +311,16 @@ const periodWords: Record<Breakdown['period'], string> = {
         <header class="engagement-card-heading">
           <div>
             <div class="section-title">
-              <CursorArrowRaysIcon class="h-4 w-4" aria-hidden="true" />
+              <MouseIcon class="h-4 w-4" aria-hidden="true" />
               <h3 id="scroll-title">How far they scroll</h3>
             </div>
             <p class="engagement-description">Farthest point readers reached on the page.</p>
           </div>
-          <button type="button" class="btn min-h-9 px-3" aria-haspopup="dialog" @click="scrollTableOpen = true">
-            <TableCellsIcon class="size-4" aria-hidden="true" /><span class="sr-only">View data</span>
-          </button>
+          <Tip text="View data">
+            <button type="button" class="btn min-h-9 px-3" aria-haspopup="dialog" @click="scrollTableOpen = true">
+              <Table2Icon class="size-[17px]" aria-hidden="true" /><span class="sr-only">View data</span>
+            </button>
+          </Tip>
         </header>
 
         <p v-if="scrollTotal === 0" class="empty-note">{{ emptyScrollText }}</p>
@@ -343,7 +354,7 @@ const periodWords: Record<Breakdown['period'], string> = {
 
     <ChartDataDialog
       :open="heatTableOpen"
-      :title="'When readers arrive'"
+      title="When readers arrive"
       :file-name="`arrival-heatmap-${data.period}`"
       :headers="heatHeaders"
       :rows="heatRows"
@@ -351,7 +362,7 @@ const periodWords: Record<Breakdown['period'], string> = {
     />
     <ChartDataDialog
       :open="timeTableOpen"
-      :title="'How long readers stay'"
+      title="How long readers stay"
       :file-name="`time-on-page-${data.period}`"
       :headers="['Time on page', 'Page views', 'Share']"
       :rows="timeRows"
@@ -359,7 +370,7 @@ const periodWords: Record<Breakdown['period'], string> = {
     />
     <ChartDataDialog
       :open="scrollTableOpen"
-      :title="'How far readers scroll'"
+      title="How far readers scroll"
       :file-name="`scroll-depth-${data.period}`"
       :headers="['Scroll depth', 'Page views', 'Share']"
       :rows="scrollRows"
@@ -479,6 +490,7 @@ const periodWords: Record<Breakdown['period'], string> = {
   outline: none;
 }
 
+.heatmap-cell:hover,
 .heatmap-cell:focus-visible {
   outline: 2px solid var(--accent-dark);
   outline-offset: 1px;

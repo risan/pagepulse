@@ -12,7 +12,7 @@ import {
 } from '@tanstack/vue-table';
 import type { ColumnDef, FilterFn, RowData } from '@tanstack/vue-table';
 import { computed, ref, watch } from 'vue';
-import { ArrowDownIcon, ArrowUpIcon, MagnifyingGlassIcon, XMarkIcon } from '@heroicons/vue/24/outline';
+import { ArrowDownIcon, ArrowUpIcon, SearchIcon, XIcon } from '@lucide/vue';
 import { displayCellValue, fuzzyMatches, type GridColumn, type GridSort } from './data-grid';
 import GridPager from './GridPager.vue';
 
@@ -177,7 +177,7 @@ function toggleMobileSortDirection(): void {
     <div class="analytics-grid-tools">
       <p v-if="scope">{{ scope }}</p>
       <label class="analytics-grid-search">
-        <MagnifyingGlassIcon class="size-4 shrink-0" aria-hidden="true" />
+        <SearchIcon class="size-4 shrink-0" aria-hidden="true" />
         <span class="sr-only">Search {{ label }}</span>
         <input
           :value="search"
@@ -193,7 +193,7 @@ function toggleMobileSortDirection(): void {
           :aria-label="`Clear ${label.toLowerCase()} search`"
           @click="updateSearch('')"
         >
-          <XMarkIcon class="size-3.5" aria-hidden="true" />
+          <XIcon class="size-3.5" aria-hidden="true" />
         </button>
       </label>
       <div class="analytics-grid-mobile-sort">
