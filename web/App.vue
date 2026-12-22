@@ -694,15 +694,17 @@ onBeforeUnmount(() => {
             <span>Updating report…</span>
           </div>
 
-          <div v-if="noReportData" class="message-panel" role="status">
-            <CalendarDaysIcon class="section-title-icon icon-21" aria-hidden="true" />
-            <h2 class="message-title">No page views in this period</h2>
-            <p class="message-copy">
-              Choose another period or check that the analytics script is installed on your site.
-            </p>
-            <div><RouterLink class="btn" :to="sitesLocation">Review site setup</RouterLink></div>
-          </div>
-          <MissingPages v-if="noReportData && data?.missing.length" class="mt-3" :data="data" />
+          <template v-if="noReportData">
+            <div class="message-panel" role="status">
+              <CalendarDaysIcon class="section-title-icon icon-21" aria-hidden="true" />
+              <h2 class="message-title">No page views in this period</h2>
+              <p class="message-copy">
+                Choose another period or check that the analytics script is installed on your site.
+              </p>
+              <div><RouterLink class="btn" :to="sitesLocation">Review site setup</RouterLink></div>
+            </div>
+            <MissingPages v-if="data?.missing?.length" class="mt-3" :data="data" />
+          </template>
 
           <RouterView v-else v-slot="{ Component }">
             <component

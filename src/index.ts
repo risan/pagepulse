@@ -232,7 +232,7 @@ async function handleMissing(request: Request, env: Env): Promise<Response> {
     const { referrer } = ingest.body;
     const source = classifyReferrer(referrer, ingest.site.domain);
     // For a link on the site itself, the page that holds it is what the owner needs.
-    const linkedFrom = source.group === 'internal' ? sanitizePath(new URL(String(referrer)).pathname) : source.host;
+    const linkedFrom = source.group === 'internal' ? sanitizePath(new URL(String(referrer).trim()).pathname) : source.host;
     await recordMissingPage(env.DB, ingest.site.id, path, linkedFrom ?? source.host, source.group);
   }
 

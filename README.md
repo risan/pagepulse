@@ -273,7 +273,8 @@ are omitted. Set `data-outbound="false"` on the script to turn off click reporti
 
 Open any page of your site once with `?pagepulse=ignore`, for example
 `https://example.com/?pagepulse=ignore`. That browser is no longer counted on this site: no page
-views, reading time, link clicks or likes. View and like counts still show. `?pagepulse=count` turns
+views, reading time, link clicks or likes. View and like counts still show, and
+`cfAnalytics.pageview()` and `like()` resolve with the current counts and `id: null`. `?pagepulse=count` turns
 counting on again. The script removes the parameter from the address.
 
 The choice is one `localStorage` entry on your site, so repeat it in each browser and after you clear
@@ -288,7 +289,7 @@ Add `data-missing` to the script tag on your 404 page:
 <script defer src="https://stats.example.com/script.js" data-site="example.com" data-auto="false" data-missing></script>
 ```
 
-A visit to that page is then no page view. The dashboard lists the missing address in **Missing
+A visit to that page is then no page view, and `cfAnalytics` counts nothing there. The dashboard lists the missing address in **Missing
 pages**, with the website or the page of yours that linked to it. `data-auto="false"` keeps an older
 copy of the script, which browsers can cache for an hour, from counting a page view.
 

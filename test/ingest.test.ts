@@ -402,6 +402,7 @@ describe('POST /api/v1/engagement', () => {
     const send = (body: Record<string, unknown>, options = {}) =>
       post('/api/v1/missing', { site: 'example.com', ...body }, options);
     expect((await send({ path: '/gone/?q=1', referrer: 'https://www.example.com/blog/a/?x=1#top' })).status).toBe(204);
+    expect((await send({ path: '/gone/', referrer: '\u00a0https://example.com/b/' })).status).toBe(204);
     expect((await send({ path: '/gone/', referrer: 'https://news.ycombinator.com/item?id=1' })).status).toBe(204);
     expect((await send({ path: '/gone/' })).status).toBe(204);
     expect((await send({ path: '/gone/' }, { ua: 'Googlebot/2.1' })).status).toBe(204);
@@ -410,6 +411,7 @@ describe('POST /api/v1/engagement', () => {
 
     expect((await events()).map((row) => [row.type, row.slug, row.path, row.referrer, row.source_group])).toEqual([
       ['missing', 'missing', '/gone/', '/blog/a/', 'internal'],
+      ['missing', 'missing', '/gone/', '/b/', 'internal'],
       ['missing', 'missing', '/gone/', 'news.ycombinator.com', expect.any(String)],
       ['missing', 'missing', '/gone/', 'direct', 'direct'],
     ]);
