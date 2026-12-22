@@ -315,7 +315,8 @@ Where comparison data is available, the activity chart can show or hide its prev
 `tz` is the viewer's offset in minutes east of UTC (Jakarta is `420`, range -720 to 840, default
 `0`); days, hours and months are counted in that time zone. One offset covers the whole period, so
 where clocks change for summer time, older events can sit one hour off in the hour grid and near
-midnight on the next or previous day. The report ends at `range.to`, capped at the request time. The dashboard's
+midnight on the next or previous day. The report ends at `range.to`, capped at the request time.
+`ongoing` indicates whether the final interval was still in progress when the report was generated. The dashboard's
 refresh control uses `generated_at` even for historical selections. Cached responses retain their original timestamp until the cache
 expires. The breakdown JSON also includes the previous period as a second series (`series.previous`),
 a weekday by hour grid (`hours`), a time-on-page histogram (`engagement`), a scroll-depth histogram

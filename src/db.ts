@@ -1126,6 +1126,7 @@ export async function getBreakdown(
     page,
     range: { from: window.from.toISOString(), to: reportEnd.toISOString() },
     generated_at: now.toISOString(),
+    ongoing: period === 'all' || now < window.end,
     tz_offset: tzOffsetMinutes,
     summary: {
       ...summaryTotals,

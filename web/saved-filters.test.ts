@@ -25,6 +25,15 @@ describe('Saved filters', () => {
     };
     expect(query).toEqual({ site: 'a', period: '7d', page: 'post', excludeCity: 'ID:Bandung' });
   });
+  it('rejects duplicate names including case and whitespace variants', () => {
+    for (const name of ['News', ' news ']) {
+      const entries = [
+        { name: 'News', filters: { page: 'one' } },
+        { name, filters: { page: 'two' } },
+      ];
+      expect(() => parseSavedFilters(JSON.stringify(entries))).toThrow('Invalid saved filter');
+    }
+  });
   it('rejects malformed data, URL overrides and unexpected field types', () => {
     expect(parseSavedFilters(null)).toEqual([]);
     for (const raw of [

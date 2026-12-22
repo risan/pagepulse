@@ -18,6 +18,7 @@ interface Seed {
   at?: string;
   type?: 'view' | 'like' | 'outbound';
   slug?: string;
+  path?: string;
   hash?: string | null;
   value?: number;
   engaged?: number | null;
@@ -49,7 +50,7 @@ async function seed(rows: Seed[]): Promise<void> {
         row.site ?? 'example.com',
         row.type ?? 'view',
         row.slug ?? 'home',
-        `/${row.slug ?? 'home'}/`,
+        row.path ?? `/${row.slug ?? 'home'}/`,
         row.referrer ?? 'direct',
         row.group ?? 'direct',
         row.country === undefined ? 'ID' : row.country,
@@ -136,7 +137,7 @@ describe('GET /dashboard/api/breakdown', () => {
       { at: '2024-02-28 18:33:00', slug: 'excluded', group: 'search' },
       { at: '2024-02-28 18:40:00', slug: 'article', device: 'mobile' },
       { at: '2024-02-28 18:45:00', slug: 'article', type: 'like', value: 3 },
-      { at: '2024-02-28 19:30:00', slug: 'other' },
+      { at: '2024-02-28 19:30:00', slug: 'other', path: '/posts/story/' },
       { at: '2024-02-29 18:30:00', slug: 'next' },
     ]);
     const query = 'site=example.com&period=custom&from=2024-02-29&to=2024-02-29&tz=330&excludePage=excluded&device=desktop';
@@ -153,12 +154,28 @@ describe('GET /dashboard/api/breakdown', () => {
       pages: [{slug:'article', path:'/article/', views:2}],
       sources: expect.arrayContaining([expect.objectContaining({name:'Google',views:1}),expect.objectContaining({name:'Direct',views:1})]),
     });
-    expect(await (await get(bucket+'&page=/other/')).json()).toMatchObject({pages:[],sources:[]});
+    const path = '&page=/posts/story/';
+    expect(await (await get(path)).json()).toMatchObject({ page: 'other', summary: { views: 1 } });
+    expect(await (await get(path + bucket)).json()).toMatchObject({ pages: [], sources: [] });
+    expect(await (await get(path + '&bucket=2024-02-29%2001:00')).json()).toMatchObject({
+      pages: [{ slug: 'other', views: 1 }],
+    });
     expect(await (await get(bucket+'&channel=search')).json()).toMatchObject({pages:[{slug:'article',views:1}]});
     expect((await get('&bucket=2024-02-28%2000:00')).status).toBe(400);
     expect((await get('&bucket=2024-02-29')).status).toBe(400);
     expect((await get('&bucket=')).status).toBe(400);
     expect((await call(new Request(`${BASE}/dashboard/api/breakdown?${query}${bucket}`))).status).toBe(403);
+  });
+
+  it('distinguishes a completed day from today at exactly local midnight', async () => {
+    const midnight = new Date('2024-03-01T17:00:00Z');
+    const report = (day: string) => getBreakdown(env.DB, 'example.com', 'custom', null, midnight, 420, {}, {
+      from: day, to: day,
+    });
+    const yesterday = await report('2024-03-01');
+    expect(yesterday.range.to).toBe(yesterday.generated_at);
+    expect(yesterday.ongoing).toBe(false);
+    expect((await report('2024-03-02')).ongoing).toBe(true);
   });
 
   it('does not invent exits at historical local midnight, even when the UTC day continues', async () => {
@@ -1807,6 +1824,25 @@ describe('breakdown cache', () => {
     expect(second.headers.get('Cache-Control')).toBe('no-store');
     expect(second.headers.get('X-Frame-Options')).toBe('DENY');
     expect((await second.json<Breakdown>()).summary.views).toBe(1);
+  });
+
+  it('keeps chart details live without replacing the cached report', async () => {
+    const query = 'site=example.com&period=custom&from=2024-05-01&to=2024-05-02';
+    const url = `${BASE}/dashboard/api/breakdown?${query}`;
+    const details = async () => {
+      const response = await call(new Request(url + '&bucket=2024-05-01'), devAccess());
+      return response.json<BucketDetails>();
+    };
+    const view = { at: '2024-05-01 12:34:00' };
+    await seed([view]);
+    expect((await breakdown(query)).summary.views).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((await details()).views).toBe(1);
+
+    await seed([view]);
+    expect((await details()).views).toBe(2);
+    const cached = await call(new Request(url), devAccess());
+    expect((await cached.json<Breakdown>()).summary.views).toBe(1);
   });
 
   it('puts a version in the cache key so a new JSON shape never meets an old entry', () => {

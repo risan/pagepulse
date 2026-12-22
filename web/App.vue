@@ -130,7 +130,7 @@ const reportRange = computed(() => {
   const shift = data.value.tz_offset * 60_000;
   const from = new Date(Date.parse(data.value.range.from) + shift);
   const end = Date.parse(data.value.range.to) + shift;
-  const to = new Date(end - (data.value.range.to === data.value.generated_at ? 0 : 1));
+  const to = new Date(end - (data.value.ongoing ? 0 : 1));
   const monthDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
   const year = to.getUTCFullYear();
 

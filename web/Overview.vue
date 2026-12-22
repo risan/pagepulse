@@ -39,7 +39,7 @@ const integerFormat = new Intl.NumberFormat('en-US');
 const chartHost = ref<HTMLElement | null>(null);
 const chartSvg = ref<SVGSVGElement | null>(null);
 const chartWidth = ref(680);
-const ongoing = computed(() => props.data.range.to === props.data.generated_at);
+const ongoing = computed(() => props.data.ongoing);
 const selectedIndex = ref<number | null>(null);
 const activeIndex = ref<number | null>(null);
 const showPrevious = ref(true);

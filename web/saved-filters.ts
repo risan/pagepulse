@@ -34,6 +34,7 @@ export function parseSavedFilters(raw: string | null): SavedFilter[] {
     throw new Error('Invalid saved filters');
   }
 
+  const names = new Set<string>();
   return entries.map((entry) => {
     if (
       !entry ||
@@ -45,11 +46,18 @@ export function parseSavedFilters(raw: string | null): SavedFilter[] {
       throw new Error('Invalid saved filter');
     }
 
+    const name = entry.name.trim();
+    const key = name.toLowerCase();
+    if (names.has(key)) {
+      throw new Error('Invalid saved filter');
+    }
+
+    names.add(key);
     const filters = pickFilters(entry.filters);
     if (!Object.keys(filters).length || Object.keys(filters).length !== Object.keys(entry.filters).length) {
       throw new Error('Invalid saved filter');
     }
 
-    return { name: entry.name, filters };
+    return { name, filters };
   });
 }

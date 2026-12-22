@@ -43,6 +43,7 @@ function makeData(overrides: Partial<InsightData> = {}): InsightData {
     period: '7d',
     page: null,
     generated_at: '2026-12-20T12:00:00.000Z',
+    ongoing: true,
     range: { from: '2026-12-14T00:00:00.000Z', to: '2026-12-20T12:00:00.000Z' },
     tz_offset: 0,
     summary: { ...EMPTY_TOTALS, pages: 0, live_visitors: 0 },
@@ -298,6 +299,7 @@ describe('new_source', () => {
   });
 
   it('uses the period in the sentence', () => {
+    expect(insightOf('new_source', sources(41, { period: 'custom' }))?.text).toContain('the previous period');
     expect(insightOf('new_source', sources(41, { period: '12mo' }))?.text).toBe(
       'It sent 41 views. It sent none in the previous 12 months.'
     );
@@ -335,6 +337,7 @@ describe('rising_page', () => {
   });
 
   it('words a page that had no views before', () => {
+    expect(insightOf('rising_page', rising(48, 0, { period: 'custom' }))?.text).toContain('the previous period');
     expect(insightOf('rising_page', rising(48, 0))?.text).toBe(
       'It had no views in the previous 7 days. It has 48 now.'
     );
@@ -849,6 +852,13 @@ describe('best_time', () => {
     expect(insightOf('best_time', makeData({ hours: night }))?.text).toBe(
       'Most views come on Sundays, between 23:00 and 02:00 (UTC).'
     );
+  });
+
+  it('skips weekday advice for a single custom day', () => {
+    const report = makeData({ period: 'custom', hours: tuesday });
+    expect(insightOf('best_time', report)).toBeDefined();
+    report.series.granularity = 'hour';
+    expect(insightOf('best_time', report)).toBeUndefined();
   });
 
   it('needs 50 views and a period longer than 24 hours', () => {

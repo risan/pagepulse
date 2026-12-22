@@ -123,6 +123,7 @@ export interface Breakdown {
   page: string | null;
   range: { from: string; to: string };
   generated_at: string;
+  ongoing: boolean;
   tz_offset: number;
   summary: Totals & { pages: number; live_visitors: number };
   previous: Totals;
