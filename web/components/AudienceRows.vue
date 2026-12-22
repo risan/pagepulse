@@ -87,10 +87,10 @@ function rowRank(index: number): string {
 <template>
   <section class="panel audience-card" :aria-labelledby="headingId">
     <header class="audience-card-heading">
-      <div class="audience-card-title-row">
-        <component :is="icon" class="size-[19px] audience-card-icon" aria-hidden="true" />
-        <h3 :id="headingId" class="audience-card-title">{{ title }}</h3>
-      </div>
+      <h2 :id="headingId" class="section-title">
+        <component :is="icon" aria-hidden="true" />
+        {{ title }}
+      </h2>
       <p class="audience-card-description">{{ description }}</p>
     </header>
 
@@ -182,26 +182,6 @@ function rowRank(index: number): string {
 
 .audience-card-heading {
   margin-bottom: 8px;
-}
-
-.audience-card-title-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-}
-
-.audience-card-icon {
-  flex: 0 0 auto;
-  color: var(--ink);
-}
-
-.audience-card-title {
-  min-width: 0;
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 650;
-  line-height: 1.25;
 }
 
 .audience-card-description {

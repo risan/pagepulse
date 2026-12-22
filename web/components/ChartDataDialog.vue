@@ -77,8 +77,8 @@ onMounted(() => syncDialog(props.open));
         <h2 :id="titleId" class="chart-data-title">{{ title }}</h2>
         <p class="chart-data-count">{{ rows.length.toLocaleString('en-US') }} rows</p>
       </div>
-      <button type="button" class="chart-data-icon-button" aria-label="Close data table" @click="closeDialog">
-        <XIcon class="size-[18px]" aria-hidden="true" />
+      <button type="button" class="dialog-close" aria-label="Close data table" @click="closeDialog">
+        <XIcon :size="18" aria-hidden="true" />
       </button>
     </div>
 
@@ -168,26 +168,6 @@ onMounted(() => syncDialog(props.open));
   margin: 0.2rem 0 0;
   color: var(--muted);
   font-size: 0.75rem;
-}
-
-.chart-data-icon-button {
-  display: inline-flex;
-  width: 2rem;
-  height: 2rem;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.chart-data-icon-button:hover {
-  border-color: var(--line);
-  background: #f6f8fb;
-  color: var(--chart-accent);
 }
 
 .chart-data-table-wrap {
@@ -283,7 +263,6 @@ onMounted(() => syncDialog(props.open));
   color: #fff;
 }
 
-.chart-data-icon-button:focus-visible,
 .chart-data-button:focus-visible {
   outline: 2px solid var(--chart-accent);
   outline-offset: 2px;

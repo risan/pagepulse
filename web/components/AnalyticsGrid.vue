@@ -393,7 +393,7 @@ function toggleMobileSortDirection(): void {
   grid-template-columns: var(--grid-columns, repeat(var(--grid-column-count, 1), minmax(0, 1fr)));
   gap: 0.45rem;
   align-items: center;
-  padding: 0.48rem 0.6rem;
+  padding: 0.48rem 10px;
   border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
 }
 
@@ -493,7 +493,6 @@ function toggleMobileSortDirection(): void {
 @media (min-width: 761px) {
   @container (width < 545px) {
     .analytics-grid-row {
-      padding-inline: 3px;
       gap: 4px;
       grid-template-columns: minmax(0, 1fr) 46px 60px 38px 51px 49px;
     }

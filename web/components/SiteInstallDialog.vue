@@ -163,8 +163,8 @@ async function copyExample(kind: 'install' | 'likes', code: string): Promise<voi
             </DialogDescription>
           </div>
           <DialogClose as-child>
-            <button class="site-icon-button" type="button" :disabled="submitting" aria-label="Close dialog">
-              <XIcon class="size-[17px] shrink-0" aria-hidden="true" />
+            <button class="dialog-close" type="button" :disabled="submitting" aria-label="Close dialog">
+              <XIcon :size="18" aria-hidden="true" />
             </button>
           </DialogClose>
         </div>

@@ -683,10 +683,10 @@ function categoryLabel(key: GroupKey, name: string): string {
       <figure class="panel audience-card audience-map-card" aria-labelledby="audience-map-title">
         <div class="map-header">
           <div class="audience-card-heading">
-            <div class="audience-card-title-row">
-              <EarthIcon class="size-[19px] audience-card-icon" aria-hidden="true" />
-              <h3 id="audience-map-title" class="audience-card-title">Page views by country</h3>
-            </div>
+            <h2 id="audience-map-title" class="section-title">
+              <EarthIcon aria-hidden="true" />
+              Page views by country
+            </h2>
             <p class="audience-card-description">{{ formatNumber(countryTotalViews) }} reported page views</p>
           </div>
 
@@ -883,26 +883,6 @@ function categoryLabel(key: GroupKey, name: string): string {
 
 .audience-card-heading {
   margin-bottom: 8px;
-}
-
-.audience-card-title-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-}
-
-.audience-card-icon {
-  flex: 0 0 auto;
-  color: var(--ink);
-}
-
-.audience-card-title {
-  min-width: 0;
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 650;
-  line-height: 1.25;
 }
 
 .audience-card-description {

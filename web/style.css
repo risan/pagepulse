@@ -263,9 +263,10 @@ textarea:focus-visible,
   align-items: center;
   border: 1px solid transparent;
   border-radius: 7px;
-  padding: 5px 9px;
+  padding: 3px 9px;
   color: var(--muted);
   font-size: 13px;
+  line-height: 18px;
   font-weight: 550;
   white-space: nowrap;
   cursor: pointer;
@@ -275,6 +276,9 @@ textarea:focus-visible,
 }
 .period-tab:hover {
   color: white;
+}
+.tab {
+  padding-inline: 6px;
 }
 .tab:hover {
   color: var(--ink);
@@ -525,16 +529,27 @@ textarea:focus-visible,
   box-shadow: var(--shadow);
 }
 
+.chart-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chart-heading .section-title {
+  margin-bottom: 3px;
+}
+
 .section-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
+  min-width: 0;
   margin: 0;
   color: var(--ink);
-  font-size: 15px;
-  font-weight: 620;
-  letter-spacing: -0.015em;
-  line-height: 1.3;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.25;
 }
 
 .section-title-icon {
@@ -978,6 +993,24 @@ textarea:focus-visible,
   flex: none;
   width: 20px;
   height: 20px;
+}
+
+.dialog-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.dialog-close:enabled:hover {
+  color: var(--ink);
 }
 
 .site-icon-button {

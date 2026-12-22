@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import Tip from './components/Tip.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import {
@@ -10,9 +9,9 @@ import {
   ArrowUpRightIcon,
   ClockIcon,
   InfoIcon,
-  Table2Icon,
 } from '@lucide/vue';
 import type { Breakdown, Granularity, Insight, SeriesPoint } from '../src/types';
+import ViewDataButton from './components/ViewDataButton.vue';
 import ChartDataDialog from './components/ChartDataDialog.vue';
 import {
   canCompare,
@@ -603,22 +602,16 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
     <div class="overview-grid">
       <section class="overview-column" aria-labelledby="activity-title">
         <div class="panel activity-panel">
-          <h2 class="section-title" id="activity-title"><ChartSplineIcon aria-hidden="true" />Activity over time</h2>
-          <header class="activity-header">
-            <p class="activity-description">
-              {{ metricDefinition.label }} · {{ capitalize(periodPhrase) }}. {{ metricDefinition.help }}
-            </p>
-            <Tip text="View data">
-              <button
-                type="button"
-                class="btn inline-flex min-h-9 items-center gap-2"
-                aria-haspopup="dialog"
-                @click="tableOpen = true"
-              >
-                <Table2Icon class="size-[17px]" aria-hidden="true" />
-                <span class="sr-only">View data</span>
-              </button>
-            </Tip>
+          <header class="chart-heading">
+            <div>
+              <h2 class="section-title" id="activity-title">
+                <ChartSplineIcon aria-hidden="true" />Activity over time
+              </h2>
+              <p class="activity-description">
+                {{ metricDefinition.label }} · {{ capitalize(periodPhrase) }}. {{ metricDefinition.help }}
+              </p>
+            </div>
+            <ViewDataButton @click="tableOpen = true" />
           </header>
 
           <div v-if="metricHasPrevious" class="chart-legend">
@@ -916,18 +909,6 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
 .activity-panel {
   display: grid;
   gap: 12px;
-}
-
-.activity-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: start;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.activity-header .btn {
-  margin-left: auto;
 }
 
 .activity-description,

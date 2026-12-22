@@ -416,12 +416,10 @@ function rowViews(row: { views: number }): number {
     <div class="acquisition-layout">
       <section class="panel acquisition-card" aria-labelledby="pages-heading">
         <div class="acquisition-list-heading">
-          <div>
-            <h3 id="pages-heading" class="section-title">
-              <FilesIcon class="size-4 shrink-0" aria-hidden="true" />
-              Pages
-            </h3>
-          </div>
+          <h2 id="pages-heading" class="section-title">
+            <FilesIcon aria-hidden="true" />
+            Pages
+          </h2>
           <div class="tabs" role="tablist" aria-label="Page list" @keydown="onPageTabKeydown">
             <button
               id="page-tab-all"
@@ -484,12 +482,10 @@ function rowViews(row: { views: number }): number {
 
       <section class="panel acquisition-card" aria-labelledby="sources-heading">
         <div class="acquisition-list-heading">
-          <div>
-            <h3 id="sources-heading" class="section-title">
-              <WaypointsIcon class="size-4 shrink-0" aria-hidden="true" />
-              Sources
-            </h3>
-          </div>
+          <h2 id="sources-heading" class="section-title">
+            <WaypointsIcon aria-hidden="true" />
+            Sources
+          </h2>
           <div class="tabs" role="tablist" aria-label="Source list" @keydown="onSourceTabKeydown">
             <button
               id="source-tab-channels"
@@ -641,14 +637,6 @@ function rowViews(row: { views: number }): number {
   min-width: 0;
 }
 
-.acquisition-list-heading > div:first-child {
-  min-width: 0;
-}
-
-.acquisition-list-heading .section-title {
-  margin: 0;
-}
-
 .acquisition-value {
   flex: 1 1 auto;
   min-width: 0;
@@ -700,7 +688,7 @@ function rowViews(row: { views: number }): number {
   }
 
   .tab {
-    padding-inline: clamp(2px, 1.5vw, 8px);
+    padding-inline: clamp(2px, 1.5vw, 6px);
     font-size: clamp(11px, 3.3vw, 13px);
   }
 }

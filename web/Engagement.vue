@@ -2,8 +2,9 @@
 import Tip from './components/Tip.vue';
 import { computed, nextTick, ref } from 'vue';
 import { useRoute } from 'vue-router';
-import { Table2Icon, ClockIcon, MouseIcon, Grid3x3Icon } from '@lucide/vue';
+import { ClockIcon, MouseIcon, Grid3x3Icon } from '@lucide/vue';
 import type { Breakdown } from '../src/types';
+import ViewDataButton from './components/ViewDataButton.vue';
 import ChartDataDialog from './components/ChartDataDialog.vue';
 import { buildHeatmapGrid, heatLevel } from './chart-logic';
 
@@ -189,19 +190,15 @@ const periodWords: Record<Breakdown['period'], string> = {
   <section class="engagement-section" aria-label="Engagement">
     <div class="engagement-grid">
       <section class="panel engagement-card arrival-card" aria-labelledby="arrival-title">
-        <header class="engagement-card-heading">
+        <header class="chart-heading">
           <div>
-            <div class="section-title">
-              <Grid3x3Icon class="h-4 w-4" aria-hidden="true" />
-              <h3 id="arrival-title">When readers arrive</h3>
-            </div>
+            <h2 class="section-title" id="arrival-title">
+              <Grid3x3Icon aria-hidden="true" />
+              Activity heatmap
+            </h2>
             <p class="engagement-description">Page views by weekday and hour, in your local time.</p>
           </div>
-          <Tip text="View data">
-            <button type="button" class="btn min-h-9 px-3" aria-haspopup="dialog" @click="heatTableOpen = true">
-              <Table2Icon class="size-[17px]" aria-hidden="true" /><span class="sr-only">View data</span>
-            </button>
-          </Tip>
+          <ViewDataButton @click="heatTableOpen = true" />
         </header>
 
         <p v-if="heatmap.total === 0" class="empty-note">
@@ -268,19 +265,15 @@ const periodWords: Record<Breakdown['period'], string> = {
       </section>
 
       <section class="panel engagement-card" aria-labelledby="time-title">
-        <header class="engagement-card-heading">
+        <header class="chart-heading">
           <div>
-            <div class="section-title">
-              <ClockIcon class="h-4 w-4" aria-hidden="true" />
-              <h3 id="time-title">How long they stay</h3>
-            </div>
+            <h2 class="section-title" id="time-title">
+              <ClockIcon aria-hidden="true" />
+              How long they stay
+            </h2>
             <p class="engagement-description">Time each page stayed open and visible.</p>
           </div>
-          <Tip text="View data">
-            <button type="button" class="btn min-h-9 px-3" aria-haspopup="dialog" @click="timeTableOpen = true">
-              <Table2Icon class="size-[17px]" aria-hidden="true" /><span class="sr-only">View data</span>
-            </button>
-          </Tip>
+          <ViewDataButton @click="timeTableOpen = true" />
         </header>
 
         <p v-if="timeTotal === 0" class="empty-note">{{ emptyTimeText }}</p>
@@ -308,19 +301,15 @@ const periodWords: Record<Breakdown['period'], string> = {
       </section>
 
       <section class="panel engagement-card" aria-labelledby="scroll-title">
-        <header class="engagement-card-heading">
+        <header class="chart-heading">
           <div>
-            <div class="section-title">
-              <MouseIcon class="h-4 w-4" aria-hidden="true" />
-              <h3 id="scroll-title">How far they scroll</h3>
-            </div>
+            <h2 class="section-title" id="scroll-title">
+              <MouseIcon aria-hidden="true" />
+              How far they scroll
+            </h2>
             <p class="engagement-description">Farthest point readers reached on the page.</p>
           </div>
-          <Tip text="View data">
-            <button type="button" class="btn min-h-9 px-3" aria-haspopup="dialog" @click="scrollTableOpen = true">
-              <Table2Icon class="size-[17px]" aria-hidden="true" /><span class="sr-only">View data</span>
-            </button>
-          </Tip>
+          <ViewDataButton @click="scrollTableOpen = true" />
         </header>
 
         <p v-if="scrollTotal === 0" class="empty-note">{{ emptyScrollText }}</p>
@@ -354,7 +343,7 @@ const periodWords: Record<Breakdown['period'], string> = {
 
     <ChartDataDialog
       :open="heatTableOpen"
-      title="When readers arrive"
+      title="Activity heatmap"
       :file-name="`arrival-heatmap-${data.period}`"
       :headers="heatHeaders"
       :rows="heatRows"
@@ -408,22 +397,6 @@ const periodWords: Record<Breakdown['period'], string> = {
   min-width: 0;
   align-content: start;
   gap: 12px;
-}
-
-.engagement-card-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.engagement-card-heading .btn {
-  margin-left: auto;
-}
-
-.engagement-card-heading .section-title {
-  font-size: 14px;
 }
 
 .empty-note {
