@@ -6,7 +6,7 @@ import Tip from './Tip.vue';
 defineProps<{ title: string; text: string }>();
 const open = ref(false);
 // Touch fires pointerleave before click, which can dismiss the tooltip mid-tap.
-let openOnPress = false;
+const openOnPress = ref(false);
 </script>
 
 <template>
