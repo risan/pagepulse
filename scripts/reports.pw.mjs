@@ -129,6 +129,28 @@ test('inline page search expands, supports the keyboard and preserves all other 
   await expect(page.locator('.filter-chips')).toHaveCount(0);
 });
 
+test('clearing search keeps focus and restores recent pages or unfiltered rows', async ({ page }) => {
+  await start(page);
+  const search = page.getByLabel('Page path or slug');
+  await search.fill('css gr');
+  await expect(page.locator('.match').first()).toBeVisible();
+  const clear = button(page, 'Clear page search');
+  await clear.click();
+  await expect(clear).toHaveCount(0);
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
+  await expect(page.locator('.suggestions')).toContainText('Recently viewed');
+  await search.press('Escape');
+
+  const grid = page.getByPlaceholder('Search pages');
+  await grid.fill('something-missing');
+  const clearGrid = button(page, 'Clear pages search');
+  await clearGrid.press('Enter');
+  await expect(clearGrid).toHaveCount(0);
+  await expect(grid).toBeFocused();
+  await expect(grid).toHaveValue('');
+});
+
 test('page results distinguish different slugs for the same path', async ({ page }) => {
   await page.route(base + '/dashboard/api/pages?*', (route) =>
     route.fulfill({
@@ -227,12 +249,15 @@ test('narrow toolbar keeps the inline controls and popup panels inside the viewp
   await expect(button(page, 'Refresh')).toHaveAccessibleDescription(/just now|ago/);
   const controls = page.locator('.report-meta button, .finder input');
   for (const el of await controls.all()) {
-    await expect(el).toHaveCSS('height', '34px');
+    await expect(el).toHaveCSS('height', '30px');
   }
 
   await page.locator('.date-field').click();
   const picker = page.locator('.range-picker');
   await expect(picker).toBeInViewport({ ratio: 1 });
+  expect((await picker.boundingBox()).width).toBeLessThanOrEqual(280);
+  await expect(button(page, 'Apply dates')).toHaveCSS('height', '27px');
+  await expect(button(page, 'Cancel')).toHaveCSS('height', '27px');
   await expect(button(page, 'Next month')).toBeDisabled();
   await page.locator('.date-field').click();
   await page.getByLabel('Page path or slug').click();

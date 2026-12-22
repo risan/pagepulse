@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, computed, ref, watch, onMounted, onBeforeUnmount } from 'vue';
-import { SearchIcon, HistoryIcon } from '@lucide/vue';
+import { SearchIcon, HistoryIcon, XIcon } from '@lucide/vue';
 import type { Breakdown } from '../../src/types';
 import { api } from '../api';
 import { useLocalList, validPage, type RecentPage } from '../local-reports';
@@ -43,6 +43,11 @@ watch(
 const finder = ref<HTMLElement>();
 const input = ref<HTMLInputElement>();
 const active = ref(-1);
+
+function clearSearch() {
+  search.value = '';
+  input.value?.focus();
+}
 
 function close() {
   open.value = false;
@@ -194,7 +199,17 @@ onBeforeUnmount(() => {
       @keydown.up.prevent="move(-1)"
       @keydown.enter.prevent="enter"
     />
-    <kbd v-if="!open">/</kbd>
+    <button
+      v-if="search"
+      type="button"
+      class="search-clear"
+      aria-label="Clear page search"
+      @mousedown.prevent
+      @click="clearSearch"
+    >
+      <XIcon :size="17" aria-hidden="true" />
+    </button>
+    <kbd v-else-if="!open">/</kbd>
     <div v-if="open" class="suggestions">
       <div class="status" role="status">
         <template v-if="!query">
@@ -260,7 +275,7 @@ kbd {
 }
 input {
   width: 100%;
-  height: 34px;
+  height: var(--toolbar-height);
   scroll-margin-top: 140px;
   background: white;
   border: 1px solid var(--line-strong);
@@ -268,6 +283,15 @@ input {
   padding: 0 10px 0 32px;
   font-size: 13px;
   color: var(--ink);
+}
+input:not(:placeholder-shown) {
+  padding-right: 31px;
+}
+.search-clear {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
 }
 input::placeholder {
   color: var(--muted);
@@ -332,7 +356,13 @@ footer {
   cursor: pointer;
 }
 .status button {
-  color: var(--accent);
+  color: var(--accent-dark);
+  font-weight: 550;
+  border-radius: 4px;
+  padding: 3px 6px;
+}
+.status button:hover {
+  background: var(--accent-wash);
 }
 .match {
   padding: 8px;

@@ -117,7 +117,6 @@ function apply() {
           :max-value="max"
           calendar-label="Report dates"
           prevent-deselect
-          fixed-weeks
           locale="en-US"
           weekday-format="short"
           :week-starts-on="1"
@@ -165,7 +164,9 @@ function apply() {
             !range.end ? 'Up to 366 days' : error || (days === 1 ? '1 day' : days + ' days')
           }}</span>
           <button class="btn" type="button" @click="open = false">Cancel</button>
-          <button class="btn btn-primary" type="button" :disabled="!!error" @click="apply">Apply dates</button>
+          <button class="btn btn-primary" type="button" aria-label="Apply dates" :disabled="!!error" @click="apply">
+            Apply
+          </button>
         </footer>
       </PopoverContent>
     </PopoverPortal>
@@ -181,7 +182,7 @@ function apply() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 34px;
+  height: var(--toolbar-height);
   line-height: 1.2;
   color: var(--ink);
   font-weight: 550;
@@ -197,17 +198,17 @@ function apply() {
 }
 :global(.range-picker) {
   z-index: 50;
-  width: min(322px, calc(100vw - 16px));
+  width: min(278px, calc(100vw - 16px));
   max-height: var(--reka-popover-content-available-height);
   overflow-y: auto;
   background: white;
-  padding: 12px;
+  padding: 9px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 9px;
   box-shadow:
     0 8px 28px rgb(19 34 56 / 14%),
     var(--shadow);
-  font-size: 13px;
+  font-size: 12px;
 }
 .selection,
 header,
@@ -221,7 +222,7 @@ footer {
   color: var(--accent-dark);
   border-radius: 7px;
   font-weight: 600;
-  padding: 8px;
+  padding: 5px 6px;
   justify-content: space-evenly;
 }
 .pending {
@@ -229,11 +230,16 @@ footer {
   font-weight: 400;
 }
 header {
-  margin: 12px 0 6px;
+  margin: 6px 0 2px;
   justify-content: space-between;
 }
+header .tool-button {
+  width: 24px;
+  height: 24px;
+  border: 0;
+}
 select {
-  padding: 4px;
+  padding: 2px;
   font-weight: 600;
   cursor: pointer;
   border-radius: 5px;
@@ -246,18 +252,18 @@ table {
   table-layout: fixed;
   text-align: center;
   border-collapse: separate;
-  border-spacing: 0 3px;
+  border-spacing: 0 2px;
 }
 th {
   font-size: 11px;
   color: var(--subtle);
   font-weight: 550;
-  padding-block: 3px;
+  padding-block: 1px;
 }
 .day {
   display: grid;
   place-items: center;
-  height: 33px;
+  height: 26px;
   cursor: pointer;
   font-variant-numeric: tabular-nums;
 }
@@ -303,8 +309,8 @@ td:last-child .day {
 }
 footer {
   border-top: 1px solid var(--line);
-  margin-top: 9px;
-  padding-top: 10px;
+  margin-top: 5px;
+  padding-top: 7px;
 }
 footer span {
   flex: 1;
@@ -312,7 +318,17 @@ footer span {
   font-size: 12px;
 }
 footer .btn {
-  padding-inline: 9px;
+  min-height: 27px;
+  padding: 4px 9px;
+  border-radius: 5px;
+}
+@media (pointer: coarse) {
+  .day {
+    height: 30px;
+  }
+  footer .btn {
+    min-height: 30px;
+  }
 }
 @media (max-width: 450px) {
   .period-tab span {

@@ -461,13 +461,18 @@ textarea:focus-visible,
   align-items: center;
 }
 .report-meta {
+  --toolbar-height: 30px;
   margin-bottom: 12px;
   color: var(--muted);
   font-size: 12px;
 }
+.report-meta .btn {
+  min-height: var(--toolbar-height);
+  padding-block: 4px;
+}
 .report-meta .tool-button {
-  width: 34px;
-  height: 34px;
+  width: var(--toolbar-height);
+  height: var(--toolbar-height);
   border-color: var(--line-strong);
 }
 .date-steps {
@@ -528,7 +533,7 @@ textarea:focus-visible,
     gap: 4px;
   }
   .report-meta .report-action {
-    width: 34px;
+    width: var(--toolbar-height);
     padding: 0;
   }
   .report-action span,
@@ -546,6 +551,30 @@ textarea:focus-visible,
   .report-actions {
     gap: 5px;
   }
+}
+
+input[type='search']::-webkit-search-cancel-button {
+  display: none;
+}
+.search-clear {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 50%;
+  color: var(--muted);
+  cursor: pointer;
+}
+.search-clear svg {
+  background: var(--track);
+  border-radius: 50%;
+  padding: 2px;
+  stroke-width: 2.25;
+}
+.search-clear:is(:hover, :focus-visible) svg {
+  background: #e1e3f6;
+  color: var(--accent-dark);
 }
 
 .filter-chips {

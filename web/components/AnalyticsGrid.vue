@@ -101,6 +101,7 @@ const table = useTable({
 });
 
 const search = ref(props.initialSearch);
+const searchInput = ref<HTMLInputElement>();
 const pageIndex = computed(() => table.atoms.pagination.get().pageIndex);
 const currentPageSize = computed(() => table.atoms.pagination.get().pageSize);
 const filteredCount = computed(() => table.getPrePaginatedRowModel().rows.length);
@@ -135,6 +136,11 @@ function updateSearch(value: string): void {
   search.value = value;
   table.setGlobalFilter(value);
   table.firstPage();
+}
+
+function clearSearch() {
+  updateSearch('');
+  searchInput.value?.focus();
 }
 
 function rowFillPercent(row: TData): number {
@@ -193,26 +199,30 @@ function toggleMobileSortDirection(): void {
     <div class="analytics-grid-tools" :class="{ 'has-actions': $slots.actions }">
       <slot name="leading" />
       <p v-if="scope">{{ scope }}</p>
-      <label class="analytics-grid-search">
-        <SearchIcon class="size-4 shrink-0" aria-hidden="true" />
-        <span class="sr-only">Search {{ label }}</span>
-        <input
-          :value="search"
-          type="search"
-          autocomplete="off"
-          :placeholder="`Search ${label.toLowerCase()}`"
-          @input="updateSearch(($event.currentTarget as HTMLInputElement).value)"
-        />
+      <div class="analytics-grid-search">
+        <label>
+          <SearchIcon class="size-4 shrink-0" aria-hidden="true" />
+          <span class="sr-only">Search {{ label }}</span>
+          <input
+            ref="searchInput"
+            :value="search"
+            type="search"
+            autocomplete="off"
+            :placeholder="`Search ${label.toLowerCase()}`"
+            @input="updateSearch(($event.currentTarget as HTMLInputElement).value)"
+          />
+        </label>
         <button
           v-if="search"
           type="button"
-          class="analytics-grid-clear"
+          class="search-clear"
           :aria-label="`Clear ${label.toLowerCase()} search`"
-          @click="updateSearch('')"
+          @mousedown.prevent
+          @click="clearSearch"
         >
-          <XIcon class="size-3.5" aria-hidden="true" />
+          <XIcon :size="17" aria-hidden="true" />
         </button>
-      </label>
+      </div>
       <slot name="actions" :search="search" :sort="activeSort" />
       <div class="analytics-grid-mobile-sort">
         <label class="analytics-grid-mobile-sort-select">
@@ -366,6 +376,18 @@ function toggleMobileSortDirection(): void {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
+.analytics-grid-search label {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.analytics-grid-search .search-clear {
+  margin-right: -4px;
+}
+
 .analytics-grid-search input {
   width: 100%;
   min-width: 0;
@@ -377,7 +399,6 @@ function toggleMobileSortDirection(): void {
   font-size: 0.8rem;
 }
 
-.analytics-grid-clear,
 .analytics-grid-page-button {
   display: inline-flex;
   align-items: center;
@@ -392,7 +413,6 @@ function toggleMobileSortDirection(): void {
   cursor: pointer;
 }
 
-.analytics-grid-clear:hover,
 .analytics-grid-page-button:hover:not(:disabled) {
   background: var(--accent-wash);
   color: var(--ink);
@@ -501,8 +521,7 @@ function toggleMobileSortDirection(): void {
 }
 
 .analytics-grid-sort:focus-visible,
-.analytics-grid-page-button:focus-visible,
-.analytics-grid-clear:focus-visible {
+.analytics-grid-page-button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
