@@ -5,8 +5,10 @@ import {
   canonicalDashboardPath,
   clearBreakdownFilters,
   createRequestSequence,
+  elapsedLabel,
   normalizedDashboardRoute,
   patchQuery,
+  siteViews,
   stepPeriod,
 } from '../web/dashboard-data';
 
@@ -205,5 +207,34 @@ describe('custom reporting URLs', () => {
     expect(breakdownRequestKey(query)).not.toBe(breakdownRequestKey({...query, from:'2024-02-28'}));
     expect(breakdownRequestKey(query)).not.toBe(breakdownRequestKey({...query, to:'2024-03-03'}));
     expect(buildBreakdownUrl({...query, period:'7d'},0)).not.toMatch(/from=|to=/);
+  });
+});
+
+describe('site activity', () => {
+  const now = Date.parse('2026-12-23T12:00:00Z');
+  const seen = (last_view: string | null, views_24h = 0) => siteViews({ id: 'a', last_view, views_24h }, now);
+
+  it('flags a site only after 48 hours without views', () => {
+    expect(seen('2026-12-21 12:00:00')).toMatchObject({ label: '2d ago', silent: false });
+    expect(seen('2026-12-21 11:59:59')).toMatchObject({ label: '2d ago', silent: true });
+    expect(seen('2026-12-23 11:00:00', 4)).toMatchObject({ label: '1h ago', views24h: 4, silent: false });
+  });
+
+  it('tells a site without views from one whose views are not known yet', () => {
+    expect(seen(null)).toEqual({ lastView: null, views24h: 0, label: 'No views yet', silent: false });
+    expect(siteViews(undefined, now)).toEqual({ lastView: null, views24h: null, label: '—', silent: false });
+  });
+
+  it('words the time since the last view', () => {
+    const minute = 60_000;
+    expect([-5, 0.9, 1, 59, 60, 1439, 1440].map((minutes) => elapsedLabel(minutes * minute))).toEqual([
+      'just now',
+      'just now',
+      '1m ago',
+      '59m ago',
+      '1h ago',
+      '23h ago',
+      '1d ago',
+    ]);
   });
 });

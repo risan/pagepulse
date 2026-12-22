@@ -26,6 +26,7 @@ import {
   buildLiveUrl,
   clearBreakdownFilters,
   createRequestSequence,
+  elapsedLabel,
   normalizedPeriod,
   stepPeriod,
   patchQuery,
@@ -95,6 +96,7 @@ const filterLabels: Record<ReportFilterKey, string> = {
 };
 const filterKeys = BREAKDOWN_FILTER_KEYS;
 const requestSequence = createRequestSequence();
+const siteRequests = createRequestSequence();
 const numberFormatter = new Intl.NumberFormat('en-US');
 
 const sites = ref<Site[]>([]);
@@ -174,22 +176,7 @@ const updatedAt = computed(() => {
     return '';
   }
 
-  const elapsedMinutes = Math.max(0, Math.floor((currentTime.value - dataLoadedAt.value) / 60_000));
-
-  if (elapsedMinutes < 1) {
-    return 'just now';
-  }
-
-  if (elapsedMinutes < 60) {
-    return `${elapsedMinutes}m ago`;
-  }
-
-  const elapsedHours = Math.floor(elapsedMinutes / 60);
-  if (elapsedHours < 24) {
-    return `${elapsedHours}h ago`;
-  }
-
-  return `${Math.floor(elapsedHours / 24)}d ago`;
+  return elapsedLabel(currentTime.value - dataLoadedAt.value);
 });
 
 function localTimezoneOffset(): number {
@@ -414,6 +401,32 @@ function addSite(site: Site) {
     left.domain.localeCompare(right.domain),
   );
   void router.replace({ path: '/dashboard/sites', query: patchQuery(route.query, { site: site.id, view: null }) });
+  // The new site is already in the list, so a failure here loses nothing.
+  void reloadSites().catch(() => {});
+}
+
+let latestSites: Promise<void> = Promise.resolve();
+
+/**
+ * Reads the list again after each change, because the answers of two changes can arrive in any order.
+ * Resolves only when the newest list is shown.
+ */
+function reloadSites(): Promise<void> {
+  latestSites = readSites(siteRequests.begin());
+  return latestSites;
+}
+
+async function readSites(request: number): Promise<void> {
+  const response = await api<SitesResponse>('/dashboard/api/sites');
+  if (!siteRequests.isCurrent(request)) {
+    return latestSites;
+  }
+
+  sites.value = response.sites;
+  const selected = queryString(route.query, 'site');
+  if (selected && !response.sites.some((site) => site.id === selected)) {
+    void router.replace({ path: route.path, query: patchQuery(route.query, { site: null }) });
+  }
 }
 
 function retryLoad() {
@@ -713,7 +726,14 @@ onBeforeUnmount(() => {
       </template>
 
       <RouterView v-else-if="ready" v-slot="{ Component }">
-        <component :is="Component" v-if="Component" :sites="sites" @added="addSite" @select="selectSite" />
+        <component
+          :is="Component"
+          v-if="Component"
+          :sites="sites"
+          :on-changed="reloadSites"
+          @added="addSite"
+          @select="selectSite"
+        />
       </RouterView>
     </main>
   </TooltipProvider>

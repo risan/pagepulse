@@ -13,6 +13,14 @@ export interface Site {
   name: string;
   domain: string;
   created_at: string;
+  /** 1 when the public list of popular pages is on. */
+  popular: number;
+}
+
+export interface SiteActivity {
+  id: string;
+  last_view: string | null;
+  views_24h: number;
 }
 
 export type EventType = 'view' | 'like' | 'outbound';

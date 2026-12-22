@@ -3,6 +3,7 @@ import { env } from 'cloudflare:test';
 import schemaV1 from './fixtures/schema-v1.sql?raw';
 import migrationV2 from '../migrations/0002_v2.sql?raw';
 import migrationV3 from '../migrations/0003_scroll_and_slug_index.sql?raw';
+import migrationSites from '../migrations/0004_sites.sql?raw';
 import { resetDb, runSql } from './helpers';
 
 interface Shape {
@@ -43,13 +44,14 @@ async function describeSchema(): Promise<Shape> {
 }
 
 describe('schema', () => {
-  it('upgrading v1 with 0002_v2.sql and 0003_scroll_and_slug_index.sql gives the same schema as a fresh schema.sql', async () => {
+  it('upgrading v1 with every migration gives the same schema as a fresh schema.sql', async () => {
     await resetDb(schemaV1);
     await env.DB.prepare(
       "INSERT INTO events (site, type, slug, path, referrer, source_group) VALUES ('risanb.com', 'like', 'a', '/a/', 'direct', 'direct')"
     ).run();
     await runSql(migrationV2);
     await runSql(migrationV3);
+    await runSql(migrationSites);
     const upgraded = await describeSchema();
     const oldLike = await env.DB.prepare('SELECT value, visitor_hash, scroll_depth FROM events').first();
 

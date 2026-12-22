@@ -1,44 +1,116 @@
 <script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { ExternalLinkIcon, PanelsTopLeftIcon, ChartColumnIcon, SettingsIcon, TriangleAlertIcon } from '@lucide/vue';
+import type { Site, SiteActivity } from '../src/types';
+import { api } from './api';
+import { createRequestSequence, siteViews } from './dashboard-data';
 import Tip from './components/Tip.vue';
-import { ExternalLinkIcon, PanelsTopLeftIcon, ChartColumnIcon } from '@lucide/vue';
-import type { Site } from '../src/types';
 import AnalyticsGrid from './components/AnalyticsGrid.vue';
 import SiteInstallDialog from './components/SiteInstallDialog.vue';
+import SiteSettings from './components/SiteSettings.vue';
 import type { GridColumn, GridSort } from './components/data-grid';
 
-const props = defineProps<{ sites: Site[] }>();
-const emit = defineEmits<{
-  added: [site: Site];
-  select: [siteId: string];
+const props = defineProps<{
+  sites: Site[];
+  // A function, not an event: Vue drops events of a closed page, and the change is saved by then.
+  onChanged: () => Promise<void>;
 }>();
+const emit = defineEmits<{ added: [site: Site]; select: [siteId: string] }>();
 
-const siteColumns: GridColumn<Site>[] = [
+const activity = shallowRef(new Map<string, SiteActivity>());
+const activityError = ref('');
+const loadedAt = ref(Date.now());
+const editingId = ref<string>();
+const editing = computed(() => props.sites.find((site) => site.id === editingId.value));
+const requests = createRequestSequence();
+
+// A removed site leaves the list before its dialog can close itself. Without this, adding the site
+// again would open the dialog.
+watch(editing, (site) => {
+  if (!site) {
+    editingId.value = undefined;
+  }
+});
+
+type SiteRow = Site & ReturnType<typeof siteViews>;
+const rows = computed<SiteRow[]>(() =>
+  props.sites.map((site) => ({ ...site, ...siteViews(activity.value.get(site.id), loadedAt.value) })),
+);
+
+async function loadActivity() {
+  if (document.visibilityState !== 'visible') {
+    return;
+  }
+
+  const request = requests.begin();
+  try {
+    const response = await api<{ activity: SiteActivity[] }>('/dashboard/api/sites/activity');
+    if (requests.isCurrent(request)) {
+      activity.value = new Map(response.activity.map((site) => [site.id, site]));
+      loadedAt.value = Date.now();
+      activityError.value = '';
+    }
+  } catch (cause) {
+    if (requests.isCurrent(request)) {
+      activityError.value = cause instanceof Error ? cause.message : 'Could not load the last page views.';
+    }
+  }
+}
+
+const REFRESH_MS = 5 * 60 * 1000;
+let refreshTimer: number | undefined;
+
+watch(() => props.sites.map((site) => site.id).join('\n'), loadActivity, { immediate: true });
+onMounted(() => {
+  document.addEventListener('visibilitychange', loadActivity);
+  refreshTimer = window.setInterval(loadActivity, REFRESH_MS);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', loadActivity);
+  window.clearInterval(refreshTimer);
+});
+
+const siteColumns: GridColumn<SiteRow>[] = [
   {
     id: 'name',
     label: 'Name',
     value: (site) => site.name,
     searchValue: (site) => `${site.name} ${site.domain}`,
-    width: 'minmax(10rem, 1.1fr)',
+    width: 'minmax(8rem, 1.1fr)',
   },
   {
     id: 'domain',
     label: 'Domain',
     value: (site) => site.domain,
     searchValue: (site) => `${site.domain} ${site.name}`,
-    width: 'minmax(12rem, 1.6fr)',
+    width: 'minmax(11rem, 1.6fr)',
+  },
+  {
+    id: 'lastView',
+    label: 'Last view',
+    value: (site) => site.lastView,
+    searchValue: () => '',
+    width: 'minmax(7rem, 0.8fr)',
+  },
+  {
+    id: 'views24h',
+    label: 'Views, 24h',
+    value: (site) => site.views24h,
+    searchValue: () => '',
+    width: 'minmax(6rem, 0.6fr)',
   },
   {
     id: 'added',
     label: 'Added',
     value: (site) => site.created_at.slice(0, 10),
-    width: 'minmax(7rem, 0.8fr)',
+    width: 'minmax(6rem, 0.8fr)',
   },
   {
     id: 'actions',
     label: 'Actions',
     value: () => '',
     searchValue: (site) => `${site.name} ${site.domain}`,
-    width: 'minmax(7rem, 0.4fr)',
+    width: 'minmax(8rem, 0.4fr)',
     align: 'end',
     sortable: false,
   },
@@ -59,7 +131,7 @@ function externalUrl(site: Site): string {
     </header>
 
     <AnalyticsGrid
-      :rows="props.sites"
+      :rows="rows"
       :columns="siteColumns"
       :initial-sort="siteSort"
       label="sites"
@@ -70,6 +142,15 @@ function externalUrl(site: Site): string {
           {{ row.domain }}
           <ExternalLinkIcon class="size-[13px] shrink-0" aria-hidden="true" />
         </a>
+      </template>
+      <template #cell-lastView="{ row }">
+        <Tip v-if="row.silent" text="No page views for more than 48 hours. Check that the script is still on the site.">
+          <span class="site-silent"
+            ><TriangleAlertIcon class="size-[14px] shrink-0" aria-hidden="true" />{{ row.label }}
+            <span class="sr-only">, no page views for more than 48 hours</span></span
+          >
+        </Tip>
+        <template v-else>{{ row.label }}</template>
       </template>
       <template #cell-actions="{ row }">
         <div class="site-row-actions">
@@ -84,9 +165,21 @@ function externalUrl(site: Site): string {
             </button>
           </Tip>
           <SiteInstallDialog :site="row" />
+          <Tip text="Settings">
+            <button
+              class="site-icon-button"
+              type="button"
+              :aria-label="`Settings for ${row.name || row.domain}`"
+              @click="editingId = row.id"
+            >
+              <SettingsIcon class="size-[17px]" aria-hidden="true" />
+            </button>
+          </Tip>
         </div>
       </template>
     </AnalyticsGrid>
+    <p v-if="activityError" class="site-activity-error" role="status">{{ activityError }}</p>
+    <SiteSettings v-if="editing" :site="editing" :on-changed="onChanged" @close="editingId = undefined" />
   </section>
 </template>
 
@@ -125,6 +218,20 @@ function externalUrl(site: Site): string {
 .site-domain-link:focus-visible {
   outline: 2px solid var(--sites-accent);
   outline-offset: 2px;
+}
+
+.site-silent {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--red);
+  font-weight: 550;
+}
+
+.site-activity-error {
+  margin: 0;
+  color: var(--red);
+  font-size: 0.75rem;
 }
 
 .site-row-actions {

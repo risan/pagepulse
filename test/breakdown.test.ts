@@ -3,6 +3,7 @@ import { env } from 'cloudflare:test';
 import schemaV1 from './fixtures/schema-v1.sql?raw';
 import migrationV2 from '../migrations/0002_v2.sql?raw';
 import migrationV3 from '../migrations/0003_scroll_and_slug_index.sql?raw';
+import migrationSites from '../migrations/0004_sites.sql?raw';
 import { getBreakdown, getLiveVisitors } from '../src/db';
 import { BREAKDOWN_CACHE_VERSION, breakdownCacheKey } from '../src/cache';
 import type { Breakdown, BreakdownFilters, BucketDetails, Period } from '../src/types';
@@ -1998,13 +1999,14 @@ describe('time zone', () => {
 });
 
 describe('after the v1 upgrade (AC9)', () => {
-  it('ingests and reports on a database upgraded with 0002_v2.sql and 0003_scroll_and_slug_index.sql', async () => {
+  it('ingests and reports on a database upgraded with every migration', async () => {
     await resetDb(schemaV1);
     await env.DB.prepare(
       "INSERT INTO events (site, type, slug, path, referrer, source_group, created_at) VALUES ('risanb.com', 'like', 'old', '/old/', 'direct', 'direct', datetime('now', '-1 hour'))",
     ).run();
     await runSql(migrationV2);
     await runSql(migrationV3);
+    await runSql(migrationSites);
 
     const response = await call(
       new Request(`${BASE}/api/v1/views`, {
