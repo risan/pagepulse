@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { FilesIcon, WaypointsIcon } from '@lucide/vue';
 import type { Breakdown, PageBreakdown, SourceGroup } from '../src/types';
+import { canShowLikes as likesAvailable } from './chart-logic';
+import SourceQuality from './components/SourceQuality.vue';
+import SourceTools from './components/SourceTools.vue';
 import GridDataDialog from './components/GridDataDialog.vue';
 import ViewDataButton from './components/ViewDataButton.vue';
 import CardHelp from './components/CardHelp.vue';
@@ -25,6 +28,14 @@ const route = useRoute();
 const expanded = ref<{ report: 'pages' | SourceMode; search: string; sort: GridSort } | null>(null);
 const pageMode = ref<PageMode>('all');
 const sourceMode = ref<SourceMode>('channels');
+const quality = ref(false);
+watch(
+  () => route.fullPath,
+  () => {
+    quality.value = false;
+  },
+);
+const tags = ['source', 'medium', 'campaign'] as const;
 
 const filterState = computed<Record<string, string | null>>(() => ({
   page: queryValue(route.query.page),
@@ -47,13 +58,7 @@ const filterState = computed<Record<string, string | null>>(() => ({
 
 const pageRows = computed(() => (pageMode.value === 'all' ? props.data.pages : props.data.entry_pages));
 const canCompare = computed(() => props.data.period !== 'all' && props.data.previous.views > 0);
-const canShowLikes = computed(
-  () =>
-    !filterState.value.channel &&
-    !filterState.value.referrer &&
-    !filterState.value.excludeChannel &&
-    !filterState.value.excludeReferrer,
-);
+const canShowLikes = computed(() => likesAvailable(route.query));
 const pageEmpty = computed(() =>
   pageMode.value === 'entry' ? 'No visits began on a page in this period.' : 'No page views in this period.',
 );
@@ -534,6 +539,7 @@ function rowViews(row: { views: number }): number {
           </div>
         </div>
 
+        <SourceQuality v-if="quality" :group="sourceMode" :offset="data.tz_offset" @close="quality = false" />
         <div id="source-tabpanel" role="tabpanel" :aria-labelledby="`source-tab-${sourceMode}`">
           <template v-if="sourceMode === 'channels'">
             <AnalyticsGrid
@@ -544,6 +550,7 @@ function rowViews(row: { views: number }): number {
               label="channels"
               :empty-text="channelEmpty"
             >
+              <template #leading><SourceTools @filter="forwardFilter" @quality="quality = true" /></template>
               <template #actions="{ search, sort }">
                 <CardHelp title="Traffic sources" :text="sourceScope" />
                 <ViewDataButton @click="expanded = { report: sourceMode, search, sort }" />
@@ -563,7 +570,6 @@ function rowViews(row: { views: number }): number {
 
           <template v-else-if="sourceMode === 'referrers'">
             <AnalyticsGrid
-              :scope="data.referrers.length >= 20 ? 'Top 20 by views' : undefined"
               :rows="data.referrers"
               :columns="referrerColumns"
               :initial-sort="viewsSort"
@@ -571,6 +577,7 @@ function rowViews(row: { views: number }): number {
               label="referrers"
               :empty-text="referrerEmpty"
             >
+              <template #leading><SourceTools @filter="forwardFilter" @quality="quality = true" /></template>
               <template #actions="{ search, sort }">
                 <CardHelp title="Traffic sources" :text="sourceScope" />
                 <ViewDataButton @click="expanded = { report: sourceMode, search, sort }" />
@@ -592,7 +599,6 @@ function rowViews(row: { views: number }): number {
 
           <template v-else>
             <AnalyticsGrid
-              :scope="data.campaigns.length >= 10 ? 'Top 10 by views' : undefined"
               :rows="data.campaigns"
               :columns="campaignColumns"
               :initial-sort="viewsSort"
@@ -600,6 +606,18 @@ function rowViews(row: { views: number }): number {
               label="campaigns"
               :empty-text="campaignEmpty"
             >
+              <template v-for="tag in tags" :key="tag" #[`cell-${tag}`]="{ row }">
+                <button
+                  class="tag"
+                  v-if="row[tag]"
+                  type="button"
+                  :aria-label="'Filter UTM ' + tag + ' by ' + row[tag]"
+                  @click="forwardFilter({ ['utm_' + tag]: row[tag] })"
+                >
+                  {{ row[tag] }}
+                </button>
+                <span v-else>—</span>
+              </template>
               <template #empty>
                 <p class="campaign-empty">
                   Add tracking tags to links you share, for example
@@ -607,6 +625,7 @@ function rowViews(row: { views: number }): number {
                   those links will appear here.
                 </p>
               </template>
+              <template #leading><SourceTools campaigns @filter="forwardFilter" @quality="quality = true" /></template>
               <template #actions="{ search, sort }">
                 <CardHelp title="Traffic sources" :text="sourceScope" />
                 <ViewDataButton @click="expanded = { report: sourceMode, search, sort }" />
@@ -687,7 +706,27 @@ function rowViews(row: { views: number }): number {
   gap: 0.65rem;
 }
 
+#source-tabpanel :deep(.analytics-grid-tools) {
+  justify-content: flex-start;
+}
+#source-tabpanel :deep(.analytics-grid-search) {
+  flex: 1 0 8rem;
+  max-width: 14rem;
+}
+#source-tabpanel :deep(.quality-tools) {
+  margin-right: auto;
+}
+.tag {
+  text-align: left;
+  color: var(--accent);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.tag:hover {
+  text-decoration: underline;
+}
 .acquisition-list-heading {
+  flex-wrap: wrap;
   container-type: inline-size;
   display: flex;
   align-items: center;

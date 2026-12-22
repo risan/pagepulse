@@ -83,8 +83,15 @@ function save() {
 </script>
 
 <template>
-  <button class="btn" type="button" aria-haspopup="dialog" @click="show">
-    <BookmarkIcon :size="14" aria-hidden="true" />Saved filters
+  <button
+    class="btn report-action"
+    type="button"
+    title="Saved filters"
+    aria-label="Saved filters"
+    aria-haspopup="dialog"
+    @click="show"
+  >
+    <BookmarkIcon :size="14" aria-hidden="true" /><span>Saved filters</span>
   </button>
   <ReportDialog
     v-if="open"

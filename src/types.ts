@@ -20,7 +20,24 @@ export type SourceGroup = 'direct' | 'internal' | 'search' | 'social' | 'ai' | '
 export type DeviceType = 'desktop' | 'mobile' | 'tablet';
 export type Period = '24h' | '7d' | '30d' | '90d' | '12mo' | 'all' | 'custom';
 
+export type QualityGroup = 'channels' | 'referrers' | 'campaigns';
+
+export interface SourceQuality {
+  name: string;
+  detail: string | null;
+  views: number;
+  visitors: number;
+  bounced: number;
+  reading_views: number;
+  completed_reads: number;
+  scroll_views: number;
+  avg_scroll_depth: number | null;
+}
+
 export interface BreakdownFilters {
+  utm_source?: string | null;
+  utm_medium?: string | null;
+  utm_campaign?: string | null;
   channel?: SourceGroup | null;
   referrer?: string | null;
   device?: string | null;
@@ -122,6 +139,8 @@ export interface Breakdown {
   period: Period;
   page: string | null;
   range: { from: string; to: string };
+  back: number;
+  previous_range: { from: string; to: string } | null;
   generated_at: string;
   ongoing: boolean;
   tz_offset: number;
@@ -163,7 +182,7 @@ export interface Breakdown {
     bins: { label: string; min_depth: number; max_depth: number | null; views: number }[];
     total: number;
   };
-  campaigns: { source: string; medium: string | null; campaign: string | null; views: number; previous_views: number }[];
+  campaigns: { source: string | null; medium: string | null; campaign: string | null; views: number; previous_views: number }[];
   countries: { code: string; views: number }[];
   cities: { city: string; country: string; views: number }[];
   browsers: { name: string; views: number }[];

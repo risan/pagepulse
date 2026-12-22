@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRoute } from 'vue-router';
 import { computed, ref, watch } from 'vue';
 import { BookOpenCheckIcon, RouteIcon, LogOutIcon, ExternalLinkIcon, ArrowRightIcon, GlobeIcon } from '@lucide/vue';
 import Github from '@iconify-icons/logos/github-icon';
@@ -15,6 +16,8 @@ import ReaderCard from './components/ReaderCard.vue';
 import Tip from './components/Tip.vue';
 import type { GridColumn } from './components/data-grid';
 
+const route = useRoute();
+const tagged = computed(() => Boolean(route.query.utm_source || route.query.utm_medium || route.query.utm_campaign));
 const props = defineProps<{ data: Breakdown }>();
 const emit = defineEmits<{ filter: [patch: Record<string, string | null>] }>();
 const belowOnly = ref(false);
@@ -215,16 +218,21 @@ const outboundColumns: GridColumn<Breakdown['outbound'][number]>[] = [
     </ReaderCard>
     <ReaderCard
       id="outbound-links"
+      :unavailable="tagged"
       title="Outbound links"
       :icon="ExternalLinkIcon"
-      :headline="number.format(totals.clicks)"
+      :headline="tagged ? '—' : number.format(totals.clicks)"
       :caption="totals.clicks === 1 ? 'external click' : 'external clicks'"
       help="External link clicks by destination and originating page slug. GitHub project links include the owner and repository. Other links show the hostname."
       :rows="data.outbound"
       :columns="outboundColumns"
       sort="clicks"
       :period="data.period"
-      empty="No external link clicks recorded in this period."
+      :empty="
+        tagged
+          ? 'Outbound clicks have no campaign tags. Clear UTM filters to see clicks.'
+          : 'No external link clicks recorded in this period.'
+      "
     >
       <template #head>
         <div class="line pair headings">

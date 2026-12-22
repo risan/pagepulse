@@ -44,6 +44,8 @@ function makeData(overrides: Partial<InsightData> = {}): InsightData {
     page: null,
     generated_at: '2026-12-20T12:00:00.000Z',
     ongoing: true,
+    back: 0,
+    previous_range: null,
     range: { from: '2026-12-14T00:00:00.000Z', to: '2026-12-20T12:00:00.000Z' },
     tz_offset: 0,
     summary: { ...EMPTY_TOTALS, pages: 0, live_visitors: 0 },

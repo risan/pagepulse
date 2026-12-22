@@ -25,7 +25,7 @@ interface Seed {
   scroll?: number | null;
   referrer?: string;
   group?: string;
-  utm?: [string, string | null, string | null];
+  utm?: [string | null, string | null, string | null];
   country?: string | null;
   city?: string | null;
   device?: string;
@@ -81,6 +81,9 @@ async function purgeCachedBreakdown(query: string): Promise<void> {
     params.get('page'),
     Number(params.get('tz') ?? 0),
     {
+      utm_source: params.get('utm_source'),
+      utm_medium: params.get('utm_medium'),
+      utm_campaign: params.get('utm_campaign'),
       channel: params.get('channel') as BreakdownFilters['channel'],
       referrer: params.get('referrer'),
       device: params.get('device'),
@@ -98,6 +101,7 @@ async function purgeCachedBreakdown(query: string): Promise<void> {
       excludeCity: params.get('excludeCity'),
     },
     params.get('period') === 'custom' ? { from: params.get('from') ?? '', to: params.get('to') ?? '' } : undefined,
+    Number(params.get('back') ?? 0),
   );
   await caches.default.delete(key);
 }
@@ -127,6 +131,135 @@ describe('GET /dashboard/api/breakdown', () => {
   beforeEach(async () => {
     await resetDb();
     await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+  });
+
+  it('finds historical pages beyond the ranked grid and respects access, site and literal search', async () => {
+    const search = (params: string) => call(new Request(BASE + '/dashboard/api/pages?' + params), devAccess());
+    const query = 'site=example.com&q=Story';
+    expect((await call(new Request(BASE + '/dashboard/api/pages?' + query))).status).toBe(403);
+    expect((await search('site=example.com&q=&offset=5')).status).toBe(400);
+    expect((await search(query + '&offset=-1')).status).toBe(400);
+    expect((await search('site=missing.com&q=Story')).status).toBe(404);
+    const at = '2020-01-01 10:00:00';
+    await seed([
+      ...Array.from({ length: 52 }, (_, i) => ({ at, slug: 'story-' + String(i).padStart(2, '0') })),
+      { at, slug: 'other', path: '/story_%/', site: 'other.com' },
+      { at, slug: 'ignored', path: '/story_%/', type: 'outbound' },
+      { at, slug: 'last', path: '/story_%/' },
+    ]);
+    const last = await (await search(query + '&offset=50')).json<{pages: unknown[];more: boolean}>();
+    expect(last.pages).toHaveLength(3);
+    expect(last.more).toBe(false);
+    expect(await (await search('site=example.com&q=_%25')).json()).toEqual({
+      pages: [{ slug: 'last', path: '/story_%/' }], more: false,
+    });
+  });
+
+  it('groups quality by source before counting visitors and preserves the site-wide bounce denominator', async () => {
+    const at = '2024-04-14 13:10:00';
+    await seed([
+      { at, hash: 'a', group: 'social', referrer: 't.co', engaged: 10000, scroll: 90 },
+      { at, hash: 'a', group: 'social', referrer: 'twitter.com', engaged: 1, scroll: 0 },
+      { at, hash: 'b', group: 'social', referrer: 'x.com', scroll: 60 },
+      { at, hash: 'b', group: 'internal', slug: 'post' },
+      { at, hash: 'c', group: 'social', referrer: 'x.com' },
+      { at, hash: null, group: 'social', referrer: 'x.com', engaged: 30000 },
+      { at, hash: 'c', site: 'other.com', group: 'social', referrer: 'x.com' },
+    ]);
+    const base = BASE + '/dashboard/api/breakdown?site=example.com&period=custom&from=2024-04-14&to=2024-04-14&page=home&quality=';
+    const read = (group: string) => call(new Request(base + group), devAccess());
+    const metrics = { views: 5, visitors: 3, bounced: 1, reading_views: 2, completed_reads: 1, scroll_views: 3, avg_scroll_depth: 50 };
+    expect(await (await read('channels')).json()).toEqual([{ name: 'Social', detail: null, ...metrics }]);
+    expect(await (await read('referrers')).json()).toEqual([{ name: 'X', detail: 'Social', ...metrics }]);
+    expect(await (await read('referrers&excludeChannel=social')).json()).toEqual([]);
+    expect((await read('invalid')).status).toBe(400);
+    expect((await read('channels&bucket=bogus')).status).toBe(400);
+    expect((await call(new Request(base + 'channels'))).status).toBe(403);
+  });
+
+  it('filters UTM dimensions independently and together in reports, chart details and source quality', async () => {
+    const at = '2024-05-22 09:00:00';
+    await seed([
+      { at, utm: ['a', 'email', 'hello world'], group: 'campaign' },
+      { at, utm: ['b', 'email', 'launch'], group: 'campaign' },
+      { at, utm: ['a', 'social', 'launch'], group: 'campaign' },
+      { at: '2024-05-21 09:00:00', utm: ['a', 'email', 'hello world'], group: 'campaign' },
+      { at, type: 'like' },
+      { at, type: 'outbound' },
+    ]);
+    const query = 'site=example.com&period=custom&from=2024-05-22&to=2024-05-22';
+    const read = (suffix: string) => call(new Request(BASE + '/dashboard/api/breakdown?' + query + suffix), devAccess());
+    const tags = '&utm_source=A&utm_medium=email&utm_campaign=hello+world';
+    const report = await (await read(tags)).json<Breakdown>();
+    expect(report.summary).toMatchObject({ views: 1, likes: 0, bounce_rate: 0 });
+    expect(report.previous.views).toBe(1);
+    expect(report.pages[0].previous_views).toBe(1);
+    expect(report.outbound).toEqual([]);
+    for (const tag of ['utm_medium=email','utm_source=a','utm_campaign=launch']) {
+      expect((await (await read('&' + tag)).json<Breakdown>()).summary.views).toBe(2);
+    }
+
+    expect(await (await read(tags + '&quality=campaigns')).json()).toMatchObject([
+      { name: 'a', detail: 'email / hello world', views: 1, reading_views: 0, avg_scroll_depth: null },
+    ]);
+    expect(await (await read(tags + '&bucket=2024-05-22%2009:00')).json()).toMatchObject({ views: 1 });
+    expect((await read('&utm_campaign=' + 'a'.repeat(65))).status).toBe(400);
+  });
+
+  it('includes partial tags with no source, and rejects invalid tags and steps', async () => {
+    await seed([
+      { at: '2024-05-22 09:00:00', utm: [null, 'mail', null] },
+      { at: '2024-05-21 09:00:00', utm: [null, 'mail', null] },
+      { at: '2024-05-22 09:15:00', utm: [null, null, 'release'] },
+    ]);
+    const root = BASE + '/dashboard/api/breakdown?site=example.com&';
+    const read = (suffix: string) => call(new Request(root + suffix), devAccess());
+    const range = 'period=custom&from=2024-05-22&to=2024-05-22';
+    const report = await (await read(range + '&utm_medium=mail')).json<Breakdown>();
+    expect(report.campaigns).toEqual([{ source:null, medium:'mail', campaign:null, views:1,previous_views:1 }]);
+    expect(await (await read(range + '&quality=campaigns&utm_campaign=release')).json()).toMatchObject([
+      {name:'—', detail:'— / release', views:1},
+    ]);
+    for (const invalid of ['utm_medium=bad%00tag','period=24h&back=-2','period=12mo&back=9999',range+'&back=1','period=all&back=2']) {
+      expect((await read(invalid)).status).toBe(400);
+    }
+  });
+
+  it('includes the current second and excludes future views from live visitors, comparisons and search', async () => {
+    const now = new Date('2026-02-28T11:10:00Z');
+    await seed([
+      { at: '2026-02-28 11:10:00', hash:'a'},
+      { at: '2026-02-21 11:10:00', hash:'a'},
+      { at: '2026-02-21 11:10:01', hash:'b'},
+      { at: '2099-02-28 11:10:01', hash:'b',slug:'future'},
+    ]);
+    const report = await getBreakdown(env.DB, 'example.com','7d',null,now);
+    expect(report.summary).toMatchObject({views:1,live_visitors:1});
+    expect(report.previous.views).toBe(1);
+    const response = await call(new Request(BASE + '/dashboard/api/pages?site=example.com&q=future'), devAccess());
+    expect(await response.json()).toEqual({pages:[],more:false});
+  });
+
+  it('aligns earlier metrics, chart and ranked comparisons to the local clock', async () => {
+    const now = new Date('2026-12-20T09:30:00Z');
+    await seed([
+      { at: '2026-12-20 09:29:59' },
+      { at: '2026-12-20 09:31:00' },
+      { at: '2026-12-19 09:29:59' },
+      { at: '2026-12-19 09:30:01' },
+      { at: '2026-12-19 10:45:00' },
+    ]);
+    const report = await getBreakdown(env.DB,'example.com','custom',null,now,330,{}, {from:'2026-12-20',to:'2026-12-20'});
+    expect(report.summary.views).toBe(1);
+    expect(report.previous.views).toBe(1);
+    expect(report.series.previous).toHaveLength(16);
+    expect(report.series.previous[14].views).toBe(1);
+    expect(report.pages[0].previous_views).toBe(1);
+    expect(report.channels[0].previous_views).toBe(1);
+    const historical = await getBreakdown(env.DB,'example.com','24h',null,now,330,{},undefined,1);
+    expect(historical.ongoing).toBe(false);
+    expect(historical.range.to).toBe('2026-12-19T10:30:00.000Z');
+    expect(historical.summary.views).toBe(2);
   });
 
   it('uses half-open custom windows for page lookup, previous counts and chart details', async () => {
@@ -1848,7 +1981,7 @@ describe('breakdown cache', () => {
   it('puts a version in the cache key so a new JSON shape never meets an old entry', () => {
     const key = breakdownCacheKey(BASE, 'example.com', '7d', null);
 
-    expect(BREAKDOWN_CACHE_VERSION).toBe('v11');
+    expect(BREAKDOWN_CACHE_VERSION).toBe('v12');
     expect(new URL(key.url).pathname).toBe(`/dashboard/api/breakdown/cache/${BREAKDOWN_CACHE_VERSION}`);
   });
 

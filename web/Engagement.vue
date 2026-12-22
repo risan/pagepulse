@@ -7,6 +7,7 @@ import type { Breakdown } from '../src/types';
 import CardHelp from './components/CardHelp.vue';
 import ViewDataButton from './components/ViewDataButton.vue';
 import ChartDataDialog from './components/ChartDataDialog.vue';
+import { BREAKDOWN_FILTER_KEYS, queryString } from './dashboard-data';
 import { buildHeatmapGrid, heatLevel } from './chart-logic';
 
 const props = defineProps<{
@@ -24,20 +25,14 @@ const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
 const dayShort = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const heatmap = computed(() => buildHeatmapGrid(props.data.hours ?? []));
 const routeScope = computed(() => {
-  const labels = [
-    route.query.page ? 'page filtered' : null,
-    route.query.channel ? 'channel filtered' : null,
-    route.query.referrer ? 'source filtered' : null,
-    route.query.device ? 'device filtered' : null,
-    route.query.browser ? 'browser filtered' : null,
-    route.query.os ? 'operating system filtered' : null,
-    route.query.excludePage ? 'page excluded' : null,
-    route.query.excludeChannel ? 'channel excluded' : null,
-    route.query.excludeReferrer ? 'source excluded' : null,
-    route.query.excludeDevice ? 'device excluded' : null,
-    route.query.excludeBrowser ? 'browser excluded' : null,
-    route.query.excludeOs ? 'operating system excluded' : null,
-  ].filter((label): label is string => label !== null);
+  const labels = BREAKDOWN_FILTER_KEYS.filter((key) => queryString(route.query, key)).map((key) => {
+    const excluded = key.startsWith('exclude');
+    const name = key
+      .replace(/^exclude/, '')
+      .replace('utm_', 'UTM ')
+      .toLowerCase();
+    return name + (excluded ? ' excluded' : ' filtered');
+  });
 
   return labels.length > 0 ? labels.join(' · ') : '';
 });
@@ -86,12 +81,12 @@ const scrollRows = computed(() =>
 const emptyTimeText = computed(() =>
   props.data.period === 'all'
     ? 'No time on page overall. It is measured when a reader leaves or hides the page.'
-    : `No time on page yet in the ${periodWords[props.data.period]}. It is measured when a reader leaves or hides the page.`,
+    : `No time on page yet in the ${props.data.ongoing ? periodWords[props.data.period] : 'selected range'}. It is measured when a reader leaves or hides the page.`,
 );
 const emptyScrollText = computed(() =>
   props.data.period === 'all'
     ? 'No scroll depth overall. It is reported when readers hide or leave the page.'
-    : `No scroll depth yet in the ${periodWords[props.data.period]}. It is reported when readers hide or leave the page.`,
+    : `No scroll depth yet in the ${props.data.ongoing ? periodWords[props.data.period] : 'selected range'}. It is reported when readers hide or leave the page.`,
 );
 
 function onHeatKeydown(event: KeyboardEvent, day: number, hour: number): void {
@@ -207,7 +202,11 @@ const periodWords: Record<Breakdown['period'], string> = {
         </header>
 
         <p v-if="heatmap.total === 0" class="empty-note">
-          {{ data.period === 'all' ? 'No page views overall.' : `No page views in the ${periodWords[data.period]}.` }}
+          {{
+            data.period === 'all'
+              ? 'No page views overall.'
+              : `No page views in the ${data.ongoing ? periodWords[data.period] : 'selected range'}.`
+          }}
         </p>
         <div v-else class="heatmap-content">
           <div class="heatmap-scroll">

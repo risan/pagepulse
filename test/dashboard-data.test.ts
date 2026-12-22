@@ -7,9 +7,24 @@ import {
   createRequestSequence,
   normalizedDashboardRoute,
   patchQuery,
+  stepPeriod,
 } from '../web/dashboard-data';
 
 describe('dashboard route data helpers', () => {
+  it('keeps report dimensions and steps dates without changing duration or exceeding today', () => {
+    const now = new Date('2024-03-01T01:00:00Z');
+    const report = { period: 'custom' as const, tz_offset: 0, range: { from: '2024-02-29', to: '2024-03-01' } };
+    expect(stepPeriod(report,report.range,-1,now)).toEqual({from:'2024-02-27',to:'2024-02-28',back:null});
+    expect(stepPeriod(report,report.range,1,now)).toBeNull();
+    const weekly = { ...report, period:'7d' as const };
+    expect(stepPeriod(weekly,{},-1,now)).toEqual({back:'1'});
+    expect(stepPeriod(weekly,{back:'1'},1,now)).toEqual({back:null});
+    expect(stepPeriod(weekly,{},1,now)).toBeNull();
+    const query = {period:'7d',back:'2',utm_source:'newsletter',utm_campaign:'alpha',utm_medium:'email'};
+    expect(Object.fromEntries(new URLSearchParams(breakdownRequestKey(query)))).toMatchObject(query);
+    expect(clearBreakdownFilters(query)).toEqual({period:'7d',back:'2'});
+  });
+
   it('builds a breakdown request with every active report filter and timezone', () => {
     const url = buildBreakdownUrl(
       {

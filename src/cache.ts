@@ -2,7 +2,7 @@ import type { ReportDates } from './report-dates';
 import type { BreakdownFilters, Period } from './types';
 
 // Bump when the breakdown JSON changes shape, so a deploy never serves an old cached shape.
-export const BREAKDOWN_CACHE_VERSION = 'v11';
+export const BREAKDOWN_CACHE_VERSION = 'v12';
 
 /**
  * A synthetic GET key under /dashboard, so it can only ever be reached through the Access gate.
@@ -15,12 +15,17 @@ export function breakdownCacheKey(
   tzOffsetMinutes: number = 0,
   filters: BreakdownFilters = {},
   dates?: ReportDates,
+  back = 0,
 ): Request {
   const query = new URLSearchParams({
     site,
     period,
+    back: String(back),
     page: page ?? '',
     tz: String(tzOffsetMinutes),
+    utm_source: filters.utm_source ?? '',
+    utm_medium: filters.utm_medium ?? '',
+    utm_campaign: filters.utm_campaign ?? '',
     channel: filters.channel ?? '',
     referrer: filters.referrer ?? '',
     device: filters.device ?? '',

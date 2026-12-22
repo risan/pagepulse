@@ -5,6 +5,8 @@ import type {
   BucketDetails,
   Granularity,
   PageBreakdown,
+  QualityGroup,
+  SourceQuality,
   Period,
   SeriesPoint,
   Site,
@@ -17,7 +19,9 @@ import { buildInsights, PAGE_LIST_LIMIT, type PreviousPage } from './insights';
 import {
   CHANNEL_LABELS,
   knownReferrerGroupMatchers,
+  nextSecond,
   periodWindow,
+  type PeriodWindow,
   randomHex,
   referrerHostMatcher,
   referrerName,
@@ -457,6 +461,9 @@ function breakdownFilter(filters: BreakdownFilters, firstParameter: number): Sql
   }
 
   const dimensions: [string, string | null | undefined][] = [
+    ['utm_source', filters.utm_source],
+    ['utm_medium', filters.utm_medium],
+    ['utm_campaign', filters.utm_campaign],
     ["COALESCE(device, 'Unknown')", filters.device],
     ["COALESCE(browser, 'Unknown')", filters.browser],
     ["COALESCE(os, 'Unknown')", filters.os],
@@ -615,23 +622,106 @@ function toTotals(totals: TotalsRow, bounce: BounceRow): Totals {
 export async function resolvePageSlug(
   db: D1Database,
   site: string,
-  period: Period,
   path: string,
-  now: Date = new Date(),
-  tzOffsetMinutes: number = 0,
-  dates?: ReportDates,
+  window: PeriodWindow,
 ): Promise<string | null> {
-  const window = periodWindow(period, now, tzOffsetMinutes, dates);
   const altPath = path === '/' ? '/' : path.endsWith('/') ? path.slice(0, -1) : `${path}/`;
   const row = await db
     .prepare(
       `SELECT slug FROM events
-      WHERE site = ?1 AND created_at >= ?2 AND created_at < ?3 AND type = 'view' AND path IN (?4, ?5)
+      WHERE site = ?1 AND ((created_at >= ?2 AND created_at < ?3) OR (created_at >= ?4 AND created_at < ?5))
+        AND type = 'view' AND path IN (?6, ?7)
       ORDER BY created_at DESC LIMIT 1`,
     )
-    .bind(site, sqlDateTime(window.previousFrom), sqlDateTime(window.end), path, altPath)
+    .bind(site, sqlDateTime(window.from), sqlDateTime(window.currentLimit), sqlDateTime(window.previousFrom), sqlDateTime(window.previousLimit), path, altPath)
     .first<{ slug: string }>();
   return row?.slug ?? null;
+}
+
+export async function searchPages(db: D1Database, site: string, query: string, offset: number) {
+  const { results } = await db.prepare(`
+    SELECT slug, MAX(path) AS path
+    FROM events
+    WHERE site = ?1 AND type = 'view' AND created_at < ?4 AND (instr(lower(path), lower(?2)) OR instr(lower(slug), lower(?2)))
+    GROUP BY slug
+    ORDER BY (slug = ?2 OR MAX(path) = ?2) DESC, COUNT(*) DESC, slug
+    LIMIT 11 OFFSET ?3
+  `).bind(site, query, offset, sqlDateTime(nextSecond(new Date()))).all<{ slug: string; path: string }>();
+
+  return { pages: results.slice(0, 10), more: results.length > 10 };
+}
+
+// All matcher values here are fixed application definitions. Inlining the escaped
+// constants leaves D1's bound parameter budget for the user's report filters.
+function referrerLabelSql(): string {
+  function literal(value: string | number) {
+    return "'" + String(value).replaceAll("'", "''") + "'";
+  }
+
+  const cases = knownReferrerGroupMatchers().map(({ name }) => {
+    const predicate = referrerPredicate(name, 1);
+    const condition = predicate.sql.replace(/\?(\d+)/g, (_, index) => literal(predicate.params[Number(index) - 1]));
+    return `WHEN ${condition} THEN ${literal(name)}`;
+  });
+  return `CASE ${cases.join(' ')} ELSE COALESCE(referrer, 'other') END`;
+}
+
+const taggedView = '(utm_source IS NOT NULL OR utm_medium IS NOT NULL OR utm_campaign IS NOT NULL)';
+
+const readingCounts = `
+  COUNT(CASE WHEN type = 'view' AND engaged_ms > 0 AND scroll_depth IS NOT NULL THEN 1 END) AS reading_views,
+  COUNT(CASE WHEN type = 'view' AND engaged_ms >= 10000 AND scroll_depth >= 90 THEN 1 END) AS completed_reads`;
+
+export async function sourceQuality(
+  db: D1Database,
+  site: string,
+  bounds: { from: Date; end: Date },
+  page: string | null,
+  filters: BreakdownFilters,
+  group: QualityGroup,
+): Promise<SourceQuality[]> {
+  const filter = breakdownFilter(filters, page ? 5 : 4);
+  const args = [site, sqlDateTime(bounds.from), sqlDateTime(bounds.end), ...(page ? [page] : []), ...filter.params];
+  let label = effectiveSourceGroupSql();
+  let detail = 'NULL';
+  let scope = filters.channel === 'internal' ? '' : " AND source_group <> 'internal'";
+  let groupBy = '1';
+  let limit = 10;
+  if (group === 'referrers') {
+    label = referrerLabelSql();
+    detail = effectiveSourceGroupSql();
+    scope = " AND source_group NOT IN ('direct', 'internal')";
+    groupBy = '1, 2';
+    limit = 20;
+  } else if (group === 'campaigns') {
+    label = "COALESCE(utm_source, '—')";
+    detail = "COALESCE(utm_medium, '—') || ' / ' || COALESCE(utm_campaign, '—')";
+    scope = ' AND ' + taggedView;
+    groupBy = 'utm_source, utm_medium, utm_campaign';
+  }
+
+  // Count site-wide visits before filtering, then count each visitor once per
+  // source, including when the same visitor followed multiple aliases.
+  const { results } = await db.prepare(`
+    WITH traffic AS (
+      SELECT type, slug, visitor_hash, engaged_ms, scroll_depth, referrer, source_group,
+        utm_source, utm_medium, utm_campaign, country, city, device, browser, os,
+        COUNT(*) OVER (PARTITION BY visitor_hash) AS site_views
+      FROM events WHERE site = ?1 AND created_at >= ?2 AND created_at < ?3 AND type = 'view'
+    )
+    SELECT ${label} AS name, ${detail} AS detail, COUNT(*) AS views,
+      COUNT(DISTINCT visitor_hash) AS visitors,
+      COUNT(DISTINCT CASE WHEN site_views = 1 THEN visitor_hash END) AS bounced,
+      ${readingCounts}, COUNT(scroll_depth) AS scroll_views, AVG(scroll_depth) AS avg_scroll_depth
+    FROM traffic WHERE 1 ${page ? 'AND slug = ?4' : ''}${filter.sql}${scope}
+    GROUP BY ${groupBy} ORDER BY views DESC, name, detail LIMIT ${limit}
+  `).bind(...args).all<SourceQuality>();
+
+  return results.map((row) => ({
+    ...row,
+    name: group === 'channels' ? CHANNEL_LABELS[row.name as SourceGroup] : row.name,
+    detail: group === 'referrers' ? CHANNEL_LABELS[row.detail as SourceGroup] : row.detail,
+  }));
 }
 
 export async function getBucketDetails(
@@ -676,13 +766,16 @@ export async function getBreakdown(
   tzOffsetMinutes: number = 0,
   breakdownFilters: BreakdownFilters = {},
   dates?: ReportDates,
+  back = 0,
 ): Promise<Breakdown> {
-  const window = periodWindow(period, now, tzOffsetMinutes, dates);
+  const window = periodWindow(period, now, tzOffsetMinutes, dates, back);
   const reportEnd = new Date(Math.min(now.getTime(), window.end.getTime()));
   // tzOffsetMinutes is a validated integer, so it is safe to put in the SQL text.
   const localTime = `'${tzOffsetMinutes < 0 ? '-' : '+'}${Math.abs(tzOffsetMinutes)} minutes'`;
   const inWindow = 'site = ?1 AND created_at >= ?2 AND created_at < ?3';
+  const tagged = Boolean(breakdownFilters.utm_source || breakdownFilters.utm_medium || breakdownFilters.utm_campaign);
   const sourceFiltersApplied = Boolean(
+    tagged ||
     breakdownFilters.channel ||
       breakdownFilters.referrer ||
       breakdownFilters.excludeChannel ||
@@ -706,7 +799,7 @@ export async function getBreakdown(
   const currentFilter = breakdownFilter(breakdownFilters, page ? 5 : 4);
   const previousFilter = breakdownFilter(breakdownFilters, page ? 5 : 4);
   const comparedFilter = breakdownFilter(breakdownFilters, page ? 7 : 6);
-  const liveFilter = breakdownFilter(breakdownFilters, 3);
+  const liveFilter = breakdownFilter(breakdownFilters, 4);
   const currentPageClause = page ? ' AND slug = ?4' : '';
   const currentTypeClause = sourceFiltersApplied ? " AND type = 'view'" : " AND type IN ('view', 'like')";
   const currentWhere = `${inWindow}${currentPageClause}${currentTypeClause}${currentFilter.sql}`;
@@ -716,14 +809,14 @@ export async function getBreakdown(
   const currentParams = [
     site,
     sqlDateTime(window.from),
-    sqlDateTime(window.end),
+    sqlDateTime(window.currentLimit),
     ...pageParam,
     ...currentFilter.params,
   ];
   const previousParams = [
     site,
     sqlDateTime(window.previousFrom),
-    sqlDateTime(window.from),
+    sqlDateTime(window.previousLimit),
     ...pageParam,
     ...previousFilter.params,
   ];
@@ -818,9 +911,9 @@ export async function getBreakdown(
       .bind(
         site,
         sqlDateTime(window.from),
-        sqlDateTime(window.end),
+        sqlDateTime(window.currentLimit),
         sqlDateTime(window.previousFrom),
-        sqlDateTime(window.from),
+        sqlDateTime(window.previousLimit),
         ...pageParam,
         ...comparedFilter.params,
       );
@@ -865,15 +958,11 @@ export async function getBreakdown(
       SELECT * FROM journeys UNION ALL SELECT * FROM exits`)
     .bind(...currentParams, breakdownFilters.excludePage ?? null, sqlDateTime(new Date(lastObserved - 30 * 60_000)));
 
-  const readingCounts = `
-    COUNT(CASE WHEN type = 'view' AND engaged_ms > 0 AND scroll_depth IS NOT NULL THEN 1 END) AS reading_views,
-    COUNT(CASE WHEN type = 'view' AND engaged_ms >= 10000 AND scroll_depth >= 90 THEN 1 END) AS completed_reads`;
-
   const queries = {
     navigation,
     outbound: current(`
       SELECT slug, path AS destination, COUNT(*) AS clicks, SUM(COUNT(*)) OVER () AS total FROM events
-      WHERE ${cohortScope} AND type = 'outbound'
+      WHERE ${cohortScope} AND type = 'outbound'${tagged ? ' AND 0' : ''}
       GROUP BY slug, path ORDER BY clicks DESC, slug, path LIMIT ${PAGE_LIST_LIMIT}`),
     totals: current(totalsSql),
     bounce: current(bounceSql),
@@ -881,9 +970,9 @@ export async function getBreakdown(
     previousBounce: previousWindow(bounceSql),
     live: db
       .prepare(
-        `SELECT COUNT(DISTINCT visitor_hash) AS live FROM events WHERE site = ?1 AND created_at >= ?2 AND type = 'view'${liveFilter.sql}`,
+        `SELECT COUNT(DISTINCT visitor_hash) AS live FROM events WHERE site = ?1 AND created_at >= ?2 AND created_at < ?3 AND type = 'view'${liveFilter.sql}`,
       )
-      .bind(site, sqlDateTime(new Date(now.getTime() - LIVE_WINDOW_MS)), ...liveFilter.params),
+      .bind(site, sqlDateTime(new Date(now.getTime() - LIVE_WINDOW_MS)), sqlDateTime(nextSecond(now)), ...liveFilter.params),
     series: current(seriesSql),
     previousSeries: previousWindow(seriesSql),
     seriesBounce: current(seriesBounceSql),
@@ -981,14 +1070,14 @@ export async function getBreakdown(
       SELECT cur.*, COALESCE(prev.views, 0) AS previous_views
       FROM (
         SELECT utm_source AS source, utm_medium AS medium, utm_campaign AS campaign, COUNT(*) AS views
-        FROM events WHERE ${currentViews} AND utm_source IS NOT NULL
+        FROM events WHERE ${currentViews} AND ${taggedView}
         GROUP BY utm_source, utm_medium, utm_campaign ORDER BY views DESC, source ASC LIMIT 10
       ) AS cur
       LEFT JOIN (
         SELECT utm_source, utm_medium, utm_campaign, COUNT(*) AS views
-        FROM events WHERE ${previousViews} AND utm_source IS NOT NULL
+        FROM events WHERE ${previousViews} AND ${taggedView}
         GROUP BY utm_source, utm_medium, utm_campaign
-      ) AS prev ON prev.utm_source = cur.source AND prev.utm_medium IS cur.medium AND prev.utm_campaign IS cur.campaign
+      ) AS prev ON prev.utm_source IS cur.source AND prev.utm_medium IS cur.medium AND prev.utm_campaign IS cur.campaign
       ORDER BY cur.views DESC, cur.source ASC`),
     countries: current(`
       SELECT COALESCE(country, 'Unknown') AS code, COUNT(*) AS views
@@ -1125,6 +1214,11 @@ export async function getBreakdown(
     period,
     page,
     range: { from: window.from.toISOString(), to: reportEnd.toISOString() },
+    back,
+    previous_range: period === 'all' ? null : {
+      from: window.previousFrom.toISOString(),
+      to: window.previousEnd.toISOString(),
+    },
     generated_at: now.toISOString(),
     ongoing: period === 'all' || now < window.end,
     tz_offset: tzOffsetMinutes,
@@ -1155,7 +1249,7 @@ export async function getBreakdown(
     hours,
     engagement: { bins: engagementBins, total: engagementBins.reduce((sum, bin) => sum + bin.views, 0) },
     scroll: { bins: scrollBins, total: scrollBins.reduce((sum, bin) => sum + bin.views, 0) },
-    campaigns: rows<{ source: string; medium: string | null; campaign: string | null; views: number; previous_views: number }>('campaigns'),
+    campaigns: rows<{ source: string | null; medium: string | null; campaign: string | null; views: number; previous_views: number }>('campaigns'),
     countries: rows<{ code: string; views: number }>('countries'),
     cities: rows<{ city: string; country: string; views: number }>('cities'),
     browsers: rows<{ name: string; views: number }>('browsers'),

@@ -1,9 +1,19 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
-import { RefreshCwIcon, LogOutIcon, PanelsTopLeftIcon, CalendarDaysIcon, XIcon } from '@lucide/vue';
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  RefreshCwIcon,
+  LogOutIcon,
+  PanelsTopLeftIcon,
+  CalendarDaysIcon,
+  XIcon,
+} from '@lucide/vue';
 import { TooltipProvider } from 'reka-ui';
 import CustomDates from './components/CustomDates.vue';
+import CopyReport from './components/CopyReport.vue';
+import PageFinder from './components/PageFinder.vue';
 import SavedFilters from './components/SavedFilters.vue';
 import type { Filters } from './saved-filters';
 import { api } from './api';
@@ -15,6 +25,7 @@ import {
   clearBreakdownFilters,
   createRequestSequence,
   normalizedPeriod,
+  stepPeriod,
   patchQuery,
   queryString,
 } from './dashboard-data';
@@ -61,6 +72,9 @@ type ReportFilterKey = (typeof BREAKDOWN_FILTER_KEYS)[number];
 
 const filterLabels: Record<ReportFilterKey, string> = {
   page: 'Page',
+  utm_source: 'UTM source',
+  utm_medium: 'UTM medium',
+  utm_campaign: 'UTM campaign',
   channel: 'Channel',
   referrer: 'Source',
   device: 'Device',
@@ -121,6 +135,8 @@ const noReportData = computed(() =>
     data.value.previous.views === 0,
   ),
 );
+const prevStep = computed(() => data.value && stepPeriod(data.value, route.query, -1, new Date(currentTime.value)));
+const nextStep = computed(() => data.value && stepPeriod(data.value, route.query, 1, new Date(currentTime.value)));
 const reportRange = computed(() => {
   if (!data.value) {
     return '';
@@ -434,7 +450,10 @@ onBeforeUnmount(() => {
             v-for="period in periods"
             :key="period.key"
             class="period-tab"
-            :to="{ path: '/dashboard', query: patchQuery(route.query, { period: period.key, from: null, to: null }) }"
+            :to="{
+              path: '/dashboard',
+              query: patchQuery(route.query, { period: period.key, from: null, to: null, back: null }),
+            }"
             :aria-current="currentPeriod === period.key ? 'page' : undefined"
             :title="periodWords[period.key]"
           >
@@ -514,10 +533,10 @@ onBeforeUnmount(() => {
               Clear filters
             </button>
             <button
-              v-if="currentPeriod === 'custom'"
+              v-if="currentPeriod === 'custom' || route.query.back"
               class="btn"
               type="button"
-              @click="updateFilter({ period: '7d', from: null, to: null })"
+              @click="updateFilter({ period: '7d', from: null, to: null, back: null })"
             >
               Last 7 days
             </button>
@@ -534,14 +553,42 @@ onBeforeUnmount(() => {
         <template v-else-if="data">
           <h1 class="sr-only">{{ activeSite?.domain }} statistics</h1>
           <div class="report-meta" aria-label="Report details">
-            <span v-if="reportRange" class="report-range">{{ reportRange }}</span>
-            <SavedFilters
-              :key="data.site"
-              :site="data.site"
-              :account="email"
-              :describe="describeFilters"
-              @apply="applyFilters"
-            />
+            <div class="date-steps">
+              <button
+                type="button"
+                v-if="data.period !== 'all'"
+                aria-label="Previous period"
+                title="Previous period"
+                class="tool-button"
+                :disabled="loading || !prevStep"
+                @click="prevStep && updateFilter(prevStep)"
+              >
+                <ChevronLeftIcon :size="16" />
+              </button>
+              <span class="report-range" aria-live="polite">{{ reportRange }}</span>
+              <button
+                type="button"
+                v-if="data.period !== 'all'"
+                aria-label="Next period"
+                title="Next period"
+                class="tool-button"
+                :disabled="loading || !nextStep"
+                @click="nextStep && updateFilter(nextStep)"
+              >
+                <ChevronRightIcon :size="16" />
+              </button>
+            </div>
+            <div class="report-actions">
+              <CopyReport />
+              <PageFinder :key="'pages:' + data.site" :account="email" :data="data" @filter="updateFilter" />
+              <SavedFilters
+                :key="data.site"
+                :site="data.site"
+                :account="email"
+                :describe="describeFilters"
+                @apply="applyFilters"
+              />
+            </div>
             <div class="report-meta-status">
               <span
                 v-if="data"
@@ -602,6 +649,8 @@ onBeforeUnmount(() => {
             <component
               :is="Component"
               v-if="Component && data"
+              :key="data.site"
+              :account="email"
               :data="data"
               :loading="loading"
               @filter="updateFilter"

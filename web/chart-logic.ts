@@ -168,6 +168,9 @@ export function metricDelta(
 export type FilterQuery = Partial<
   Record<
     | 'page'
+    | 'utm_source'
+    | 'utm_medium'
+    | 'utm_campaign'
     | 'channel'
     | 'referrer'
     | 'device'
@@ -188,7 +191,15 @@ export type FilterQuery = Partial<
 >;
 
 export function canShowLikes(filters: FilterQuery): boolean {
-  return ![filters.channel, filters.referrer, filters.excludeChannel, filters.excludeReferrer].some((value) => {
+  return ![
+    filters.utm_source,
+    filters.utm_medium,
+    filters.utm_campaign,
+    filters.channel,
+    filters.referrer,
+    filters.excludeChannel,
+    filters.excludeReferrer,
+  ].some((value) => {
     if (Array.isArray(value)) {
       return value.some((part) => String(part).length > 0);
     }
