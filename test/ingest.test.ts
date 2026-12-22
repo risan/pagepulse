@@ -314,18 +314,19 @@ describe('POST /api/v1/likes', () => {
     const like = async (count: number, extra: Record<string, unknown> = {}, from = ip) => {
       const response = await post('/api/v1/likes', { site: 'example.com', path: '/post/', count, ...extra }, { ip: from });
       expect(response.status).toBe(200);
-      return (await response.json<{ likes: number }>()).likes;
+      const { views, likes } = await response.json<{ views: number; likes: number }>();
+      return [views, likes];
     };
 
     // Views have the same visitor hash and must not use up likes.
     await post('/api/v1/views', { site: 'example.com', path: '/post/' }, { ip });
     await post('/api/v1/views', { site: 'example.com', path: '/post/' }, { ip });
 
-    expect(await like(7)).toBe(7);
-    expect(await like(7)).toBe(10);
-    expect(await like(1)).toBe(10);
-    expect(await like(2, { path: '/other/' })).toBe(2);
-    expect(await like(4, {}, freshIp())).toBe(14);
+    expect(await like(7)).toEqual([1, 7]);
+    expect(await like(7)).toEqual([1, 10]);
+    expect(await like(1)).toEqual([1, 10]);
+    expect(await like(2, { path: '/other/' })).toEqual([0, 2]);
+    expect(await like(4, {}, freshIp())).toEqual([1, 14]);
     expect((await events()).filter((row) => row.type === 'like').map((row) => row.value)).toEqual([7, 3, 2, 4]);
     expect(await pageStat('post')).toEqual({ views: 1, likes: 14 });
   });

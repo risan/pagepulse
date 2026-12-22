@@ -393,6 +393,7 @@ describe('page IDs', () => {
       expect(sanitizePath(path), path).toBe(sanitizePath(sent));
       expect(slugFromPath(sanitizePath(path)!), path).toBe(slugFromPath(sanitizePath(sent)!));
       expect(parsePageParam(path), path).toEqual(parsePageParam(sent));
+      expect(parsePageParam(`https://example.com${path}`), path).toEqual(parsePageParam(sent));
     }
   });
 

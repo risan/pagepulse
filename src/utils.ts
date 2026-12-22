@@ -439,7 +439,7 @@ export function parsePageParam(raw: string | null): PageParam | null {
   let path = trimmed.startsWith('/') ? raw : null;
   if (/^https?:\/\//i.test(trimmed)) {
     try {
-      path = new URL(trimmed).pathname;
+      path = new URL(raw).pathname;
     } catch {
       return null;
     }
