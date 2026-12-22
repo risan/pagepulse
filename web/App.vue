@@ -106,6 +106,7 @@ const dataLoadedAt = ref<number | null>(null);
 const currentTime = ref(Date.now());
 let clockTimer: number | null = null;
 
+const sitesLocation = computed(() => ({ path: '/dashboard/sites', query: patchQuery(route.query, { view: null }) }));
 const isSitesPage = computed(() => route.path === '/dashboard/sites');
 const isDashboardPage = computed(() => route.path === '/dashboard');
 const currentPeriod = computed(() => normalizedPeriod(route.query));
@@ -237,7 +238,7 @@ function siteQueryIsCanonical(): boolean {
 
   if (sites.value.length === 0) {
     if (!isSitesPage.value) {
-      void router.replace({ path: '/dashboard/sites', query: patchQuery(route.query, { view: null }) });
+      void router.replace(sitesLocation.value);
     }
 
     return false;
@@ -487,10 +488,7 @@ onBeforeUnmount(() => {
 
           <RouterLink
             class="nav-link"
-            :to="{
-              path: '/dashboard/sites',
-              query: patchQuery(route.query, { view: null }),
-            }"
+            :to="sitesLocation"
             aria-label="Sites"
             :aria-current="isSitesPage ? 'page' : undefined"
           >
@@ -545,7 +543,7 @@ onBeforeUnmount(() => {
           <PanelsTopLeftIcon class="section-title-icon icon-22" aria-hidden="true" />
           <h1 class="message-title">Add your first site to start tracking</h1>
           <p class="message-copy">Register a domain, then add the analytics script to your site.</p>
-          <div><RouterLink class="btn btn-primary" to="/dashboard/sites">Manage sites</RouterLink></div>
+          <div><RouterLink class="btn btn-primary" :to="sitesLocation">Manage sites</RouterLink></div>
         </div>
 
         <template v-else-if="data">
@@ -640,7 +638,7 @@ onBeforeUnmount(() => {
             <p class="message-copy">
               Choose another period or check that the analytics script is installed on your site.
             </p>
-            <div><RouterLink class="btn" to="/dashboard/sites">Review site setup</RouterLink></div>
+            <div><RouterLink class="btn" :to="sitesLocation">Review site setup</RouterLink></div>
           </div>
 
           <RouterView v-else v-slot="{ Component }">

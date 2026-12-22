@@ -25,7 +25,7 @@ function relayFilter(patch: Record<string, string | null>) {
 </script>
 
 <template>
-  <div class="dashboard-stack" :data-loading="loading">
+  <div class="dashboard-stack" :data-loading="loading" :inert="loading">
     <Stats :data="data" @filter="relayFilter" />
     <Overview :account="account" :data="data" :loading="loading" @filter="relayFilter" />
     <Acquisition :data="data" @filter="relayFilter" />

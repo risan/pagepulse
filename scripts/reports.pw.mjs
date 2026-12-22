@@ -146,6 +146,42 @@ test('site chooser and Sites navigation retain stepped filters', async ({ page }
   expect(Object.fromEntries(new URL(page.url()).searchParams)).toMatchObject(filters);
 });
 
+test('empty reports keep custom dates and metric through site setup', async ({ page }) => {
+  const filters = { period: 'custom', from: '2011-01-01', to: '2011-01-02', metric: 'visitors' };
+  await page.goto(base + '/dashboard?site=example.com&' + new URLSearchParams(filters));
+  await page.getByRole('link', { name: 'Review site setup' }).click();
+  await button(page, 'View stats for Docs').click();
+  await expect(page).toHaveURL(/site=docs.example.com/);
+  expect(Object.fromEntries(new URL(page.url()).searchParams)).toMatchObject(filters);
+});
+
+test('keyboard cannot open stale quality data while the filtered report is pending', async ({ page }) => {
+  await start(page);
+  await page.locator('#source-tab-campaigns').click();
+  const { promise, resolve } = Promise.withResolvers();
+  await page.route(base + '/dashboard/api/breakdown?*', async (route) => {
+    await promise;
+    await route.fallback();
+  });
+  await button(page, 'UTM filters').click();
+  await dialog(page).getByLabel('Medium', { exact: true }).fill('email');
+  await button(page, 'Apply filters').click();
+  try {
+    await expect(page.locator('.loading-inline')).toBeVisible();
+    await expect(page.locator('.dashboard-stack')).toHaveJSProperty('inert', true);
+    await page.locator('[aria-label="Traffic quality"]').focus();
+    await expect(page.locator('[aria-label="Traffic quality"]')).not.toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(dialog(page)).toHaveCount(0);
+  } finally {
+    resolve();
+  }
+
+  await expect(page.locator('.loading-inline')).toHaveCount(0);
+  await button(page, 'Traffic quality').press('Enter');
+  await expect(dialog(page).locator('.analytics-grid-body')).toBeVisible();
+});
+
 test('denied clipboard preserves an explicit low-coverage metric on reopening a link', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
   await page.route(base + '/dashboard/api/breakdown?*', async (route) => {
