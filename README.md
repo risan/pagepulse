@@ -17,6 +17,7 @@ the Cloudflare free plan.
 - **Dashboard**: recent and all-time reports; page, channel, referrer, device, browser, and operating-system
   filters; searchable tables; previous-period comparisons; geography; and chart data downloads as CSV.
 - **Likes and counters**: exact, permanent view and like counts for your pages.
+- **Missing pages**: addresses that showed your 404 page, and the page or website that links there.
 - **Many sites** on one Worker and one database. Add them from the dashboard.
 - **Protected by Cloudflare Access**: no passwords or tokens to manage.
 
@@ -255,7 +256,8 @@ hosts, or in automated browsers.
 Add `data-auto="false"` to turn off the automatic page view and call
 `cfAnalytics.pageview()` yourself.
 
-The deferred script has a 2 KiB gzip build limit and uses no cookies or browser storage.
+The deferred script has a 2 KiB gzip build limit. It uses no cookies, and it stores nothing in the
+browser of a normal reader (see [Ignore your own visits](#ignore-your-own-visits)).
 A typical visit sends one page view and one engagement update on hide or departure. If the
 reader returns to the tab, later updates report only when time or depth increases. There
 are no periodic requests. A fast departure before the view response arrives leaves one
@@ -266,6 +268,29 @@ uses passive document listeners and never waits for a response before navigation
 It sends the destination hostname without a leading `www.`, plus the owner and repository
 for GitHub project links. Other paths, link text, credentials, query strings and fragments
 are omitted. Set `data-outbound="false"` on the script to turn off click reporting.
+
+### Ignore your own visits
+
+Open any page of your site once with `?pagepulse=ignore`, for example
+`https://example.com/?pagepulse=ignore`. That browser is no longer counted on this site: no page
+views, reading time, link clicks or likes. View and like counts still show. `?pagepulse=count` turns
+counting on again. The script removes the parameter from the address.
+
+The choice is one `localStorage` entry on your site, so repeat it in each browser and after you clear
+the site's data. Only these two links store it. Code that calls the HTTP API itself, such as your own
+like button, can check `localStorage.getItem('pagepulse') === 'ignore'`.
+
+### Missing pages
+
+Add `data-missing` to the script tag on your 404 page:
+
+```html
+<script defer src="https://stats.example.com/script.js" data-site="example.com" data-auto="false" data-missing></script>
+```
+
+A visit to that page is then no page view. The dashboard lists the missing address in **Missing
+pages**, with the website or the page of yours that linked to it. `data-auto="false"` keeps an older
+copy of the script, which browsers can cache for an hour, from counting a page view.
 
 ### Page id (slug)
 
@@ -326,6 +351,7 @@ Write requests must send an `Origin` header from the site's domain. Bodies are J
 | `POST /api/v1/views` | `{site, path, slug?, referrer?, utm_source?, utm_medium?, utm_campaign?, ref?}` | `{ok, id, views, likes}` |
 | `POST /api/v1/engagement` | `{site, id, engaged_ms, scroll_depth?}` | `204` |
 | `POST /api/v1/outbound` | `{site, id, destination}` (hostname or `github.com/owner/repo`) | `204` |
+| `POST /api/v1/missing` | `{site, path, referrer?}` (a visit to your 404 page) | `204` |
 | `POST /api/v1/likes` | `{site, slug?, path?, count?}` | `{ok, views, likes}` |
 | `GET /api/v1/stats` | `?site=&slug=` | `{site, slug, views, likes}` |
 | `GET /api/v1/stats/batch` | `?site=&slugs=a,b,c` (max 50) | `{site, stats: {slug: {views, likes}}}` |
@@ -413,7 +439,8 @@ short written notes (`insights`).
 
 The breakdown includes `visitor_views` (views with a daily visitor hash), `reading_views`
 and `completed_reads` on each row in `pages`, and up to 50 rows each for `journeys`,
-`exits` and `outbound`. The four cards page through five rows at a time. Choose **View data**
+`exits`, `outbound` and `missing`. `missing_hits` counts all visits to missing pages; both are empty
+while a filter is on. The cards page through five rows at a time. Choose **View data**
 to search, sort or export the ranked rows. The headline counts in `reader_totals` cover
 all filtered activity before the row limit. These reports expose no visitor identifiers.
 

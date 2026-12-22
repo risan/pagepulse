@@ -695,7 +695,7 @@ onBeforeUnmount(() => {
             </p>
             <div><RouterLink class="btn" :to="sitesLocation">Review site setup</RouterLink></div>
           </div>
-          <MissingPages v-if="noReportData && data?.missing.length" :data="data" />
+          <MissingPages v-if="noReportData && data?.missing.length" class="mt-3" :data="data" />
 
           <RouterView v-else v-slot="{ Component }">
             <component
