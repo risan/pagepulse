@@ -127,6 +127,82 @@ describe('GET /dashboard/api/breakdown', () => {
     await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
   });
 
+  it('uses only views with both time and depth to estimate reading completion', async () => {
+    await seed([
+      { engaged: 10_000, scroll: 90 },
+      { engaged: 9_999, scroll: 100 },
+      { engaged: 60_000, scroll: 89 },
+      { engaged: 20_000 },
+      { scroll: 100 },
+      { engaged: 0, scroll: 100 },
+      { hash: null },
+    ]);
+    const report = await breakdown('site=example.com&period=7d');
+    expect(report.pages[0]).toMatchObject({
+      views: 7, timed_views: 4, scroll_views: 5, reading_views: 3, completed_reads: 1,
+    });
+    expect(report.visitor_views).toBe(6);
+    expect(report.engagement.total).toBe(4);
+    expect(report.scroll.total).toBe(5);
+  });
+
+  it('sequences all site views before filtering, with no phantom exits, skipped steps or cross-day journeys', async () => {
+    const now = new Date('2026-12-20T12:00:00Z');
+    await seed([
+      { at: '2026-12-19 23:50:00', slug: 'yesterday' },
+      { at: '2026-12-20 00:01:00', slug: 'first' },
+      { at: '2026-12-20 10:00:00', slug: 'article', group: 'search' },
+      { at: '2026-12-20 10:00:00', slug: 'article', group: 'search' },
+      { at: '2026-12-20 10:00:01', slug: 'other', site: 'other.com' },
+      { at: '2026-12-20 10:00:02', slug: 'legacy', hash: null },
+      { at: '2026-12-20 10:00:03', slug: 'unrelated', type: 'like' },
+      { at: '2026-12-20 10:10:00', slug: 'middle', group: 'internal' },
+      { at: '2026-12-20 10:40:00', slug: 'last', group: 'search' },
+      { at: '2026-12-20 11:10:01', slug: 'alone', hash: 'b' },
+      { at: '2026-12-20 11:30:01', slug: 'recent' },
+    ]);
+    const report = (page: string | null, filters: BreakdownFilters = {}) =>
+      getBreakdown(env.DB, 'example.com', '7d', page, now, 0, filters);
+    const all = await report(null);
+    expect(all.journeys).toEqual([
+      { path: '/article/', next_path: '/middle/', transitions: 1 },
+      { path: '/middle/', next_path: '/last/', transitions: 1 },
+    ]);
+    expect(all.exits).toEqual([
+      { path: '/alone/', exits: 1 },
+      { path: '/first/', exits: 1 },
+      { path: '/last/', exits: 1 },
+    ]);
+    const filtered = await report('article', { channel: 'search' });
+    expect(filtered.journeys).toEqual([all.journeys[0]]);
+    expect(filtered.exits).toEqual([]);
+    const excluded = await report(null, { excludePage: 'middle' });
+    expect(excluded.journeys).toEqual([]);
+    expect(excluded.exits).toEqual(all.exits);
+  });
+
+  it('counts outbound clicks by originating page and source without changing other analytics', async () => {
+    const site = 'example.com';
+    const view = await post('/api/v1/views', { site, path: '/post/', referrer: 'https://google.com/' });
+    const { id } = await view.json<{ id: number }>();
+    const original = await breakdown('site=example.com&period=7d');
+    for (const destination of ['github.com/risan/demo', 'github.com/risan/demo', 'docs.example']) {
+      expect((await post('/api/v1/outbound', { site, id, destination })).status).toBe(204);
+    }
+
+    const report = await breakdown('site=example.com&period=7d');
+    expect(report.outbound).toEqual([
+      { slug: 'post', destination: 'github.com/risan/demo', clicks: 2 },
+      { slug: 'post', destination: 'docs.example', clicks: 1 },
+    ]);
+    expect(report.summary).toEqual(original.summary);
+    expect(report.pages).toEqual(original.pages);
+    expect(report.series).toEqual(original.series);
+    expect((await breakdown('site=example.com&period=7d&page=post&channel=search')).outbound).toEqual(report.outbound);
+    expect((await breakdown('site=example.com&period=7d&excludePage=post')).outbound).toEqual([]);
+    expect((await breakdown('site=example.com&period=7d&channel=direct')).outbound).toEqual([]);
+  });
+
   it('returns zeros, nulls, and a continuous empty series for a new site', async () => {
     const data = await breakdown('site=example.com&period=7d');
 
@@ -326,6 +402,8 @@ describe('GET /dashboard/api/breakdown', () => {
         visitors: 2,
         timed_views: 0,
         avg_engaged_seconds: null,
+        reading_views: 0,
+        completed_reads: 0,
         scroll_views: 0,
         avg_scroll_depth: null,
         likes: 0,
@@ -338,6 +416,8 @@ describe('GET /dashboard/api/breakdown', () => {
         visitors: 1,
         timed_views: 1,
         avg_engaged_seconds: 2,
+        reading_views: 0,
+        completed_reads: 0,
         scroll_views: 0,
         avg_scroll_depth: null,
         likes: 3,
@@ -795,6 +875,8 @@ describe('all-time and source filters', () => {
         visitors: 1,
         timed_views: 1,
         avg_engaged_seconds: 15,
+        reading_views: 1,
+        completed_reads: 1,
         scroll_views: 2,
         avg_scroll_depth: 85,
         likes: 0,
@@ -1618,7 +1700,7 @@ describe('breakdown cache', () => {
   it('puts a version in the cache key so a new JSON shape never meets an old entry', () => {
     const key = breakdownCacheKey(BASE, 'example.com', '7d', null);
 
-    expect(BREAKDOWN_CACHE_VERSION).toBe('v8');
+    expect(BREAKDOWN_CACHE_VERSION).toBe('v9');
     expect(new URL(key.url).pathname).toBe(`/dashboard/api/breakdown/cache/${BREAKDOWN_CACHE_VERSION}`);
   });
 

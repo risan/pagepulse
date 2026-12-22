@@ -1,20 +1,6 @@
-// Served as /script.js. Plain ES2017 with no build step, so it must not use backticks or
-// "${" (this file is a String.raw template literal). Comments live here, not in the served
-// script:
-// - flush(): visibilitychange-hidden and pagehide often fire together, so a beacon is sent only
-//   when the engaged time grew since the last one.
-// - pageview(): each call takes a sequence token; an older response that arrives after a newer
-//   SPA navigation must not set eventId.
-// - onNavigate(): runs on the next task so a router has swapped the <head> (and the slug meta
-//   tag) first, and catches everything so nothing throws into the host page's router.
-// - A prerendered page counts its view only when it is shown (prerenderingchange). Until then
-//   cfAnalytics.last stays pending, so a counter that awaits it shows up once the page is shown.
-//   A resolved null is only for pages that never track (localhost, webdriver, data-auto=false).
-// - flush(measureScroll): sentMs and sentScroll advance only when sendBeacon accepted the beacon,
-//   so a refused one is retried on the next flush. Scroll depth is sampled only after the page has
-//   been visible (never for unopened background tabs), on scroll/load, and on hide/unload—not on
-//   SPA navigation, where the router has already swapped the DOM for the new route.
-export const TRACKER_JS = String.raw`(function () {
+// Served as a standalone, minified /script.js. Never block the host page or its router.
+// Keep pending measurements with their own view across SPA navigations.
+(function () {
   try {
     var script = document.currentScript;
     if (!script) {
@@ -66,15 +52,12 @@ export const TRACKER_JS = String.raw`(function () {
       return (metaSlug() || location.pathname.replace(/^\/+|\/+$/g, '') || 'index').toLowerCase();
     };
 
-    var eventId = null;
+    var current = null;
     var engagedMs = 0;
-    var sentMs = 0;
     var visibleSince = null;
     var wasVisible = false;
     var maxScroll = null;
-    var sentScroll = null;
     var scrollTimer = null;
-    var sequence = 0;
 
     var startClock = function () {
       if (document.visibilityState === 'visible') {
@@ -112,6 +95,30 @@ export const TRACKER_JS = String.raw`(function () {
       }
     };
 
+    var send = function (path, payload) {
+      try {
+        if (navigator.sendBeacon) {
+          return navigator.sendBeacon(api + path, JSON.stringify(payload));
+        }
+
+        post(path, payload, true);
+        return true;
+      } catch (error) {
+        return false;
+      }
+    };
+
+    var report = function (view) {
+      if (view.id && view.pending) {
+        view.pending.id = view.id;
+        if (send('/api/v1/engagement', view.pending)) {
+          view.sentMs = view.pending.engaged_ms;
+          view.sentScroll = view.pending.scroll_depth === undefined ? -1 : view.pending.scroll_depth;
+          view.pending = null;
+        }
+      }
+    };
+
     var flush = function (measureScroll) {
       if (visibleSince !== null) {
         engagedMs += Date.now() - visibleSince;
@@ -127,18 +134,9 @@ export const TRACKER_JS = String.raw`(function () {
         updateScroll(true);
       }
 
-      var hasTime = engagedMs > sentMs;
-      var hasScroll = maxScroll !== null && (sentScroll === null || maxScroll > sentScroll);
-      if (eventId !== null && (hasTime || hasScroll) && navigator.sendBeacon) {
-        var payload = { site: site, id: eventId, engaged_ms: engagedMs };
-        if (maxScroll !== null) {
-          payload.scroll_depth = maxScroll;
-        }
-
-        if (navigator.sendBeacon(api + '/api/v1/engagement', JSON.stringify(payload))) {
-          sentMs = engagedMs;
-          sentScroll = maxScroll;
-        }
+      if (current && (engagedMs > current.sentMs || (maxScroll !== null && maxScroll > current.sentScroll))) {
+        current.pending = { site: site, engaged_ms: engagedMs, scroll_depth: maxScroll === null ? undefined : maxScroll };
+        report(current);
       }
     };
 
@@ -158,25 +156,24 @@ export const TRACKER_JS = String.raw`(function () {
         ref: params.get('ref') || undefined,
       };
       var slug = currentSlug();
-      var token = ++sequence;
-      lastPath = location.pathname;
-      referrer = location.href;
-      eventId = null;
-      engagedMs = 0;
-      sentMs = 0;
-      wasVisible = false;
-      maxScroll = null;
-      sentScroll = null;
-      if (scrollTimer !== null) {
-        clearTimeout(scrollTimer);
-        scrollTimer = null;
+      if (current) {
+        // The router may already have swapped the DOM, so do not sample the previous page here.
+        flush(false);
       }
 
+      var view = { sentMs: 0, sentScroll: -1 };
+      current = view;
+      lastPath = location.pathname;
+      referrer = location.href;
+      engagedMs = 0;
+      wasVisible = false;
+      maxScroll = null;
       startClock();
 
       var promise = post('/api/v1/views', body, true).then(function (data) {
-        if (token === sequence && data && data.id) {
-          eventId = data.id;
+        if (data && data.id) {
+          view.id = data.id;
+          report(view);
         }
 
         var detail = data ? { slug: slug, views: data.views, likes: data.likes } : null;
@@ -224,6 +221,40 @@ export const TRACKER_JS = String.raw`(function () {
       flush(true);
     });
 
+    var outbound = function (event) {
+      try {
+        if (!current || event.defaultPrevented || event.button !== (event.type === 'click' ? 0 : 1)) {
+          return;
+        }
+
+        var link = event.target.closest('a[href]');
+        if (!link || !/^https?:$/.test(link.protocol)) {
+          return;
+        }
+
+        var domain = link.hostname.replace(/^www\./, '');
+        if (!domain || domain === host.replace(/^www\./, '')) {
+          return;
+        }
+
+        var repo = domain === 'github.com' &&
+          !/^\/(account|auth|join|login|orgs|password_reset|sessions|settings|users)\//i.test(link.pathname) &&
+          link.pathname.match(/^\/[a-z0-9-]{1,39}\/[\w.-]{1,100}(?=\/|$)/i);
+        var destination = domain + (repo ? repo[0] : '');
+        window.cfAnalytics.last.then(function (data) {
+          if (data && data.id) {
+            send('/api/v1/outbound', { site: site, id: data.id, destination: destination });
+          }
+        });
+      } catch (error) {
+      }
+    };
+
+    if (script.getAttribute('data-outbound') !== 'false') {
+      document.addEventListener('click', outbound, { passive: true });
+      document.addEventListener('auxclick', outbound, { passive: true });
+    }
+
     if (script.getAttribute('data-auto') === 'false') {
       return;
     }
@@ -235,7 +266,6 @@ export const TRACKER_JS = String.raw`(function () {
             return;
           }
 
-          flush(false);
           pageview();
         } catch (error) {
         }
@@ -264,4 +294,3 @@ export const TRACKER_JS = String.raw`(function () {
   } catch (error) {
   }
 })();
-`;

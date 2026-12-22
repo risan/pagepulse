@@ -238,6 +238,23 @@ export async function recordLikeEvent(
   return stats.results[0] as { views: number; likes: number };
 }
 
+// Outbound events use path for the destination. Keep only the originating slug
+// and report dimensions, without copying visitor hashes or touching counters.
+export async function recordOutbound(
+  db: D1Database,
+  view: { site: string; id: number; visitorHash: string },
+  destination: string,
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO events (site, type, slug, path, referrer, source_group, country, city, browser, os, device)
+      SELECT site, 'outbound', slug, ?1, referrer, source_group, country, city, browser, os, device
+      FROM events WHERE id = ?2 AND site = ?3 AND visitor_hash = ?4 AND type = 'view'`,
+    )
+    .bind(destination, view.id, view.site, view.visitorHash)
+    .run();
+}
+
 export async function recordEngagement(
   db: D1Database,
   params: { site: string; id: number; visitorHash: string; engagedMs: number; scrollDepth?: number | null },
@@ -654,7 +671,7 @@ export async function getBreakdown(
   const comparedFilter = breakdownFilter(breakdownFilters, page ? 7 : 6);
   const liveFilter = breakdownFilter(breakdownFilters, 3);
   const currentPageClause = page ? ' AND slug = ?4' : '';
-  const currentTypeClause = sourceFiltersApplied ? " AND type = 'view'" : '';
+  const currentTypeClause = sourceFiltersApplied ? " AND type = 'view'" : " AND type IN ('view', 'like')";
   const currentWhere = `${inWindow}${currentPageClause}${currentTypeClause}${currentFilter.sql}`;
   const listedChannelWhere = breakdownFilters.channel === 'internal' ? '' : " AND source_group <> 'internal'";
   const views = `${currentWhere} AND type = 'view'`;
@@ -780,7 +797,36 @@ export async function getBreakdown(
     return `COALESCE(SUM(CASE WHEN scroll_depth IS NOT NULL AND scroll_depth >= ${min_depth}${upper} THEN 1 ELSE 0 END), 0) AS scroll_${index}`;
   });
 
+  // Sequence the whole site before filtering starting views. Otherwise a hidden
+  // intermediate page would invent a transition or turn the previous view into an exit.
+  const navigation = db
+    .prepare(`
+      WITH steps AS (
+        SELECT path, slug, created_at, (${cohortScope}) AS relevant,
+          LEAD(slug) OVER visitor AS next_slug, LEAD(path) OVER visitor AS next_path,
+          LEAD(created_at) OVER visitor AS next_time
+        FROM events WHERE ${inWindow} AND type = 'view' AND visitor_hash IS NOT NULL
+        WINDOW visitor AS (PARTITION BY visitor_hash, date(created_at) ORDER BY created_at, id)
+      ), journeys AS (
+        SELECT path, next_path, COUNT(*) AS n FROM steps
+        WHERE relevant AND next_slug <> slug AND next_slug IS NOT ?
+          AND next_time <= datetime(created_at, '+30 minutes')
+        GROUP BY path, next_path ORDER BY n DESC, path, next_path LIMIT ${PAGE_LIST_LIMIT}
+      ), exits AS (
+        SELECT path, NULL AS next_path, COUNT(*) AS n FROM steps
+        WHERE relevant AND created_at <= ? AND time(created_at) < '23:30:00'
+          AND (next_time IS NULL OR next_time > datetime(created_at, '+30 minutes'))
+        GROUP BY path ORDER BY n DESC, path LIMIT ${PAGE_LIST_LIMIT}
+      )
+      SELECT * FROM journeys UNION ALL SELECT * FROM exits`)
+    .bind(...currentParams, breakdownFilters.excludePage ?? null, sqlDateTime(new Date(now.getTime() - 30 * 60_000)));
+
   const queries = {
+    navigation,
+    outbound: current(`
+      SELECT slug, path AS destination, COUNT(*) AS clicks FROM events
+      WHERE ${cohortScope} AND type = 'outbound'
+      GROUP BY slug, path ORDER BY clicks DESC, slug, path LIMIT ${PAGE_LIST_LIMIT}`),
     totals: current(totalsSql),
     bounce: current(bounceSql),
     previousTotals: previousWindow(totalsSql),
@@ -807,7 +853,7 @@ export async function getBreakdown(
       ) WHERE page_rank = 1`),
     pages: compared(`
       SELECT cur.slug, cur.path, cur.views, cur.visitors, cur.timed_views, cur.avg_engaged_ms,
-        cur.scroll_views, cur.avg_scroll_depth, cur.likes,
+        cur.scroll_views, cur.avg_scroll_depth, cur.likes, cur.reading_views, cur.completed_reads,
         COALESCE(prev.views, 0) AS previous_views
       FROM (
         SELECT slug, MAX(path) AS path,
@@ -817,6 +863,8 @@ export async function getBreakdown(
           AVG(CASE WHEN type = 'view' AND engaged_ms > 0 THEN engaged_ms END) AS avg_engaged_ms,
           COALESCE(SUM(CASE WHEN type = 'view' AND scroll_depth IS NOT NULL THEN 1 ELSE 0 END), 0) AS scroll_views,
           AVG(CASE WHEN type = 'view' AND scroll_depth IS NOT NULL THEN scroll_depth END) AS avg_scroll_depth,
+          COUNT(CASE WHEN type = 'view' AND engaged_ms > 0 AND scroll_depth IS NOT NULL THEN 1 END) AS reading_views,
+          COUNT(CASE WHEN type = 'view' AND engaged_ms >= 10000 AND scroll_depth >= 90 THEN 1 END) AS completed_reads,
           COALESCE(SUM(CASE WHEN type = 'like' THEN value ELSE 0 END), 0) AS likes
         FROM events WHERE ${currentAll}
         GROUP BY slug ORDER BY views DESC, slug ASC LIMIT ${PAGE_LIST_LIMIT}
@@ -949,22 +997,22 @@ export async function getBreakdown(
     rows<SeriesBounceRow>('previousSeriesBounce'),
   );
 
-  const pageRows = (name: 'pages' | 'entryPages') =>
-    rows<{
-      slug: string;
-      path: string;
-      views: number;
-      visitors: number;
-      timed_views: number;
-      avg_engaged_ms: number | null;
-      scroll_views: number;
-      avg_scroll_depth: number | null;
-      likes: number;
-      previous_views: number;
-    }>(name).map(({ avg_engaged_ms, ...rest }) => ({ ...rest, avg_engaged_seconds: seconds(avg_engaged_ms) }));
+  const pageRows = <T extends PageBreakdown>(name: 'pages' | 'entryPages') =>
+    rows<Omit<T, 'avg_engaged_seconds'> & { avg_engaged_ms: number | null }>(name).map(
+      ({ avg_engaged_ms, ...rest }) => ({ ...rest, avg_engaged_seconds: seconds(avg_engaged_ms) }),
+    );
 
-  const pages = pageRows('pages');
-  const entryPages = pageRows('entryPages');
+  const pages = pageRows<Breakdown['pages'][number]>('pages');
+  const entryPages = pageRows<PageBreakdown>('entryPages');
+  const journeys: Breakdown['journeys'] = [];
+  const exits: Breakdown['exits'] = [];
+  for (const { path, next_path, n } of rows<{ path: string; next_path: string | null; n: number }>('navigation')) {
+    if (next_path === null) {
+      exits.push({ path, exits: n });
+    } else {
+      journeys.push({ path, next_path, transitions: n });
+    }
+  }
 
   const channels = rows<{
     channel: SourceGroup;
@@ -1028,6 +1076,10 @@ export async function getBreakdown(
     previous: toTotals(previousTotals, previousBounce),
     series: { granularity: window.granularity, points, previous: previousSeries },
     pages,
+    visitor_views: totals.hashed_views,
+    journeys,
+    exits,
+    outbound: rows<Breakdown['outbound'][number]>('outbound'),
     entry_pages: entryPages,
     channels,
     referrers: [...referrers.values()]

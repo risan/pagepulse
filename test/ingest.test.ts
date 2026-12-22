@@ -298,6 +298,27 @@ describe('POST /api/v1/engagement', () => {
     await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
   });
 
+  it('accepts outbound destinations only for the original view owner and discards identifying context', async () => {
+    const site = 'example.com';
+    const view = await post('/api/v1/views', { site, path: '/post/' });
+    const { id } = await view.json<{ id: number }>();
+    const route = '/api/v1/outbound';
+    const body = { site, id, destination: 'github.com/risan/demo' };
+    for (const destination of [null, 'example.com', 'www.example.com', 'docs.example/private', 'a.co?q=1',
+      'https://a.co', 'a.co#title', 'github.com/org/repo/issues', 'github.com/u/r?query']) {
+      expect((await post(route, { ...body, destination })).status).toBe(400);
+    }
+
+    expect((await post(route, body, { origin: 'https://other.example' })).status).toBe(403);
+    expect((await post(route, body, { ua: FIREFOX })).status).toBe(204);
+    expect((await post(route, { ...body, id: id + 1 })).status).toBe(204);
+    expect(await events()).toHaveLength(1);
+    expect((await post(route, body)).status).toBe(204);
+    const rows = await events();
+    expect(rows[1]).toMatchObject({ type: 'outbound', slug: 'post', path: body.destination, visitor_hash: null });
+    expect(await pageStat('post')).toEqual({ views: 1, likes: 0 });
+  });
+
   it('keeps the max engaged time, capped at 30 minutes, for the same visitor only (AC7)', async () => {
     const view = await post('/api/v1/views', { site: 'example.com', path: '/a' });
     const { id } = await view.json<{ id: number }>();

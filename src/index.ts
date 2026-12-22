@@ -32,12 +32,13 @@ import {
   insertSite,
   recordEngagement,
   recordLikeEvent,
+  recordOutbound,
   recordViewEvent,
   resolvePageSlug,
   type EventContext,
 } from './db';
 import { serveDashboardAsset } from './dashboard';
-import { TRACKER_JS } from './tracker';
+import { TRACKER_JS } from '../generated/dashboard-assets.generated';
 
 const MAX_ENGAGED_MS = 30 * 60 * 1000;
 const MAX_BATCH_SLUGS = 50;
@@ -199,7 +200,20 @@ async function handleLike(request: Request, env: Env, legacy: boolean): Promise<
   return publicJson({ ok: true, views: result.views, likes: result.likes });
 }
 
-async function handleEngagement(request: Request, env: Env): Promise<Response> {
+function outboundDestination(value: unknown, site: string): string | null {
+  if (typeof value !== 'string' || !value) {
+    return null;
+  }
+
+  const domain = normalizeDomain(value);
+  if (!domain || domain === site) {
+    return null;
+  }
+
+  return value === domain || /^github\.com\/[\w-]{1,39}\/[\w.-]{1,100}$/.test(value) ? value : null;
+}
+
+async function handleViewUpdate(request: Request, env: Env, kind: 'engagement' | 'outbound'): Promise<Response> {
   const ingest = await readIngest(request, env, env.EVENT_LIMITER, false);
   if (ingest instanceof Response) {
     return ingest;
@@ -210,15 +224,25 @@ async function handleEngagement(request: Request, env: Env): Promise<Response> {
     return publicJson({ error: 'Invalid id' }, 400);
   }
 
-  const engagedMs = Math.min(Math.max(0, Math.round(Number(ingest.body.engaged_ms)) || 0), MAX_ENGAGED_MS);
-  let scrollDepth: number | null = null;
-  if (typeof ingest.body.scroll_depth === 'number' && Number.isFinite(ingest.body.scroll_depth)) {
-    scrollDepth = Math.min(100, Math.max(0, Math.round(ingest.body.scroll_depth)));
+  const destination = kind === 'outbound' ? outboundDestination(ingest.body.destination, ingest.site.domain) : null;
+  if (kind === 'outbound' && !destination) {
+    return publicJson({ error: 'Invalid destination' }, 400);
   }
 
   const salt = await getDailySalt(env.DB, utcDay());
   const visitorHash = await hashVisitor(salt, ingest.site.id, ingest.ip, ingest.userAgent);
-  await recordEngagement(env.DB, { site: ingest.site.id, id, visitorHash, engagedMs, scrollDepth });
+  const view = { site: ingest.site.id, id, visitorHash };
+  if (destination) {
+    await recordOutbound(env.DB, view, destination);
+  } else {
+    const engagedMs = Math.min(Math.max(0, Math.round(Number(ingest.body.engaged_ms)) || 0), MAX_ENGAGED_MS);
+    let scrollDepth: number | null = null;
+    if (typeof ingest.body.scroll_depth === 'number' && Number.isFinite(ingest.body.scroll_depth)) {
+      scrollDepth = Math.min(100, Math.max(0, Math.round(ingest.body.scroll_depth)));
+    }
+
+    await recordEngagement(env.DB, { ...view, engagedMs, scrollDepth });
+  }
 
   // Always 204: the caller must not learn whether the id belonged to them.
   return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -293,7 +317,11 @@ async function routePublic(request: Request, env: Env, url: URL): Promise<Respon
   }
 
   if (method === 'POST' && pathname === '/api/v1/engagement') {
-    return handleEngagement(request, env);
+    return handleViewUpdate(request, env, 'engagement');
+  }
+
+  if (method === 'POST' && pathname === '/api/v1/outbound') {
+    return handleViewUpdate(request, env, 'outbound');
   }
 
   if (method === 'POST' && pathname === '/api/v1/likes') {

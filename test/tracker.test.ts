@@ -14,6 +14,7 @@ interface FakeOptions {
   search?: string;
   site?: string | null;
   auto?: string | null;
+  outbound?: string;
   webdriver?: boolean;
   slugMeta?: string | null;
   prerendering?: boolean;
@@ -61,6 +62,10 @@ function runTracker(source: string, options: FakeOptions = {}) {
       getAttribute: (name: string) => {
         if (name === 'data-site') {
           return options.site === undefined ? 'example.com' : options.site;
+        }
+
+        if (name === 'data-outbound') {
+          return options.outbound ?? null;
         }
 
         if (name === 'data-auto') {
@@ -145,9 +150,9 @@ function runTracker(source: string, options: FakeOptions = {}) {
     last: Promise<unknown>;
   };
 
-  const fire = (key: string) => {
+  const fire = (key: string, event?: unknown) => {
     for (const fn of listeners[key] ?? []) {
-      fn();
+      fn(event);
     }
   };
 
@@ -170,8 +175,8 @@ describe('GET /script.js (AC10)', () => {
     const body = await response.text();
     expect(() => new Function(body)).not.toThrow();
     expect(body).not.toContain('http://localhost');
-    // About 2 KB gzipped.
-    expect(body.length).toBeLessThan(7200);
+    expect(body).not.toMatch(/localStorage|sessionStorage|document\.cookie|indexedDB|setInterval/);
+    expect(body.length).toBeLessThan(5000);
   });
 
   it('does nothing outside a browser', async () => {
@@ -461,8 +466,79 @@ describe('tracker behavior (R6)', () => {
     expect(JSON.parse(tracker.beacons[0].body)).toMatchObject({ id: first.id, scroll_depth: 25 });
   });
 
+  it('reports a pending view once after a fast hide, even if a new route is active', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tracker = runTracker(await loadScript(), {
+      gate: (path) => path === '/blog/first/' ? gate : undefined,
+      scroll: { height: 2000, view: 500, top: 500 },
+    });
+    const pending = tracker.api.last;
+    vi.setSystemTime(Date.now() + 1200);
+    tracker.document.visibilityState = 'hidden';
+    tracker.fire('document:visibilitychange');
+    tracker.fire('window:pagehide');
+    tracker.location.pathname = '/next/';
+    const next = await tracker.api.pageview() as { id: number };
+    expect(tracker.beacons).toHaveLength(0);
+    release();
+    const first = await pending as { id: number };
+    expect(first.id).not.toBe(next.id);
+    expect(tracker.beacons.map(({ body }) => JSON.parse(body))).toEqual([
+      { site: 'example.com', id: first.id, engaged_ms: 1200, scroll_depth: 50 },
+    ]);
+  });
+
+  it('does no background posting and only reports external HTTP link activations', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const tracker = runTracker(await loadScript());
+    const { id } = await tracker.api.last as { id: number };
+    const click = (url: string, button = 0, defaultPrevented = false) => {
+      const type = button ? 'auxclick' : 'click';
+      tracker.fire('document:' + type, { type, button, defaultPrevented, target: { closest: () => new URL(url) } });
+    };
+    vi.setSystemTime(Date.now() + 60_000);
+    click('https://example.com/read');
+    click('http://www.example.com/read');
+    click('mailto:someone@example.com');
+    click('https://other.example/', 2);
+    click('https://other.example/', 0, true);
+    await nextTick();
+    expect(tracker.requests).toHaveLength(1);
+    expect(tracker.beacons).toHaveLength(0);
+
+    click('https://github.com/password_reset/test');
+    click('https://www.docs.example/private/abc?q=test#title');
+    click('https://github.com/risan/demo/issues/5?utm_source=test', 1);
+    await nextTick();
+    expect(tracker.beacons.map(({ url, body }) => [url, JSON.parse(body)])).toEqual([
+      [BASE + '/api/v1/outbound', { site: 'example.com', id, destination: 'github.com' }],
+      [BASE + '/api/v1/outbound', { site: 'example.com', id, destination: 'docs.example' }],
+      [BASE + '/api/v1/outbound', { site: 'example.com', id, destination: 'github.com/risan/demo' }],
+    ]);
+    tracker.document.visibilityState = 'hidden';
+    tracker.fire('document:visibilitychange');
+    tracker.fire('window:pagehide');
+    expect(tracker.beacons).toHaveLength(4);
+    expect(tracker.requests).toHaveLength(1);
+  });
+
+  it('honors the outbound opt-out without disabling views', async () => {
+    const tracker = runTracker(await loadScript(), { outbound: 'false' });
+    await tracker.api.last;
+    tracker.fire('document:click', {
+      type: 'click', button: 0, target: { closest: () => new URL('https://docs.example/') },
+    });
+    await nextTick();
+    expect(tracker.requests).toHaveLength(1);
+    expect(tracker.beacons).toHaveLength(0);
+  });
+
   it('does not send scroll_depth for a tab that was never visible', async () => {
-    const tracker = runTracker(await loadScript(), { scroll: { height: 400, view: 500, top: 0 } });
+    const tracker = runTracker(await loadScript(), { auto: 'false', scroll: { height: 400, view: 500, top: 0 } });
     tracker.document.visibilityState = 'hidden';
     await tracker.api.pageview();
     tracker.fire('window:pagehide');

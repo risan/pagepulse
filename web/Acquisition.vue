@@ -509,7 +509,8 @@ function rowViews(row: { views: number }): number {
               :tabindex="sourceMode === 'referrers' ? 0 : -1"
               @click="setSourceMode('referrers')"
             >
-              Websites &amp; apps
+              <span class="referrer-label">Websites &amp; apps</span>
+              <span class="referrer-label-short">Referrers</span>
             </button>
             <button
               id="source-tab-campaigns"
@@ -632,9 +633,16 @@ function rowViews(row: { views: number }): number {
 }
 
 .acquisition-list-heading {
-  display: grid;
-  gap: 0.5rem;
+  container-type: inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
   min-width: 0;
+}
+
+.referrer-label-short {
+  display: none;
 }
 
 .acquisition-value {
@@ -682,14 +690,43 @@ function rowViews(row: { views: number }): number {
   .acquisition-card {
     gap: 0.55rem;
   }
+}
 
-  .acquisition-list-heading {
-    gap: 0.4rem;
+@media (max-width: 345px) {
+  .acquisition-card {
+    padding-inline: 8px;
   }
 
+  .acquisition-list-heading {
+    column-gap: 6px;
+  }
+
+  .acquisition-list-heading .section-title {
+    gap: 4px;
+  }
+}
+
+@container (width < 385px) {
   .tab {
-    padding-inline: clamp(2px, 1.5vw, 6px);
-    font-size: clamp(11px, 3.3vw, 13px);
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+}
+
+@container (width < 350px) {
+  .referrer-label {
+    display: none;
+  }
+
+  .referrer-label-short {
+    display: inline;
+  }
+}
+
+@container (width < 310px) {
+  .tab {
+    padding-inline: 2px;
+    font-size: 11px;
   }
 }
 </style>
