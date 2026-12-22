@@ -48,6 +48,9 @@ async function load(): Promise<void> {
   ready.value = false;
   await lastChange;
   await props.onChanged();
+  // An edit from before this read would hide what the server has.
+  editedName.value = undefined;
+  editedPopular.value = undefined;
   ready.value = true;
 }
 
