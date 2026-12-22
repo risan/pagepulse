@@ -104,6 +104,7 @@ const flagAssets = import.meta.glob<string>('../node_modules/country-flag-emoji-
 });
 
 onMounted(async () => {
+  window.addEventListener('keydown', dismissTooltipOnEscape);
   try {
     const [{ default: world }, { feature }, { geoOrthographic, geoPath, geoCentroid }] = await Promise.all([
       import('world-atlas/countries-110m.json'),
@@ -290,6 +291,31 @@ function showCityTooltip() {
   cityTooltipOpen.value = true;
 }
 
+function handleMarkerHover(event: PointerEvent) {
+  if (drag || event.pointerType === 'touch') {
+    return;
+  }
+
+  if (event.type === 'pointerenter') {
+    showCityTooltip();
+  } else {
+    cityTooltipOpen.value = false;
+  }
+}
+
+function dismissTooltipOnEscape(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    cityTooltipOpen.value = false;
+    mapTooltipShape.value = null;
+  }
+}
+
+function endCityPreview(key: string) {
+  if (selected.value === key) {
+    cityTooltipOpen.value = false;
+  }
+}
+
 function stopMotion() {
   cancelAnimationFrame(animation);
   rotating.value = false;
@@ -404,6 +430,7 @@ function changeZoom(factor: number) {
 
 watch(locatedRows, resetGlobe, { immediate: true });
 onUnmounted(() => {
+  window.removeEventListener('keydown', dismissTooltipOnEscape);
   selected.value = undefined;
   stopMotion();
 });
@@ -747,7 +774,7 @@ function categoryLabel(key: GroupKey, name: string): string {
               mapTooltipShape = null;
             "
             @keydown="handleMapKeydown"
-            @keydown.esc="cityTooltipOpen = false"
+            @click="cityTooltipOpen = false"
           >
             <defs>
               <clipPath id="globe-horizon"><circle cx="200" cy="200" r="196" /></clipPath>
@@ -784,9 +811,9 @@ function categoryLabel(key: GroupKey, name: string): string {
               cy="200"
               r="12"
               fill="transparent"
-              @pointerenter="showCityTooltip"
-              @pointerleave="cityTooltipOpen = false"
-              @click.stop="showCityTooltip"
+              @pointerenter="handleMarkerHover"
+              @pointerleave="handleMarkerHover"
+              @click.stop="cityTooltipOpen = !cityTooltipOpen"
             />
           </svg>
           <div v-else class="map-loading" role="status">
@@ -863,7 +890,7 @@ function categoryLabel(key: GroupKey, name: string): string {
         title="Top cities"
         kind="city"
         @preview="previewCity"
-        @preview-end="cityTooltipOpen = false"
+        @preview-end="endCityPreview"
         :icon="MapPinIcon"
         :rows="cityRows"
         :total-views="data.summary.views"

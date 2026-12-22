@@ -29,7 +29,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   preview: [code: string];
-  previewEnd: [];
+  previewEnd: [code: string];
   filter: [patch: Record<string, string | null>];
 }>();
 
@@ -53,6 +53,28 @@ const pageOffset = computed(() => pageIndex.value * pageSize.value);
 watch(rowKeys, () => {
   pageIndex.value = 0;
 });
+
+function handleRowFocus(event: FocusEvent, key: string) {
+  if (
+    event.currentTarget instanceof Element &&
+    event.relatedTarget instanceof Node &&
+    event.currentTarget.contains(event.relatedTarget)
+  ) {
+    return;
+  }
+
+  if (event.type === 'focusin') {
+    emit('preview', key);
+  } else {
+    emit('previewEnd', key);
+  }
+}
+
+function leaveRow(event: PointerEvent, key: string) {
+  if (event.pointerType !== 'touch') {
+    emit('previewEnd', key);
+  }
+}
 
 function formatNumber(value: number): string {
   return numberFormatter.format(value);
@@ -124,10 +146,9 @@ function rowRank(index: number): string {
             :key="row.key"
             class="audience-table-row"
             @pointerenter="emit('preview', row.value)"
-            @focusin="emit('preview', row.value)"
-            @pointerleave="emit('previewEnd')"
-            @focusout="emit('previewEnd')"
-            @keydown.esc="emit('previewEnd')"
+            @focusin="handleRowFocus($event, row.value)"
+            @pointerleave="leaveRow($event, row.value)"
+            @focusout="handleRowFocus($event, row.value)"
             :style="{ '--row-width': rowWidth(row.views) }"
           >
             <th scope="row" class="audience-row-name-cell">
