@@ -426,7 +426,8 @@ export function parsePageParam(raw: string | null): PageParam | null {
     return null;
   }
 
-  const trimmed = raw.trim();
+  const pasted = raw.trimStart();
+  const trimmed = pasted.trim();
   if (!trimmed) {
     return null;
   }
@@ -436,10 +437,10 @@ export function parsePageParam(raw: string | null): PageParam | null {
     return exact && exact === sanitizeSlug(exact) ? { slug: exact, path: null } : null;
   }
 
-  let path = trimmed.startsWith('/') ? raw : null;
+  let path = trimmed.startsWith('/') ? pasted : null;
   if (/^https?:\/\//i.test(trimmed)) {
     try {
-      path = new URL(raw).pathname;
+      path = new URL(pasted).pathname;
     } catch {
       return null;
     }

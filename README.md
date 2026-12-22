@@ -55,20 +55,21 @@ within that time may return the cached snapshot. The response includes its creat
 2. Name it `cf-analytics`. Pick the location closest to most of your visitors.
 3. Open the database's **Console** tab and run the SQL:
    - **New install**: paste [`schema.sql`](./schema.sql) and click **Execute**.
-   - **Upgrading from v1**: paste [`migrations/0002_v2.sql`](./migrations/0002_v2.sql), then
-     [`migrations/0003_scroll_and_slug_index.sql`](./migrations/0003_scroll_and_slug_index.sql), then
-     [`migrations/0004_sites.sql`](./migrations/0004_sites.sql), and click **Execute**. Run each
-     **once**, **before** deploying. A second run fails with "duplicate column name", because SQLite
-     cannot skip a column that already exists.
-   - **Upgrading from v2**: paste [`migrations/0003_scroll_and_slug_index.sql`](./migrations/0003_scroll_and_slug_index.sql)
-     and click **Execute** **once**, **before** deploying. It adds the `scroll_depth` column and
-   - **Upgrading from a version before December 23, 2026**: paste
-     [`migrations/0004_sites.sql`](./migrations/0004_sites.sql) and click **Execute** **once**,
-     **before** deploying. It adds the columns for the public list and for removed sites.
+   - **Upgrading**: run the files that your database does not have yet, in this order. Paste one,
+     click **Execute** **once**, and do this **before** deploying. `PRAGMA table_info(events)` and
+     `PRAGMA table_info(sites)` list the columns you have. A second run fails with "duplicate column
+     name", because SQLite cannot skip a column that already exists.
+     1. [`migrations/0002_v2.sql`](./migrations/0002_v2.sql), when `events` has no `visitor_hash`.
+     2. [`migrations/0003_scroll_and_slug_index.sql`](./migrations/0003_scroll_and_slug_index.sql),
+        when `events` has no `scroll_depth`. It also adds the `idx_events_site_slug_time` index for
+        single-page breakdowns.
+     3. [`migrations/0004_sites.sql`](./migrations/0004_sites.sql), when `sites` has no `removed_at`.
+        It adds the columns for the public list and for removed sites.
 
-     Page ids now keep symbols such as `.`, `+` and `@`, so a page like `/v1.2/` moves from the
-     counter `v12` to a new one, `v1.2`. This query lists the page ids that may change, with every
-     address they counted. No rows means there is nothing to do:
+     Before the third file, page ids lost symbols such as `.`, `+` and `@`. They now keep them, so a
+     page like `/v1.2/` moves from the counter `v12` to a new one, `v1.2`. This query lists the page
+     ids that may change, with every address they counted. A page id that you set yourself with such
+     a symbol may be missing from it, so check those by hand:
 
      ```sql
      SELECT site, slug, GROUP_CONCAT(DISTINCT path) AS paths, COUNT(*) AS events FROM events
@@ -76,11 +77,10 @@ within that time may return the cached snapshot. The response includes its creat
      GROUP BY site, slug HAVING MAX(path GLOB '*[^a-zA-Z0-9_/%-]*') = 1;
      ```
 
-     If a listed id has only one address and that address gets a new id, you can keep its count:
-     right after deploying, change its `slug` in `events` and `page_stats`, adding the numbers
-     together if the new id already has a row. Rolling back needs the reverse. Leave an id that
-     several pages shared, and one you set yourself without a symbol. An id that you set yourself
-     with a symbol may be missing from this list; check those by hand.
+     If every address behind an id gets the same new id, you can keep its count. A few minutes
+     after deploying, move the id's rows in `events` and `page_stats` to the new id in one
+     transaction, adding the numbers together if the new id already has a row. Rolling back needs
+     the reverse. Leave an id that several pages shared, and one you set yourself without a symbol.
 
 Put the database ID in `wrangler.jsonc` (`d1_databases[0].database_id`).
 
@@ -155,8 +155,8 @@ that had no views for more than 48 hours. The gear icon opens the site's setting
 - **Remove site**: stops counting and hides the reports. The data stays in the database, and adding
   the domain again brings everything back.
 
-> After removing a site, do not roll back to a version from before December 23, 2026: that version
-> does not know removed sites and would start counting them again.
+> After removing a site, do not roll back to a version without `migrations/0004_sites.sql`: it does
+> not know removed sites and would start counting them again.
 
 The Worker accepts page views for a site only from pages on that domain (with or without
 `www.`). Subdomains are separate sites.
@@ -336,7 +336,7 @@ Percent-encode a `slug` in a query string: a raw `+` there means a space.
 
 `/api/v1/popular` returns the pages with the most views, by the permanent counters, for sites that
 switched on the public list; other sites answer `403`. `prefix` keeps only page ids that start with
-it, for example `blog/`. The list is up to 10 minutes old. Switching it off works at once.
+it, for example `blog/`; a slash at the start does not matter. The list is up to 10 minutes old. Switching it off works at once.
 
 `POST /api/views`, `POST /api/likes`, and `GET /api/stats` are older names for the same
 routes. They will be removed once every site uses `/script.js`. `POST /api/v1/event` also
@@ -345,7 +345,8 @@ so send browser page views to `/api/v1/views`.
 
 Dashboard API (Cloudflare Access only): `GET /dashboard/api/breakdown?site=&period=&tz=`,
 `GET /dashboard/api/live?site=` (visitors in the last 5 minutes, with the breakdown's filters),
-`GET /dashboard/api/sites`, `POST /dashboard/api/sites`, `GET /dashboard/api/me`. Periods are
+`GET /dashboard/api/sites`, `GET /dashboard/api/sites/activity`, `POST`, `PATCH` and `DELETE
+/dashboard/api/sites`, `GET /dashboard/api/me`. Periods are
 `24h`, `7d`, `30d`, `90d`, `12mo`, `custom` and `all`. Recent periods compare with the period of the same
 length before them. `all` returns monthly buckets from the first retained event through the current
 month, with no comparison (`previous` totals are zero and `series.previous` is empty).

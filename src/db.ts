@@ -1,4 +1,4 @@
-import type { ReportDates } from './report-dates';
+import { DAY_MS, type ReportDates } from './report-dates';
 import type {
   Breakdown,
   BreakdownFilters,
@@ -40,13 +40,17 @@ export async function getRegisteredSites(db: D1Database): Promise<Site[]> {
 
 /**
  * Adds a site, or brings back a removed one with its old id, so its reports and counters return.
- * Returns null when the id or the domain is already taken.
+ * Returns null when the domain is already taken. Each statement checks that itself, so two requests
+ * at the same time cannot leave two rows for one domain.
  */
 export async function insertSite(db: D1Database, domain: string, name: string): Promise<Site | null> {
+  // A row added by hand can hold the domain with "www.".
+  const sameDomain = "domain IN (?1, 'www.' || ?1)";
   const restored = await db
     .prepare(
       `UPDATE sites SET removed_at = NULL, popular = 0, name = CASE WHEN ?2 = '' THEN name ELSE ?2 END
-      WHERE (id = ?1 OR domain = ?1) AND removed_at IS NOT NULL
+      WHERE id = (SELECT id FROM sites WHERE ${sameDomain} AND removed_at IS NOT NULL ORDER BY created_at LIMIT 1)
+        AND NOT EXISTS (SELECT 1 FROM sites WHERE ${sameDomain} AND removed_at IS NULL)
       RETURNING ${SITE_COLUMNS}`,
     )
     .bind(domain, name)
@@ -55,14 +59,11 @@ export async function insertSite(db: D1Database, domain: string, name: string): 
     return restored;
   }
 
-  const existing = await findSite(db, domain);
-  if (existing) {
-    return null;
-  }
-
   return await db
     .prepare(
-      `INSERT OR IGNORE INTO sites (id, name, domain, created_at) VALUES (?1, ?2, ?1, datetime('now'))
+      `INSERT INTO sites (id, name, domain, created_at)
+      SELECT ?1, ?2, ?1, datetime('now')
+      WHERE NOT EXISTS (SELECT 1 FROM sites WHERE id = ?1 OR ${sameDomain})
       RETURNING ${SITE_COLUMNS}`,
     )
     .bind(domain, name || domain)
@@ -76,12 +77,19 @@ export async function findSite(db: D1Database, site: string): Promise<Site | nul
     .first<Site>();
 }
 
-export async function updateSite(db: D1Database, id: string, name: string, popular: boolean): Promise<Site | null> {
+/** Null leaves a value as it is, so an old dashboard tab cannot bring back a setting it did not change. */
+export async function updateSite(
+  db: D1Database,
+  id: string,
+  name: string | null,
+  popular: boolean | null,
+): Promise<Site | null> {
   return await db
     .prepare(
-      `UPDATE sites SET name = ?2, popular = ?3 WHERE id = ?1 AND removed_at IS NULL RETURNING ${SITE_COLUMNS}`,
+      `UPDATE sites SET name = COALESCE(?2, name), popular = COALESCE(?3, popular)
+      WHERE id = ?1 AND removed_at IS NULL RETURNING ${SITE_COLUMNS}`,
     )
-    .bind(id, name, popular ? 1 : 0)
+    .bind(id, name, popular === null ? null : Number(popular))
     .first<Site>();
 }
 
@@ -93,20 +101,23 @@ export async function removeSite(db: D1Database, id: string): Promise<void> {
     .run();
 }
 
-export async function getSiteActivity(db: D1Database): Promise<SiteActivity[]> {
+export async function getSiteActivity(db: D1Database, now: Date = new Date()): Promise<SiteActivity[]> {
   const { results } = await db
     .prepare(
       `SELECT id,
-        (SELECT created_at FROM events WHERE site = sites.id AND type = 'view' ORDER BY created_at DESC LIMIT 1)
-          AS last_view,
+        (SELECT created_at FROM events
+          WHERE site = sites.id AND type = 'view' AND created_at < ?1
+          ORDER BY created_at DESC LIMIT 1) AS last_view,
         (SELECT COUNT(*) FROM events
-          WHERE site = sites.id AND type = 'view' AND created_at >= datetime('now', '-24 hours')) AS views_24h
+          WHERE site = sites.id AND type = 'view' AND created_at >= ?2 AND created_at < ?1) AS views_24h
       FROM sites WHERE removed_at IS NULL`,
     )
+    .bind(sqlDateTime(nextSecond(now)), sqlDateTime(new Date(now.getTime() - DAY_MS)))
     .all<SiteActivity>();
   return results;
 }
 
+/** `prefix` has no leading slash; one in a stored page id is ignored. */
 export async function getPopularPages(
   db: D1Database,
   site: string,
@@ -115,7 +126,11 @@ export async function getPopularPages(
 ): Promise<{ slug: string; views: number; likes: number }[]> {
   const { results } = await db
     .prepare(
-      `SELECT slug, views, likes FROM page_stats WHERE site = ?1 AND substr(slug, 1, length(?2)) = ?2
+      // Page ids hold only ASCII below DEL, so these ranges are exact prefixes that the index can use.
+      `SELECT slug, views, likes FROM page_stats
+      WHERE site = ?1 AND (
+        (slug >= ?2 AND slug < ?2 || char(127)) OR (slug >= '/' || ?2 AND slug < '/' || ?2 || char(127))
+      )
       ORDER BY views DESC, likes DESC, slug ASC LIMIT ?3`,
     )
     .bind(site, prefix, limit)

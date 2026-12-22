@@ -1,6 +1,6 @@
 import type { LocationQuery, LocationQueryRaw } from 'vue-router';
 import { DAY_MS, localDate, dateRangeError, maxBack } from '../src/report-dates';
-import type { Breakdown, Period } from '../src/types';
+import type { Breakdown, Period, SiteActivity } from '../src/types';
 
 const PERIODS: Period[] = ['24h', '7d', '30d', '90d', '12mo', 'all', 'custom'];
 export const BREAKDOWN_FILTER_KEYS = [
@@ -141,6 +141,27 @@ export function elapsedLabel(milliseconds: number): string {
 
   const hours = Math.floor(minutes / 60);
   return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
+}
+
+const SILENT_MS = 48 * 60 * 60 * 1000;
+
+/** Without an entry the views are unknown, which is not the same as a site without views. */
+export function siteViews(seen: SiteActivity | undefined, now: number) {
+  if (!seen) {
+    return { lastView: null, views24h: null, label: '—', silent: false };
+  }
+
+  if (!seen.last_view) {
+    return { lastView: null, views24h: 0, label: 'No views yet', silent: false };
+  }
+
+  const lastView = Date.parse(seen.last_view.replace(' ', 'T') + 'Z');
+  return {
+    lastView,
+    views24h: seen.views_24h,
+    label: elapsedLabel(now - lastView),
+    silent: now - lastView > SILENT_MS,
+  };
 }
 
 export function buildLiveUrl(query: DashboardQuery | LocationQuery): string {

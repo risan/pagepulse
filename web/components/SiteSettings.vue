@@ -4,8 +4,13 @@ import { api } from '../api';
 import type { Site } from '../../src/types';
 import ReportDialog from './ReportDialog.vue';
 
-const props = defineProps<{ site: Site }>();
-const emit = defineEmits<{ close: []; updated: [site: Site]; removed: [siteId: string] }>();
+const props = defineProps<{
+  site: Site;
+  // Listeners as props: Vue drops events of a closed dialog, and the change is already saved by then.
+  onUpdated: (site: Site) => void;
+  onRemoved: (siteId: string) => void;
+}>();
+const emit = defineEmits<{ close: [] }>();
 const name = ref(props.site.name);
 const popular = ref(props.site.popular === 1);
 const removing = ref(false);
@@ -36,16 +41,26 @@ async function send<T>(method: string, body: object): Promise<T | null> {
 }
 
 async function save() {
-  const result = await send<{ site: Site }>('PATCH', { name: name.value, popular: popular.value });
+  // Only what changed here: another tab may have changed the rest since.
+  const changes = {
+    name: name.value === props.site.name ? undefined : name.value,
+    popular: popular.value === (props.site.popular === 1) ? undefined : popular.value,
+  };
+  if (changes.name === undefined && changes.popular === undefined) {
+    emit('close');
+    return;
+  }
+
+  const result = await send<{ site: Site }>('PATCH', changes);
   if (result) {
-    emit('updated', result.site);
+    props.onUpdated(result.site);
     emit('close');
   }
 }
 
 async function remove() {
   if (await send('DELETE', { domain: typedDomain.value })) {
-    emit('removed', props.site.id);
+    props.onRemoved(props.site.id);
     emit('close');
   }
 }
@@ -82,7 +97,11 @@ async function remove() {
         Type {{ site.domain }} to confirm
         <input v-model.trim="typedDomain" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" />
       </label>
-      <button class="btn remove" type="submit" :disabled="busy || typedDomain.toLowerCase() !== site.domain">
+      <button
+        class="btn remove"
+        type="submit"
+        :disabled="busy || typedDomain.toLowerCase() !== site.domain.toLowerCase()"
+      >
         Remove site
       </button>
     </form>

@@ -279,8 +279,17 @@ describe('changing sites', () => {
     expect(await response.json()).toMatchObject({ site: { id: 'example.com', name: 'My blog', popular: 1 } });
 
     expect((await send('PATCH', { id: 'example.com', name: '  ', popular: true })).status).toBe(400);
-    expect((await send('PATCH', { id: 'example.com', name: 'x' })).status).toBe(400);
+    expect((await send('PATCH', { id: 'example.com', popular: 'yes' })).status).toBe(400);
     expect((await send('PATCH', { id: 'nope.com', name: 'x', popular: false })).status).toBe(404);
+  });
+
+  it('changes only what is sent, so a rename from an old tab never publishes the list again', async () => {
+    await send('PATCH', { id: 'example.com', popular: true });
+    await send('PATCH', { id: 'example.com', popular: false });
+    const renamed = await send('PATCH', { id: 'example.com', name: 'New name' });
+    expect(await renamed.json()).toMatchObject({ site: { name: 'New name', popular: 0 } });
+    const listed = await send('PATCH', { id: 'example.com', popular: true });
+    expect(await listed.json()).toMatchObject({ site: { name: 'New name', popular: 1 } });
   });
 
   it('changes nothing without Access or from another origin', async () => {
@@ -316,6 +325,8 @@ describe('changing sites', () => {
     expect(added.status).toBe(201);
     expect(await added.json()).toMatchObject({ site: { id: 'example.com', name: 'My blog', popular: 0 } });
     expect(await (await call(get('/api/v1/stats?site=example.com&slug=post'))).json()).toMatchObject({ views: 1 });
+    const restored = await call(get('/dashboard/api/breakdown?site=example.com&period=30d'), devAccess());
+    expect(await restored.json()).toMatchObject({ summary: { views: 1 }, pages: [{ slug: 'post' }] });
   });
 
   it('keeps the id of a removed site whose id is not its domain', async () => {
@@ -325,15 +336,43 @@ describe('changing sites', () => {
     expect((await call(addSite({ domain: 'old.com' }), devAccess())).status).toBe(409);
   });
 
+  it('restores by domain only, one site for each domain', async () => {
+    await env.DB.prepare(
+      `INSERT INTO sites (id, name, domain, created_at, removed_at) VALUES
+      ('moved.com', 'Moved', 'other.com', '2026-01-01', '2026-02-01'),
+      ('twin-a', 'Twin A', 'www.twin.com', '2026-01-01', '2026-02-01'),
+      ('twin-b', 'Twin B', 'twin.com', '2026-01-02', '2026-02-01')`
+    ).run();
+
+    expect((await call(addSite({ domain: 'moved.com' }), devAccess())).status).toBe(409);
+    const answers = await Promise.all(
+      Array.from({ length: 4 }, () => call(addSite({ domain: 'twin.com' }), devAccess()))
+    );
+    expect(answers.map(({ status }) => status).sort()).toEqual([201, 409, 409, 409]);
+    expect((await siteIds()).sort()).toEqual(['example.com', 'old-id', 'twin-a']);
+  });
+
+  it('needs the stored domain typed, also when it is no normal domain', async () => {
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('odd', 'Odd', 'My_Site.xn--p1ai')").run();
+    for (const domain of [undefined, null, '', 'nonsense', 'example.com']) {
+      expect((await send('DELETE', { id: 'odd', domain })).status, String(domain)).toBe(400);
+    }
+
+    expect((await send('DELETE', { id: 'odd', domain: ' my_site.xn--p1ai ' })).status).toBe(200);
+  });
+
   it('reports the last view and the views of 24 hours for each site', async () => {
     await view(2 * HOUR);
     await view(23 * HOUR);
     await view(25 * HOUR);
     await view(HOUR, 'example.com', 'like');
     await view(HOUR, 'old-id', 'like');
+    await view(-48 * HOUR);
+    await view(-48 * HOUR, 'old-id');
 
     const response = await call(get('/dashboard/api/sites/activity'), devAccess());
     const { activity } = await response.json<{ activity: { id: string; last_view: string | null; views_24h: number }[] }>();
+    activity.sort((a, b) => a.id.localeCompare(b.id));
     expect(activity).toEqual([
       { id: 'example.com', last_view: expect.any(String), views_24h: 2 },
       { id: 'old-id', last_view: null, views_24h: 0 },
@@ -353,7 +392,7 @@ describe('changing sites', () => {
 
     beforeEach(async () => {
       await caches.default.delete(
-        new Request(`${BASE}/dashboard/api/popular/cache/v1?site=example.com&limit=10&prefix=`)
+        new Request(`${BASE}/dashboard/api/popular/cache/v1?site=example.com&prefix=`)
       );
       await env.DB.prepare(
         `INSERT INTO page_stats (site, slug, views, likes) VALUES
@@ -363,7 +402,9 @@ describe('changing sites', () => {
     });
 
     it('is off until the owner switches it on', async () => {
-      expect((await popular()).status).toBe(403);
+      const refused = await popular();
+      expect(refused.status).toBe(403);
+      expect(refused.headers.get('Cache-Control')).toBe('no-store');
       await setPopular(true);
       const { status, headers, body } = await popular();
       expect(status).toBe(200);
@@ -385,8 +426,22 @@ describe('changing sites', () => {
       expect(await slugs('&prefix=/posts/')).toEqual(['posts/axb', 'posts/c', 'posts/a_b']);
       expect(await slugs('&prefix=posts/a_')).toEqual(['posts/a_b']);
       expect(await slugs('&limit=1')).toEqual(['index']);
-      expect(await slugs('&limit=1000')).toHaveLength(4);
       expect(await slugs('&limit=-3')).toHaveLength(1);
+      expect(await slugs('&limit=abc')).toHaveLength(4);
+    });
+
+    it('returns 10 pages by default and 100 at most, and finds ids that start with a slash', async () => {
+      await setPopular(true);
+      await env.DB.prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 120)
+        INSERT INTO page_stats (site, slug, views) SELECT 'example.com', '/many/' || i, i FROM n`
+      ).run();
+
+      expect(await slugs('&prefix=many/')).toHaveLength(10);
+      expect(await slugs('&prefix=/many/&limit=1000')).toHaveLength(100);
+      expect(await slugs('&prefix=/many/120')).toEqual(['/many/120']);
+      expect(await slugs('&prefix=man')).toHaveLength(10);
+      expect(await slugs('&prefix=zz')).toEqual([]);
     });
 
     it('caches the list, but never past switching it off or removing the site', async () => {

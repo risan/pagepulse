@@ -98,7 +98,9 @@ Slice 5, email (migration 0005)
   removed site again, so a rollback after a removal must keep this rule. (agent)
 - The popular list reads the site row on every request and caches only the result, for 10 minutes,
   inside the Worker. The response itself is `no-store`. The cache key holds only the site
-  ID, the limited count and the cleaned prefix. The prefix is compared with `substr`, not `LIKE`.
+  ID and the cleaned prefix: 100 pages are kept and cut to the limit. The prefix is a range on the
+  page ID, so the index limits what an unknown caller can make the database read, and each address
+  has the rate limit of the write routes. A leading slash is ignored on both sides.
 - Site activity (AC10) is its own request, made only by the Sites page. Per site it reads the newest
   view and the last 24 hours through `idx_events_site_time`. A site that only gets other events would
   read more; at this traffic an extra index costs more writes than it saves.

@@ -311,7 +311,13 @@ async function handleBatchStats(url: URL, env: Env): Promise<Response> {
  * The most viewed pages of a site that switched the list on. The setting is read on every request, so
  * switching it off works at once; only the list itself is cached.
  */
-async function handlePopular(url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
+async function handlePopular(request: Request, url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
+  // Any new prefix reads the database, so one address may not ask without end.
+  const { success } = await env.EVENT_LIMITER.limit({ key: `popular:${clientIp(request)}` });
+  if (!success) {
+    return publicJson({ error: 'Rate limit exceeded' }, 429);
+  }
+
   const site = await siteFromQuery(url, env, false);
   if (site instanceof Response) {
     return site;
@@ -321,24 +327,23 @@ async function handlePopular(url: URL, env: Env, ctx: ExecutionContext): Promise
     return publicJson({ error: 'The list of popular pages is off for this site' }, 403);
   }
 
-  const limit = Math.min(Math.max(1, Math.trunc(Number(url.searchParams.get('limit') || 10)) || 1), MAX_POPULAR_PAGES);
+  const requested = Math.trunc(Number(url.searchParams.get('limit') || NaN));
+  const limit = Number.isFinite(requested) ? Math.min(Math.max(1, requested), MAX_POPULAR_PAGES) : 10;
   const prefix = sanitizeSlug(url.searchParams.get('prefix')).replace(/^\/+/, '');
   // Under /dashboard, so only requests that Access signed in could ever address the entry itself.
   const cacheKey = new Request(
-    `${url.origin}/dashboard/api/popular/cache/v1?${new URLSearchParams({ site: site.id, limit: String(limit), prefix })}`,
+    `${url.origin}/dashboard/api/popular/cache/v1?${new URLSearchParams({ site: site.id, prefix })}`,
   );
   const cache = typeof caches === 'undefined' ? null : caches.default;
   const cached = await cache?.match(cacheKey);
   const pages = cached
     ? await cached.json<Awaited<ReturnType<typeof getPopularPages>>>()
-    : await getPopularPages(env.DB, site.id, prefix, limit);
+    : await getPopularPages(env.DB, site.id, prefix, MAX_POPULAR_PAGES);
   if (cache && !cached) {
     ctx.waitUntil(cache.put(cacheKey, Response.json(pages, { headers: { 'Cache-Control': 'public, max-age=600' } })));
   }
 
-  const response = publicJson({ site: site.id, pages });
-  response.headers.set('Cache-Control', 'no-store');
-  return response;
+  return publicJson({ site: site.id, pages: pages.slice(0, limit) });
 }
 
 async function routePublic(request: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response> {
@@ -386,7 +391,9 @@ async function routePublic(request: Request, env: Env, ctx: ExecutionContext, ur
   }
 
   if (method === 'GET' && pathname === '/api/v1/popular') {
-    return handlePopular(url, env, ctx);
+    const response = await handlePopular(request, url, env, ctx);
+    response.headers.set('Cache-Control', 'no-store');
+    return response;
   }
 
   // Legacy aliases: remove after risanb.com moves to /script.js.
@@ -517,7 +524,7 @@ async function handleChangeSite(request: Request, env: Env, url: URL): Promise<R
   }
 
   if (request.method === 'DELETE') {
-    if (normalizeDomain(body.domain) !== normalizeDomain(site.domain)) {
+    if (sanitizeString(body.domain, 253).toLowerCase() !== site.domain.toLowerCase()) {
       return adminJson({ error: `Type ${site.domain} to remove this site` }, 400);
     }
 
@@ -525,12 +532,17 @@ async function handleChangeSite(request: Request, env: Env, url: URL): Promise<R
     return adminJson({ ok: true });
   }
 
-  const name = sanitizeString(body.name, 64);
-  if (!name || typeof body.popular !== 'boolean') {
+  const name = body.name === undefined ? null : sanitizeString(body.name, 64);
+  if (name === '') {
     return adminJson({ error: 'Enter a name for this site' }, 400);
   }
 
-  const updated = await updateSite(env.DB, site.id, name, body.popular);
+  const popular = typeof body.popular === 'boolean' ? body.popular : null;
+  if (name === null && popular === null) {
+    return adminJson({ error: 'Nothing to change' }, 400);
+  }
+
+  const updated = await updateSite(env.DB, site.id, name, popular);
   return updated ? adminJson({ site: updated }) : adminJson({ error: 'Unknown site' }, 404);
 }
 

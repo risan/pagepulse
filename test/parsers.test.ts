@@ -392,8 +392,8 @@ describe('page IDs', () => {
       const sent = new URL(path, 'https://example.com').pathname;
       expect(sanitizePath(path), path).toBe(sanitizePath(sent));
       expect(slugFromPath(sanitizePath(path)!), path).toBe(slugFromPath(sanitizePath(sent)!));
-      expect(parsePageParam(path), path).toEqual(parsePageParam(sent));
-      expect(parsePageParam(`https://example.com${path}`), path).toEqual(parsePageParam(sent));
+      expect(parsePageParam(`\u00a0${path}`), path).toEqual(parsePageParam(sent));
+      expect(parsePageParam(`\u00a0https://example.com${path}`), path).toEqual(parsePageParam(sent));
     }
   });
 
