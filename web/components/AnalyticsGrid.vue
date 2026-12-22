@@ -191,6 +191,7 @@ function toggleMobileSortDirection(): void {
 <template>
   <div class="analytics-grid">
     <div class="analytics-grid-tools" :class="{ 'has-actions': $slots.actions }">
+      <slot name="leading" />
       <p v-if="scope">{{ scope }}</p>
       <label class="analytics-grid-search">
         <SearchIcon class="size-4 shrink-0" aria-hidden="true" />
@@ -520,8 +521,11 @@ function toggleMobileSortDirection(): void {
 }
 
 @media (min-width: 761px) {
+  .analytics-grid-table:is([data-columns='8'], [data-columns='10']) {
+    overflow-x: auto;
+  }
   @container (width < 545px) {
-    .analytics-grid-row {
+    [data-columns='6'] .analytics-grid-row {
       gap: 4px;
       grid-template-columns: minmax(0, 1fr) 46px 60px 38px 51px 49px;
     }

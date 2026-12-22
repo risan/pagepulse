@@ -1,4 +1,4 @@
-import { dateRangeError, localDate } from './report-dates';
+import { dateRangeError, localDate, maxBack } from './report-dates';
 import { breakdownCacheKey } from './cache';
 import type { Env, Period, Site } from './types';
 import {
@@ -29,6 +29,8 @@ import {
   findSite,
   getBreakdown,
   getBucketDetails,
+  searchPages,
+  sourceQuality,
   getBatchPageStats,
   getDailySalt,
   getPageStats,
@@ -480,7 +482,18 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
     return adminJson({ error: 'Unknown time zone' }, 400);
   }
 
-  const now = new Date();
+  const bucket = url.searchParams.get('bucket');
+  const quality = url.searchParams.get('quality');
+  const asOf = url.searchParams.get('asOf');
+  const clock = new Date();
+  const now = asOf === null ? clock : new Date(asOf);
+  if (asOf !== null && (
+    (bucket === null && quality === null) || !Number.isFinite(now.getTime()) ||
+    now.getTime() < 0 || now > clock || now.toISOString() !== asOf
+  )) {
+    return adminJson({ error: 'Invalid report timestamp' }, 400);
+  }
+
   const dates = period === 'custom' ? {
     from: url.searchParams.get('from') ?? '',
     to: url.searchParams.get('to') ?? '',
@@ -491,6 +504,14 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
       return adminJson({ error }, 400);
     }
   }
+
+  const step = url.searchParams.get('back') ?? '0';
+  const back = Number(step);
+  if (!/^\d{1,5}$/.test(step) || back > maxBack(period, now, tzOffset)) {
+    return adminJson({ error: 'Invalid period offset' }, 400);
+  }
+
+  const window = periodWindow(period, now, tzOffset, dates, back);
 
   const channel = parseChannelFilter(url.searchParams.get('channel'));
   if (!channel.valid) {
@@ -567,7 +588,23 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
     return adminJson({ error: 'Unknown city exclusion' }, 400);
   }
 
+  const tags: Record<string, string> = {};
+  for (const key of ['utm_source', 'utm_medium', 'utm_campaign']) {
+    const raw = url.searchParams.get(key);
+    if (!raw) {
+      continue;
+    }
+
+    const value = sanitizeUtm(raw);
+    if (!value || raw.length > 64 || /[\u0000-\u001f\u007f-\u009f]/.test(raw)) {
+      return adminJson({ error: 'Invalid campaign filter' }, 400);
+    }
+
+    tags[key] = value;
+  }
+
   const filters = {
+    ...tags,
     channel: channel.value,
     referrer: referrer.value,
     device: device.value,
@@ -586,10 +623,13 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
   };
 
   const pageParam = parsePageParam(url.searchParams.get('page'));
-  const cachePage = pageParam ? (pageParam.path ?? pageParam.slug) : null;
-  const bucket = url.searchParams.get('bucket');
-  const cache = bucket !== null || typeof caches === 'undefined' ? null : caches.default;
-  const cacheKey = breakdownCacheKey(url.origin, siteParam, period, cachePage, tzOffset, filters, dates);
+  const cachePage = pageParam ? (pageParam.path ?? (pageParam.slug.startsWith('/') ? 'slug:' + pageParam.slug : pageParam.slug)) : null;
+  if (quality !== null && (bucket !== null || (quality !== 'channels' && quality !== 'referrers' && quality !== 'campaigns'))) {
+    return adminJson({ error: 'Invalid traffic quality request' }, 400);
+  }
+
+  const cache = quality !== null || bucket !== null || typeof caches === 'undefined' ? null : caches.default;
+  const cacheKey = breakdownCacheKey(url.origin, siteParam, period, cachePage, tzOffset, filters, dates, back);
   const cached = await cache?.match(cacheKey);
   if (cached) {
     return breakdownResponse(cached.body);
@@ -600,21 +640,25 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
     return adminJson({ error: 'Unknown site' }, 404);
   }
 
-  const bounds = bucket === null ? null : bucketBounds(periodWindow(period, now, tzOffset, dates), bucket, tzOffset);
+  const bounds = bucket === null ? null : bucketBounds(window, bucket, tzOffset);
   if (bucket !== null && !bounds) {
     return adminJson({ error: 'This interval is outside the current report. Refresh the report and select a point again.' }, 400);
   }
 
   let page = pageParam?.slug ?? null;
   if (pageParam?.path) {
-    page = (await resolvePageSlug(env.DB, site.id, period, pageParam.path, now, tzOffset, dates)) ?? pageParam.slug;
+    page = (await resolvePageSlug(env.DB, site.id, pageParam.path, window)) ?? pageParam.slug;
+  }
+
+  if (quality) {
+    return adminJson(await sourceQuality(env.DB, site.id, { from: window.from, end: window.currentLimit }, page, filters, quality));
   }
 
   if (bounds) {
     return adminJson(await getBucketDetails(env.DB, site.id, bounds, page, filters));
   }
 
-  const body = JSON.stringify(await getBreakdown(env.DB, site.id, period, page, now, tzOffset, filters, dates));
+  const body = JSON.stringify(await getBreakdown(env.DB, site.id, period, page, now, tzOffset, filters, dates, back));
   if (cache) {
     const entry = new Response(body, {
       headers: {
@@ -719,6 +763,21 @@ async function routeAdmin(
 
   if (method === 'POST' && pathname === '/dashboard/api/sites') {
     return handleAddSite(request, env, url);
+  }
+
+  if (method === 'GET' && pathname === '/dashboard/api/pages') {
+    const query = url.searchParams.get('q')?.trim();
+    const offset = url.searchParams.get('offset') ?? '0';
+    if (!query || query.length > 256 || !/^\d{1,9}$/.test(offset)) {
+      return adminJson({ error: 'Enter a page path or slug and a valid offset.' }, 400);
+    }
+
+    const site = await findSite(env.DB, sanitizeString(url.searchParams.get('site'), 253));
+    if (!site) {
+      return adminJson({ error: 'Unknown site' }, 404);
+    }
+
+    return adminJson(await searchPages(env.DB, site.id, query, Number(offset)));
   }
 
   if (method === 'GET' && pathname === '/dashboard/api/breakdown') {

@@ -8,7 +8,7 @@ import type { Breakdown } from '../../src/types';
 import ReportDialog from './ReportDialog.vue';
 
 const props = defineProps<{ data: Breakdown | null; selected: boolean }>();
-const emit = defineEmits<{ apply: [dates: { from: string; to: string; period: 'custom' }] }>();
+const emit = defineEmits<{ apply: [dates: { from: string; to: string; period: 'custom'; back: null }] }>();
 const route = useRoute();
 const open = ref(false);
 const today = ref('');
@@ -23,7 +23,11 @@ function show() {
   const start =
     props.data && props.data.period !== 'all' ? new Date(props.data.range.from) : new Date(now.getTime() - 6 * DAY_MS);
   from.value = (props.selected && queryString(route.query, 'from')) || localDate(start, offset);
-  to.value = (props.selected && queryString(route.query, 'to')) || today.value;
+  to.value =
+    (props.selected && queryString(route.query, 'to')) ||
+    (props.data && !props.data.ongoing
+      ? localDate(new Date(Date.parse(props.data.range.to) - 1), offset)
+      : today.value);
   error.value = '';
   open.value = true;
 }
@@ -34,7 +38,7 @@ function apply() {
     return;
   }
 
-  emit('apply', { period: 'custom', from: from.value, to: to.value });
+  emit('apply', { back: null, period: 'custom', from: from.value, to: to.value });
   open.value = false;
 }
 </script>

@@ -1,9 +1,19 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
-import { RefreshCwIcon, LogOutIcon, PanelsTopLeftIcon, CalendarDaysIcon, XIcon } from '@lucide/vue';
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  RefreshCwIcon,
+  LogOutIcon,
+  PanelsTopLeftIcon,
+  CalendarDaysIcon,
+  XIcon,
+} from '@lucide/vue';
 import { TooltipProvider } from 'reka-ui';
 import CustomDates from './components/CustomDates.vue';
+import CopyReport from './components/CopyReport.vue';
+import PageFinder from './components/PageFinder.vue';
 import SavedFilters from './components/SavedFilters.vue';
 import type { Filters } from './saved-filters';
 import { api } from './api';
@@ -15,6 +25,7 @@ import {
   clearBreakdownFilters,
   createRequestSequence,
   normalizedPeriod,
+  stepPeriod,
   patchQuery,
   queryString,
 } from './dashboard-data';
@@ -61,6 +72,9 @@ type ReportFilterKey = (typeof BREAKDOWN_FILTER_KEYS)[number];
 
 const filterLabels: Record<ReportFilterKey, string> = {
   page: 'Page',
+  utm_source: 'UTM source',
+  utm_medium: 'UTM medium',
+  utm_campaign: 'UTM campaign',
   channel: 'Channel',
   referrer: 'Source',
   device: 'Device',
@@ -92,6 +106,7 @@ const dataLoadedAt = ref<number | null>(null);
 const currentTime = ref(Date.now());
 let clockTimer: number | null = null;
 
+const sitesLocation = computed(() => ({ path: '/dashboard/sites', query: patchQuery(route.query, { view: null }) }));
 const isSitesPage = computed(() => route.path === '/dashboard/sites');
 const isDashboardPage = computed(() => route.path === '/dashboard');
 const currentPeriod = computed(() => normalizedPeriod(route.query));
@@ -121,6 +136,8 @@ const noReportData = computed(() =>
     data.value.previous.views === 0,
   ),
 );
+const prevStep = computed(() => data.value && stepPeriod(data.value, route.query, -1, new Date(currentTime.value)));
+const nextStep = computed(() => data.value && stepPeriod(data.value, route.query, 1, new Date(currentTime.value)));
 const reportRange = computed(() => {
   if (!data.value) {
     return '';
@@ -174,7 +191,8 @@ function localTimezoneOffset(): number {
 
 function displayFilterValue(key: ReportFilterKey, value: string): string {
   if (key === 'page' || key === 'excludePage') {
-    return value.startsWith('/') ? value : `/${value}`;
+    const slug = value.replace(/^slug:/, '');
+    return slug.startsWith('/') ? slug : '/' + slug;
   }
 
   if (key === 'channel' || key === 'excludeChannel') {
@@ -220,7 +238,7 @@ function siteQueryIsCanonical(): boolean {
 
   if (sites.value.length === 0) {
     if (!isSitesPage.value) {
-      void router.replace({ path: '/dashboard/sites', query: patchQuery(route.query, { view: null }) });
+      void router.replace(sitesLocation.value);
     }
 
     return false;
@@ -305,6 +323,11 @@ async function initialize(): Promise<void> {
 }
 
 function updateFilter(patch: Record<string, string | null>) {
+  // Page selections carry stored slugs. A leading or trailing slash would otherwise be parsed as a pasted path.
+  if (patch.page && (patch.page.startsWith('/') || patch.page.endsWith('/'))) {
+    patch = { ...patch, page: 'slug:' + patch.page };
+  }
+
   const query = patchQuery(route.query, patch);
   const metricOnly = Object.keys(patch).length === 1 && Object.hasOwn(patch, 'metric');
   const navigation = { path: route.path, query };
@@ -343,16 +366,8 @@ function clearAllFilters() {
   void router.push({ path: route.path, query: clearBreakdownFilters(route.query) });
 }
 
-function dashboardQueryWithoutFilters() {
-  const query = clearBreakdownFilters(route.query);
-  delete query.view;
-  return query;
-}
-
 function selectSite(siteId: string) {
-  const query = clearBreakdownFilters(route.query);
-  query.site = siteId;
-  delete query.view;
+  const query = patchQuery(route.query, { site: siteId, view: null });
 
   void router.push({ path: '/dashboard', query });
 }
@@ -418,7 +433,7 @@ onBeforeUnmount(() => {
       <div class="topbar-inner">
         <RouterLink
           class="brand"
-          :to="{ path: '/dashboard', query: dashboardQueryWithoutFilters() }"
+          :to="{ path: '/dashboard', query: patchQuery(route.query, { view: null }) }"
           aria-label="Pagepulse dashboard"
         >
           <img class="brand-mark" src="/assets/pulse.svg" alt="" />
@@ -434,7 +449,10 @@ onBeforeUnmount(() => {
             v-for="period in periods"
             :key="period.key"
             class="period-tab"
-            :to="{ path: '/dashboard', query: patchQuery(route.query, { period: period.key, from: null, to: null }) }"
+            :to="{
+              path: '/dashboard',
+              query: patchQuery(route.query, { period: period.key, from: null, to: null, back: null }),
+            }"
             :aria-current="currentPeriod === period.key ? 'page' : undefined"
             :title="periodWords[period.key]"
           >
@@ -470,10 +488,7 @@ onBeforeUnmount(() => {
 
           <RouterLink
             class="nav-link"
-            :to="{
-              path: '/dashboard/sites',
-              query: dashboardQueryWithoutFilters(),
-            }"
+            :to="sitesLocation"
             aria-label="Sites"
             :aria-current="isSitesPage ? 'page' : undefined"
           >
@@ -514,10 +529,10 @@ onBeforeUnmount(() => {
               Clear filters
             </button>
             <button
-              v-if="currentPeriod === 'custom'"
+              v-if="currentPeriod === 'custom' || route.query.back"
               class="btn"
               type="button"
-              @click="updateFilter({ period: '7d', from: null, to: null })"
+              @click="updateFilter({ period: '7d', from: null, to: null, back: null })"
             >
               Last 7 days
             </button>
@@ -528,20 +543,48 @@ onBeforeUnmount(() => {
           <PanelsTopLeftIcon class="section-title-icon icon-22" aria-hidden="true" />
           <h1 class="message-title">Add your first site to start tracking</h1>
           <p class="message-copy">Register a domain, then add the analytics script to your site.</p>
-          <div><RouterLink class="btn btn-primary" to="/dashboard/sites">Manage sites</RouterLink></div>
+          <div><RouterLink class="btn btn-primary" :to="sitesLocation">Manage sites</RouterLink></div>
         </div>
 
         <template v-else-if="data">
           <h1 class="sr-only">{{ activeSite?.domain }} statistics</h1>
           <div class="report-meta" aria-label="Report details">
-            <span v-if="reportRange" class="report-range">{{ reportRange }}</span>
-            <SavedFilters
-              :key="data.site"
-              :site="data.site"
-              :account="email"
-              :describe="describeFilters"
-              @apply="applyFilters"
-            />
+            <div class="date-steps">
+              <button
+                type="button"
+                v-if="data.period !== 'all'"
+                aria-label="Previous period"
+                title="Previous period"
+                class="tool-button"
+                :disabled="loading || !prevStep"
+                @click="prevStep && updateFilter(prevStep)"
+              >
+                <ChevronLeftIcon :size="16" />
+              </button>
+              <span class="report-range" aria-live="polite">{{ reportRange }}</span>
+              <button
+                type="button"
+                v-if="data.period !== 'all'"
+                aria-label="Next period"
+                title="Next period"
+                class="tool-button"
+                :disabled="loading || !nextStep"
+                @click="nextStep && updateFilter(nextStep)"
+              >
+                <ChevronRightIcon :size="16" />
+              </button>
+            </div>
+            <div class="report-actions">
+              <CopyReport />
+              <PageFinder :key="'pages:' + data.site" :account="email" :data="data" @filter="updateFilter" />
+              <SavedFilters
+                :key="data.site"
+                :site="data.site"
+                :account="email"
+                :describe="describeFilters"
+                @apply="applyFilters"
+              />
+            </div>
             <div class="report-meta-status">
               <span
                 v-if="data"
@@ -595,13 +638,15 @@ onBeforeUnmount(() => {
             <p class="message-copy">
               Choose another period or check that the analytics script is installed on your site.
             </p>
-            <div><RouterLink class="btn" to="/dashboard/sites">Review site setup</RouterLink></div>
+            <div><RouterLink class="btn" :to="sitesLocation">Review site setup</RouterLink></div>
           </div>
 
           <RouterView v-else v-slot="{ Component }">
             <component
               :is="Component"
               v-if="Component && data"
+              :key="data.site"
+              :account="email"
               :data="data"
               :loading="loading"
               @filter="updateFilter"

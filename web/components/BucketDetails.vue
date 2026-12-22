@@ -8,6 +8,7 @@ import { api } from '../api';
 import ReportDialog from './ReportDialog.vue';
 
 const props = defineProps<{
+  asOf: string;
   bucket: string;
   title: string;
   offset: number;
@@ -27,7 +28,7 @@ function share(views: number, total: number) {
 async function load() {
   error.value = '';
   try {
-    const url = buildBreakdownUrl(route.query, props.offset);
+    const url = buildBreakdownUrl(route.query, props.offset, props.asOf);
     detail.value = await api<BucketDetails>(url + '&bucket=' + encodeURIComponent(props.bucket), {
       signal: controller.signal,
     });
@@ -43,7 +44,7 @@ onBeforeUnmount(() => controller.abort());
 <template>
   <ReportDialog
     :title="title"
-    description="Latest page views in this interval with your report filters."
+    description="Page views in this interval through the report cutoff."
     @close="$emit('close')"
   >
     <div v-if="error">

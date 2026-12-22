@@ -1,9 +1,13 @@
 import type { LocationQuery, LocationQueryRaw } from 'vue-router';
-import type { Period } from '../src/types';
+import { DAY_MS, localDate, dateRangeError, maxBack } from '../src/report-dates';
+import type { Breakdown, Period } from '../src/types';
 
 const PERIODS: Period[] = ['24h', '7d', '30d', '90d', '12mo', 'all', 'custom'];
 export const BREAKDOWN_FILTER_KEYS = [
   'page',
+  'utm_source',
+  'utm_medium',
+  'utm_campaign',
   'channel',
   'referrer',
   'device',
@@ -63,6 +67,18 @@ export function normalizedDashboardRoute(
     return { path, query: patchQuery(query, { view: null }) };
   }
 
+  if (query.back !== undefined) {
+    const step = queryString(query, 'back');
+    const now = new Date();
+    if (
+      !step ||
+      !/^[1-9]\d{0,4}$/.test(step) ||
+      Number(step) > maxBack(normalizedPeriod(query), now, -now.getTimezoneOffset())
+    ) {
+      return { path, query: patchQuery(query, { back: null }) };
+    }
+  }
+
   return null;
 }
 
@@ -109,6 +125,11 @@ function reportParams(query: DashboardQuery | LocationQuery): URLSearchParams {
   const period = normalizedPeriod(query);
   params.set('site', queryString(query, 'site') ?? '');
   params.set('period', period);
+  const back = queryString(query, 'back');
+  if (back) {
+    params.set('back', back);
+  }
+
   if (period === 'custom') {
     params.set('from', queryString(query, 'from') ?? '');
     params.set('to', queryString(query, 'to') ?? '');
@@ -124,14 +145,47 @@ function reportParams(query: DashboardQuery | LocationQuery): URLSearchParams {
   return params;
 }
 
-export function buildBreakdownUrl(query: DashboardQuery | LocationQuery, tzOffset: number): string {
+export function buildBreakdownUrl(query: DashboardQuery | LocationQuery, tzOffset: number, asOf?: string): string {
   const params = reportParams(query);
+  if (asOf) {
+    params.set('asOf', asOf);
+  }
+
   params.set('tz', String(tzOffset));
   return `/dashboard/api/breakdown?${params.toString()}`;
 }
 
 export function breakdownRequestKey(query: DashboardQuery | LocationQuery): string {
   return reportParams(query).toString();
+}
+
+export function stepPeriod(
+  data: Pick<Breakdown, 'period' | 'tz_offset' | 'range'>,
+  query: DashboardQuery | LocationQuery,
+  direction: 1 | -1,
+  now: Date,
+): Record<string, string | null> | null {
+  const { period, tz_offset: offset } = data;
+  if (period === 'all') {
+    return null;
+  }
+
+  if (period === 'custom') {
+    const from = Date.parse(queryString(query, 'from') ?? '');
+    const to = Date.parse(queryString(query, 'to') ?? '');
+    const step = (to - from + DAY_MS) * direction;
+    if (!Number.isFinite(step)) {
+      return null;
+    }
+
+    const dates = { from: localDate(new Date(from + step), 0), to: localDate(new Date(to + step), 0) };
+    return dateRangeError(dates, localDate(now, offset)) ? null : { ...dates, back: null };
+  }
+
+  const back = Number(queryString(query, 'back') || 0) - direction;
+  return !Number.isInteger(back) || back < 0 || back > maxBack(period, now, offset)
+    ? null
+    : { back: back ? String(back) : null };
 }
 
 export function createRequestSequence() {

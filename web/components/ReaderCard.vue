@@ -18,6 +18,7 @@ const props = defineProps<{
   columns: GridColumn<T>[];
   sort: string;
   empty: string;
+  unavailable?: boolean;
   period: string;
 }>();
 
@@ -39,7 +40,7 @@ watch(
     <header>
       <h2 class="section-title" :id="id"><component :is="icon" aria-hidden="true" />{{ title }}</h2>
       <CardHelp :title="title" :text="help" />
-      <div class="expand">
+      <div v-if="!unavailable" class="expand">
         <ViewDataButton @click="expanded = true" />
       </div>
     </header>
@@ -64,7 +65,7 @@ watch(
     <p v-else class="empty">{{ empty }}</p>
 
     <GridDataDialog
-      v-if="expanded"
+      v-if="expanded && !unavailable"
       :title="detailTitle ?? title"
       :file-name="(detailTitle ?? id) + '-' + period"
       :columns="columns"

@@ -1,3 +1,5 @@
+import type { Period } from './types';
+
 export interface ReportDates {
   from: string;
   to: string;
@@ -36,4 +38,21 @@ export function dateRangeError({ from, to }: ReportDates, today: string): string
   }
 
   return null;
+}
+
+// Count complete, navigable preset windows since the local calendar epoch.
+export function maxBack(period: Period, now: Date, offset: number) {
+  const local = new Date(now.getTime() + offset * 60_000);
+  if (period === 'all' || period === 'custom') {
+    return 0;
+  }
+
+  if (period === '12mo') {
+    const months = (local.getUTCFullYear() - 1970) * 12 + local.getUTCMonth() + 1;
+    return Math.max(0, Math.floor(months / 12) - 1);
+  }
+
+  const units = period === '24h' ? 3_600_000 : DAY_MS;
+  const size = parseInt(period, 10);
+  return Math.max(0, Math.floor((Math.floor(local.getTime() / units) + 1) / size) - 1);
 }

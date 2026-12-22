@@ -4,7 +4,7 @@ import { BREAKDOWN_CACHE_VERSION, breakdownCacheKey } from '../src/cache';
 const ORIGIN = 'https://stats.example.com';
 
 describe('breakdown cache key', () => {
-  it('uses v11 and includes every positive and exclusion filter', () => {
+  it('uses v12 and includes every positive and exclusion filter', () => {
     const key = breakdownCacheKey(ORIGIN, 'example.com', 'all', 'post', 420, {
       channel: 'social',
       referrer: 'Hacker News',
@@ -24,8 +24,8 @@ describe('breakdown cache key', () => {
     });
     const url = new URL(key.url);
 
-    expect(BREAKDOWN_CACHE_VERSION).toBe('v11');
-    expect(url.pathname).toBe('/dashboard/api/breakdown/cache/v11');
+    expect(BREAKDOWN_CACHE_VERSION).toBe('v12');
+    expect(url.pathname).toBe('/dashboard/api/breakdown/cache/v12');
     expect(url.searchParams.get('channel')).toBe('social');
     expect(url.searchParams.get('referrer')).toBe('Hacker News');
     expect(url.searchParams.get('device')).toBe('mobile');
@@ -41,6 +41,14 @@ describe('breakdown cache key', () => {
     expect(url.searchParams.get('excludeOs')).toBe('Linux');
     expect(url.searchParams.get('excludeCountry')).toBe('US');
     expect(url.searchParams.get('excludeCity')).toBe('US:Boston');
+  });
+
+  it('keeps stepped reports and each UTM field separate', () => {
+    const keys = [ {}, {utm_source:'one'}, {utm_medium:'one'}, {utm_campaign:'one'} ].map(
+      (filters) => breakdownCacheKey(ORIGIN, 'example.com', '7d', null, 0, filters).url
+    );
+    keys.push(breakdownCacheKey(ORIGIN, 'example.com', '7d', null, 0, {}, undefined, 1).url);
+    expect(new Set(keys).size).toBe(5);
   });
 
   it('separates every filter combination, including an unfiltered breakdown', () => {

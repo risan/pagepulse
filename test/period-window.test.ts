@@ -110,6 +110,20 @@ describe('periodWindow with a time zone', () => {
   });
 });
 
+describe('fair comparisons', () => {
+  it('uses the same elapsed local time for ongoing reports and full time for stepped reports', () => {
+    const now = new Date('2024-02-29T10:28:33Z');
+    expect(periodWindow('12mo',now,330).previousEnd.toISOString()).toBe('2023-02-28T18:30:00.000Z');
+    expect(periodWindow('7d',now,330).previousEnd.toISOString()).toBe('2024-02-22T10:28:33.000Z');
+    expect(periodWindow('24h',now,-180).previousEnd.toISOString()).toBe('2024-02-28T10:28:33.000Z');
+    for (const period of ['7d','90d','12mo','24h'] as const) {
+      const shifted = periodWindow(period,now,-360,undefined,1);
+      expect(shifted.previousEnd).toEqual(shifted.from);
+      expect(shifted.end).toEqual(periodWindow(period,now,-360).from);
+    }
+  });
+});
+
 describe('custom date windows', () => {
   const now = new Date('2026-03-02T19:37:00Z');
   it('includes both endpoints and compares the same number of local dates across leap day', () => {
@@ -138,7 +152,7 @@ describe('chart intervals', () => {
     expect(bucketBounds(window,'2026-02',-300)).toEqual({
       from: new Date('2026-02-01T05:00:00Z'), end:new Date('2026-03-01T05:00:00Z')
     });
-    expect(bucketBounds(window,'2026-03',-300)?.end).toEqual(now);
+    expect(bucketBounds(window,'2026-03',-300)?.end).toEqual(new Date(now.getTime()+1000));
     expect(bucketBounds(window,'1969-12',-300)?.from).toEqual(new Date(0));
     expect(bucketBounds(window,'2026-04',-300)).toBeNull();
   });

@@ -11,23 +11,19 @@ import {
   InfoIcon,
 } from '@lucide/vue';
 import type { Breakdown, Granularity, Insight, SeriesPoint } from '../src/types';
+import { useLocalList, validNote, type Note } from './local-reports';
+import { localDate } from '../src/report-dates';
+import ChartNotes from './components/ChartNotes.vue';
 import BucketDetails from './components/BucketDetails.vue';
 import CardHelp from './components/CardHelp.vue';
 import ViewDataButton from './components/ViewDataButton.vue';
 import ChartDataDialog from './components/ChartDataDialog.vue';
-import {
-  canCompare,
-  canShowLikes,
-  metricDelta,
-  metricDefinitions,
-  resolveMetric,
-  visitorsCounted,
-  type MetricKey,
-} from './chart-logic';
+import { canCompare, canShowLikes, metricDelta, metricDefinitions, resolveMetric, type MetricKey } from './chart-logic';
 
 const props = defineProps<{
   data: Breakdown;
   loading: boolean;
+  account: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -44,11 +40,8 @@ const selectedIndex = ref<number | null>(null);
 const activeIndex = ref<number | null>(null);
 const showPrevious = ref(true);
 const tableOpen = ref(false);
-const routeMetricWasSelected = ref(false);
 
-let lastRouteMetric = route.query.metric;
 let resizeObserver: ResizeObserver | null = null;
-let invalidMetricCleared: unknown = undefined;
 
 const routeMetric = computed(() => {
   const value = route.query.metric;
@@ -57,9 +50,7 @@ const routeMetric = computed(() => {
 
 const likesVisible = computed(() => canShowLikes(route.query));
 
-const metric = computed(() =>
-  resolveMetric(props.data, routeMetric.value, routeMetricWasSelected.value, likesVisible.value),
-);
+const metric = computed(() => resolveMetric(props.data, routeMetric.value, likesVisible.value));
 
 const metricDefinition = computed(() => {
   return metricDefinitions.find((definition) => definition.key === metric.value) ?? metricDefinitions[1];
@@ -70,7 +61,37 @@ const previousVisible = computed(() => metricHasPrevious.value && showPrevious.v
 const currentSeries = computed(() => props.data.series.points);
 const previousSeries = computed(() => props.data.series.previous ?? []);
 const granularity = computed(() => props.data.series.granularity);
-const periodPhrase = computed(() => periodWords[props.data.period].now);
+const periodPhrase = computed(() =>
+  !ongoing.value && props.data.period !== 'custom' ? 'selected period' : periodWords[props.data.period].now,
+);
+const {
+  items: notes,
+  error: noteError,
+  save: saveNotes,
+} = useLocalList('notes', props.data.site, props.account, validNote);
+const lastDay = computed(() =>
+  localDate(new Date(Date.parse(props.data.range.to) - (ongoing.value ? 0 : 1)), props.data.tz_offset),
+);
+const markers = computed(() => {
+  const grouped = new Map<number, Note[]>();
+  const firstDay = localDate(new Date(props.data.range.from), props.data.tz_offset);
+  for (const note of notes.value) {
+    if (note.date < firstDay || note.date > lastDay.value) {
+      continue;
+    }
+
+    const index = currentSeries.value.findIndex(
+      ({ bucket }) => bucket.startsWith(note.date) || note.date.startsWith(bucket),
+    );
+    if (index >= 0) {
+      const group = grouped.get(index) ?? [];
+      group.push(note);
+      grouped.set(index, group);
+    }
+  }
+
+  return grouped;
+});
 const currentMetricValue = (point: SeriesPoint): number | null => point[metric.value];
 
 const chartHeight = computed(() => {
@@ -258,6 +279,20 @@ const chartAccessibleLabel = computed(() => {
   return `${metricDefinition.value.label} per ${granularity.value}, ${periodPhrase.value}${comparison}. Use the arrow keys to read each value. Press Enter for top pages and sources.`;
 });
 
+const comparisonNote = computed(() => {
+  const { ongoing, previous_range: previous, tz_offset: offset, range } = props.data;
+  if (!ongoing || !previous) {
+    return '';
+  }
+
+  const shifted = (time: string) => new Date(Date.parse(time) + offset * 60_000).toISOString();
+  const end = shifted(previous.to);
+  if (end.slice(11, 16) !== shifted(range.to).slice(11, 16)) {
+    return 'Comparison capped at the end of February.';
+  }
+
+  return 'Compared through ' + end.slice(11, 16) + ' local time.';
+});
 const activeSummary = computed(() => {
   const active = activePoint.value;
   if (!active) {
@@ -266,7 +301,11 @@ const activeSummary = computed(() => {
 
   const date = bucketLong(active.point.bucket, granularity.value);
   const value = formatMetric(metricDefinition.value, currentMetricValue(active.point));
-  const current = `${date}: ${value} ${metricDefinition.value.unit}`;
+  const notesHere = markers.value
+    .get(active.index)
+    ?.map((note) => note.text)
+    .join('. ');
+  const current = `${date}: ${value} ${metricDefinition.value.unit}` + (notesHere ? '. ' + notesHere : '');
   if (!previousVisible.value || !active.previousPoint) {
     return current;
   }
@@ -277,7 +316,7 @@ const activeSummary = computed(() => {
 
 const activeDelta = computed(() => {
   const active = activePoint.value;
-  if (!active || !active.previousPoint || (ongoing.value && active.index === currentSeries.value.length - 1)) {
+  if (!active || !active.previousPoint) {
     return null;
   }
 
@@ -292,33 +331,13 @@ const activeDelta = computed(() => {
 const insightEmpty = computed(() =>
   props.data.period === 'all'
     ? 'Nothing stands out overall. Notes appear here when a day, a page or a source is unusual.'
-    : `Nothing stands out in the ${periodWords[props.data.period].now}. Notes appear here when a day, a page or a source is unusual.`,
+    : `Nothing stands out in the ${periodPhrase.value}. Notes appear here when a day, a page or a source is unusual.`,
 );
 
 watch(
-  () => route.query.metric,
-  (nextValue) => {
-    if (nextValue === lastRouteMetric) {
-      return;
-    }
-
-    lastRouteMetric = nextValue;
-    routeMetricWasSelected.value = typeof nextValue === 'string' && nextValue.length > 0;
-    invalidMetricCleared = undefined;
-    activeIndex.value = null;
-  },
-);
-
-watch(
-  [() => route.query.metric, () => route.query.channel, () => route.query.referrer, () => props.data],
-  () => {
-    const requested = routeMetric.value;
-    const staleVisitorMetric =
-      requested === 'visitors' && !routeMetricWasSelected.value && !visitorsCounted(props.data.summary);
-    const hiddenLikeMetric = requested === 'likes' && !likesVisible.value;
-
-    if ((staleVisitorMetric || hiddenLikeMetric) && invalidMetricCleared !== route.query.metric) {
-      invalidMetricCleared = route.query.metric;
+  [routeMetric, likesVisible],
+  ([requested, visible]) => {
+    if (requested === 'likes' && !visible) {
       emit('filter', { metric: null });
     }
   },
@@ -648,7 +667,10 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
               <h2 class="section-title" id="activity-title"><ChartSplineIcon aria-hidden="true" />{{ chartTitle }}</h2>
               <CardHelp :title="chartTitle" :text="metricDefinition.help" />
             </div>
-            <ViewDataButton @click="tableOpen = true" />
+            <div class="flex gap-1">
+              <ChartNotes :items="notes" :error="noteError" :save="saveNotes" :day="lastDay" />
+              <ViewDataButton @click="tableOpen = true" />
+            </div>
           </header>
 
           <div class="chart-legend">
@@ -814,6 +836,22 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
               >
                 {{ label.label }}
               </text>
+              <g
+                v-for="[index] in markers"
+                :key="'note-' + index"
+                :transform="'translate(' + chartModel.x(index) + ',0)'"
+                pointer-events="none"
+                aria-hidden="true"
+              >
+                <line
+                  :y1="chartModel.margin.top"
+                  :y2="chartModel.height - chartModel.margin.bottom"
+                  stroke="var(--accent)"
+                  stroke-opacity=".48"
+                  stroke-dasharray="3 3"
+                />
+                <circle :cy="chartModel.margin.top - 8" r="4" fill="var(--accent)" stroke="var(--panel)" />
+              </g>
             </svg>
             <p v-else class="chart-empty">No time series is available for this period.</p>
 
@@ -828,6 +866,9 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
               <p class="chart-tooltip-date">
                 {{ bucketLong(activePoint.point.bucket, granularity)
                 }}{{ ongoing && activePoint.index === currentSeries.length - 1 ? ' · so far' : '' }}
+              </p>
+              <p v-for="(note, i) in markers.get(activePoint.index)?.slice(0, 2)" :key="i" class="chart-note">
+                {{ note.date }} · {{ note.text }}
               </p>
               <div class="mt-2 flex items-center justify-between gap-3">
                 <span>{{ metricDefinition.label }}</span>
@@ -871,13 +912,19 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
             <span class="sr-only" aria-live="polite">{{ activeSummary }}</span>
           </div>
 
+          <details v-if="markers.size" class="note-list">
+            <summary>Notes in this period ({{ Array.from(markers.values()).flat().length }})</summary>
+            <p v-for="(note, i) in Array.from(markers.values()).flat()" :key="i">{{ note.date }} · {{ note.text }}</p>
+          </details>
           <p class="chart-caption">
             <span v-if="chartModel.partialPath">The dashed end is the current {{ granularity }} in progress. </span>
+            <span v-if="comparisonNote">{{ comparisonNote }} </span>
             Select a point or use the arrow keys and Enter to see top pages and sources.
           </p>
           <BucketDetails
             v-if="detail"
             v-bind="detail"
+            :as-of="data.generated_at"
             :offset="data.tz_offset"
             @close="selectedIndex = null"
             @page="
@@ -1021,6 +1068,20 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
   min-width: 0;
 }
 
+.note-list,
+.chart-note {
+  color: var(--accent);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  margin-top: 5px;
+}
+.note-list summary {
+  cursor: pointer;
+}
+.note-list p {
+  margin-top: 5px;
+  color: var(--muted);
+}
 .chart-canvas {
   cursor: pointer;
   display: block;

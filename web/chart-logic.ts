@@ -90,22 +90,13 @@ export function defaultMetric(data: Breakdown): MetricKey {
   return visitorsCounted(data.summary) && data.summary.visitors > 0 ? 'visitors' : 'views';
 }
 
-export function resolveMetric(
-  data: Breakdown,
-  requested: unknown,
-  manuallySelected: boolean,
-  likesVisible = true,
-): MetricKey {
+export function resolveMetric(data: Breakdown, requested: unknown, likesVisible = true): MetricKey {
   if (typeof requested !== 'string' || !metricKeys.has(requested as MetricKey)) {
     return defaultMetric(data);
   }
 
   const metric = requested as MetricKey;
   if (metric === 'likes' && !likesVisible) {
-    return defaultMetric(data);
-  }
-
-  if (metric === 'visitors' && !manuallySelected && !visitorsCounted(data.summary)) {
     return defaultMetric(data);
   }
 
@@ -168,6 +159,9 @@ export function metricDelta(
 export type FilterQuery = Partial<
   Record<
     | 'page'
+    | 'utm_source'
+    | 'utm_medium'
+    | 'utm_campaign'
     | 'channel'
     | 'referrer'
     | 'device'
@@ -188,7 +182,15 @@ export type FilterQuery = Partial<
 >;
 
 export function canShowLikes(filters: FilterQuery): boolean {
-  return ![filters.channel, filters.referrer, filters.excludeChannel, filters.excludeReferrer].some((value) => {
+  return ![
+    filters.utm_source,
+    filters.utm_medium,
+    filters.utm_campaign,
+    filters.channel,
+    filters.referrer,
+    filters.excludeChannel,
+    filters.excludeReferrer,
+  ].some((value) => {
     if (Array.isArray(value)) {
       return value.some((part) => String(part).length > 0);
     }

@@ -397,6 +397,11 @@ export function parsePageParam(raw: string | null): PageParam | null {
     return null;
   }
 
+  if (trimmed.startsWith('slug:')) {
+    const exact = trimmed.slice(5);
+    return exact && exact === sanitizeSlug(exact) ? { slug: exact, path: null } : null;
+  }
+
   let candidate = trimmed;
   let wasUrl = false;
   if (/^https?:\/\//i.test(trimmed)) {
@@ -609,11 +614,18 @@ export function parseTzOffset(raw: string | null): number | null {
   return minutes + 0;
 }
 
+export function nextSecond(date: Date) {
+  return new Date((Math.floor(date.getTime() / 1000) + 1) * 1000);
+}
+
 export interface PeriodWindow {
   granularity: Granularity;
   from: Date;
   end: Date;
   previousFrom: Date;
+  previousEnd: Date;
+  currentLimit: Date;
+  previousLimit: Date;
   buckets: string[];
   previousBuckets: string[];
 }
@@ -636,7 +648,7 @@ export function bucketLabel(date: Date, granularity: Granularity): string {
  * same-length window just before it. Buckets are in the viewer's local time: boundaries are
  * built on a clock shifted by the offset, then shifted back to real UTC instants.
  */
-export function periodWindow(period: Period, now: Date, tzOffsetMinutes: number = 0, dates?: ReportDates): PeriodWindow {
+export function periodWindow(period: Period, now: Date, tzOffsetMinutes: number = 0, dates?: ReportDates, back = 0): PeriodWindow {
   const offsetMs = tzOffsetMinutes * MINUTE_MS;
   const local = new Date(now.getTime() + offsetMs);
   const y = local.getUTCFullYear();
@@ -672,22 +684,22 @@ export function periodWindow(period: Period, now: Date, tzOffsetMinutes: number 
     next = (date) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1));
   } else if (period === '24h') {
     granularity = 'hour';
-    end = new Date(Date.UTC(y, m, d, local.getUTCHours() + 1));
+    end = new Date(Date.UTC(y, m, d - back, local.getUTCHours() + 1));
     from = new Date(end.getTime() - 24 * HOUR_MS);
     previousFrom = new Date(from.getTime() - 24 * HOUR_MS);
     next = (date) => new Date(date.getTime() + HOUR_MS);
   } else if (period === '12mo') {
     granularity = 'month';
-    end = new Date(Date.UTC(y, m + 1, 1));
-    from = new Date(Date.UTC(y, m - 11, 1));
-    previousFrom = new Date(Date.UTC(y, m - 23, 1));
+    end = new Date(Date.UTC(y - back, m + 1, 1));
+    from = new Date(Date.UTC(y - back, m - 11, 1));
+    previousFrom = new Date(Date.UTC(y - back, m - 23, 1));
     next = (date) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1));
   } else {
     const days = Number.parseInt(period, 10);
     granularity = 'day';
-    end = new Date(Date.UTC(y, m, d + 1));
-    from = new Date(Date.UTC(y, m, d + 1 - days));
-    previousFrom = new Date(Date.UTC(y, m, d + 1 - 2 * days));
+    end = new Date(Date.UTC(y, m, d + 1 - back * days));
+    from = new Date(end.getTime() - days * DAY_MS);
+    previousFrom = new Date(from.getTime() - days * DAY_MS);
     next = (date) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1));
   }
 
@@ -709,13 +721,31 @@ export function periodWindow(period: Period, now: Date, tzOffsetMinutes: number 
     }
   }
 
+  let previousEnd = from;
+  if (local < end) {
+    if (period === '12mo') {
+      // Match the calendar day and clock, clamping leap day to March 1.
+      const sameDay = Date.UTC(y - 1, m, d) + local.getTime() - Date.UTC(y, m, d);
+      previousEnd = new Date(Math.min(sameDay, from.getTime()));
+    } else {
+      previousEnd = new Date(previousFrom.getTime() + local.getTime() - from.getTime());
+    }
+  }
+
+  // Half-open SQL bounds include the observed second but never spill into
+  // the next calendar period or create a comparison for all time.
+  const currentLimit = period === 'all' || local < end ? nextSecond(now) : toUtc(end);
+  const previousLimit = previousEnd < from ? nextSecond(toUtc(previousEnd)) : toUtc(from);
   return {
     granularity,
+    currentLimit,
+    previousLimit,
+    previousEnd: toUtc(previousEnd),
     from: toUtc(from),
     end: toUtc(end),
     previousFrom: toUtc(previousFrom),
     buckets,
-    previousBuckets: labels(previousFrom, from),
+    previousBuckets: labels(previousFrom, from).slice(0, buckets.length),
   };
 }
 
@@ -735,7 +765,7 @@ export function bucketBounds(window: PeriodWindow, label: string, offset: number
   const next = window.buckets[index + 1];
   return {
     from: new Date(Math.max(window.from.getTime(), start(label))),
-    end: next ? new Date(Math.min(start(next), window.end.getTime())) : window.end,
+    end: next ? new Date(Math.min(start(next), window.currentLimit.getTime())) : window.currentLimit,
   };
 }
 

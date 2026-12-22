@@ -38,8 +38,17 @@ const pageIndex = ref(0);
 const pageSize = ref(10);
 
 const headingId = computed(() => `audience-grid-${props.kind}-heading`);
+const order = ref('most');
 const orderedRows = computed(() =>
-  [...props.rows].sort((left, right) => right.views - left.views || left.name.localeCompare(right.name)),
+  [...props.rows].sort((left, right) => {
+    const byName = left.name.localeCompare(right.name) || left.key.localeCompare(right.key);
+    if (order.value === 'az' || order.value === 'za') {
+      return order.value === 'az' ? byName : -byName;
+    }
+
+    const byViews = right.views - left.views;
+    return (order.value === 'most' ? byViews : -byViews) || byName;
+  }),
 );
 const rowKeys = computed(() => orderedRows.value.map((row) => row.key).join('\u0000'));
 const maximumViews = computed(() => Math.max(0, ...orderedRows.value.map((row) => row.views)));
@@ -50,7 +59,7 @@ const visibleRows = computed(() => {
 });
 const pageOffset = computed(() => pageIndex.value * pageSize.value);
 
-watch(rowKeys, () => {
+watch([rowKeys, order], () => {
   pageIndex.value = 0;
 });
 
@@ -116,8 +125,14 @@ function rowRank(index: number): string {
       </h2>
       <CardHelp
         :title="title"
-        text="Ranked by page views. Percentages show the share of all views in this report. Use the row controls to include or exclude a result."
+        text="Sort by views or name. Percentages show the share of all views in this report. Use the row controls to include or exclude a result."
       />
+      <select v-if="rows.length > 1" v-model="order" :aria-label="'Sort ' + title" class="audience-sort">
+        <option value="most">Views ↓</option>
+        <option value="least">Views ↑</option>
+        <option value="az">A–Z</option>
+        <option value="za">Z–A</option>
+      </select>
     </header>
 
     <div v-if="orderedRows.length" class="audience-table-wrap">
@@ -210,6 +225,20 @@ function rowRank(index: number): string {
 
 .audience-card-heading {
   margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.audience-sort {
+  margin-left: auto;
+  padding: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--panel);
+  cursor: pointer;
+  border-radius: 5px;
+}
+.audience-sort:hover {
+  background: var(--canvas);
 }
 
 .audience-pager {
