@@ -29,6 +29,7 @@ import {
   utcDay,
 } from './utils';
 import {
+  MAX_DAILY_LIKES,
   findSite,
   getBreakdown,
   getBucketDetails,
@@ -134,9 +135,6 @@ async function eventContext(
     visitorHash,
     country: cf?.country || null,
     city: cf?.city || null,
-    region: cf?.region || null,
-    timezone: cf?.timezone || null,
-    colo: cf?.colo || null,
     browser,
     os,
     device,
@@ -203,7 +201,9 @@ async function handleLike(request: Request, env: Env, legacy: boolean): Promise<
   }
 
   const path = bodyPath || `/${slug}/`;
-  const count = Math.min(Math.max(1, Math.trunc(Number(body.count)) || 1), 10);
+  // Number() throws on some objects.
+  const requested = typeof body.count === 'number' || typeof body.count === 'string' ? Number(body.count) : 1;
+  const count = Math.min(Math.max(1, Math.trunc(requested) || 1), MAX_DAILY_LIKES);
   const context = await eventContext(request, env, ingest, slug, path);
   const result = await recordLikeEvent(env.DB, { ...context, count });
 

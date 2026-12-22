@@ -48,7 +48,9 @@ Slice 3, sites and popular posts (migration 0004)
 Slice 4, reader signals
 - AC13 `?pagepulse=ignore` on the site turns counting off for that browser and `?pagepulse=count`
   turns it on again, for views, reading time, outbound clicks and likes. The parameter is removed from the address. Counters still display. Nothing is
-  stored for other readers. Sites offers both links.
+  stored for other readers. Sites offers both links; they ship with slice 5, which
+  goes live at least an hour after slice 4 and the blogs' own changes, because browsers may keep the
+  old tracker that long.
 - AC14 A page whose script tag has `data-missing` reports a missing page once and is not counted as
   a view. The dashboard lists missing paths with the linking website or own page, also in a period
   without any view. Page views and counters do not change.
@@ -57,13 +59,14 @@ Slice 4, reader signals
 Slice 5, email (migration 0005)
 - AC16 One email summarises the last full Monday to Sunday (owner time) for all sites: views,
   visitors and likes with the change from the week before, top pages and top sources. It is due from
-  Monday 08:00 and stays due until it is sent.
+  Monday 08:00 and stays due until it is sent or the next week's email replaces it.
 - AC17 A spike email goes out when a site's last 24 hours have at least 50 views and at least 3
   times its median day of the 28 days before those 24 hours, counting days without views as 0. A
   site needs 14 days since its first view. After a sent spike email, that site sends no other for 48
   hours.
 - AC18 Repeated or overlapping cron runs send one email. After a failed send the next run tries
-  again: the weekly email always, a spike only while it still qualifies.
+  again: the weekly email always, a spike only while it still qualifies. One exception: if the mail
+  service takes the email but the Worker stops before saving that, a second copy may follow.
 - AC19 With no `REPORT_EMAIL`, no sender or no binding, nothing is sent. Tests and local runs only
   use a fake or simulated binding.
 
@@ -71,12 +74,16 @@ Slice 5, email (migration 0005)
 
 - Page IDs (AC7): also allow `.`, `~`, `+`, `@`, `!`, `$`, `&`, `'`, `(`, `)`, `*`, `;` and `=`. Comma
   and colon stay dropped: the batch stats API splits on commas and the dashboard uses `slug:`.
-  Order: percent-encode non-ASCII characters (broken surrogate pairs first replaced, so it cannot throw), cut at 128, drop the rest, lowercase. An explicit slug
-  is lowercased before the encoding, as the tracker does when it reads counters. (agent)
-- Old counters (AC7): before the deploy, a read-only query lists the stored paths whose ID changes.
-  None of the sitemap paths of either blog (110 and 172) has such a character. If the query finds a
-  page, its old counter is copied to the new ID with the owner's yes; a mixed counter stays where it
-  is. A rollback needs no change: old code reads the old IDs.
+  Order: in a path, percent-encode what a browser encodes (non-ASCII, space, `"<>{}^` and backtick);
+  in an explicit slug only non-ASCII, so its spaces stay dropped as today. Broken surrogate pairs are
+  replaced first, so encoding cannot throw. Then cut at 128, drop the rest, lowercase. An explicit
+  slug is lowercased before the encoding, as the tracker does when it reads counters. (agent)
+- Old counters (AC7): before the deploy, a read-only query lists the stored view and like paths whose
+  ID changes. None of the sitemap paths of either blog (110 and 172) has such a character, and
+  risanb.com's explicit slugs are the last part of those paths. If the query finds a page, its
+  counter and events are moved, not copied, to the new ID with the owner's yes; a counter that mixes
+  two pages stays where it is. A move happens right after the deploy, and a rollback would need it
+  reversed. Without affected pages none of this applies.
 - Likes (AC8): 10 per visitor, page and day (user accepted). One D1 batch, which runs as a
   transaction: first the counter upsert adds `MAX(0, MIN(count, 10 - used))`, then the event insert
   applies the same expression and skips zero. `used` is `COALESCE(SUM(value), 0)` over the `like`
@@ -85,13 +92,16 @@ Slice 5, email (migration 0005)
 - Region, time zone, colo: stop writing, keep the old columns and values. Dropping them rewrites
   the table and cannot be undone. (agent)
 - Removing a site sets `sites.removed_at`. Every lookup skips such a row, so ingest, stats and
-  reports refuse the site. Adding the domain again clears it, so a site keeps its ID. A request that
-  passed the check just before the removal may still store its event, which changes nothing. (agent)
+  reports refuse the site, and the report looks up the site before its cache. Adding the domain
+  again clears it, so a site keeps its ID. A request that passed the check just before the removal
+  may still store its event, which changes nothing. Code from before this slice would collect for a
+  removed site again, so a rollback after a removal must keep this rule. (agent)
 - The popular list reads the site row on every request and caches only the result, for 10 minutes,
   inside the Worker. The response itself is `no-store`. The cache key holds only the site
   ID, the limited count and the cleaned prefix. The prefix is compared with `substr`, not `LIKE`.
 - Site activity (AC10) is its own request, made only by the Sites page. Per site it reads the newest
-  view and the last 24 hours through `idx_events_site_time`, never the whole table.
+  view and the last 24 hours through `idx_events_site_time`. A site that only gets other events would
+  read more; at this traffic an extra index costs more writes than it saves.
 - Migration 0004 adds `sites.popular INTEGER NOT NULL DEFAULT 0` and `sites.removed_at TEXT`.
   Migration 0005 adds `notifications (site TEXT NOT NULL, kind TEXT NOT NULL, claim TEXT, claimed_at
   TEXT, sent_period TEXT, sent_at TEXT, PRIMARY KEY (site, kind))`. `schema.sql` and the
@@ -101,11 +111,13 @@ Slice 5, email (migration 0005)
   old code keeps working.
 - Missing pages: `events` rows with `type = 'missing'`. `path` is the missing path; `referrer` is
   the host, or the own page's path for internal links. Every existing query filters by type. `slug`
-  is the fixed value `missing`, because a path can clean to nothing. The tracker handles `data-missing` before `data-auto` and then stops. The 404 page keeps
+  is the fixed value `missing`, because a path can clean to nothing. The tracker handles `data-missing` before `data-auto`, waits for a
+  prerendered page to open as views do, and then stops. The 404 page keeps
   `data-auto="false"` next to it, so a cached older script still counts nothing.
 - Ignoring own visits is read when a page loads, in its own `try`, so blocked storage never stops the
-  tracker. risanb.com's like button posts by itself, so its
-  `postLikes` checks the same localStorage key.
+  tracker. risanb.com's like button posts by itself, so it
+  checks the same localStorage key on click and before sending: an ignored click is not counted, kept
+  or charged to the reader's own limit.
 - Email dedupe: one hourly cron, one `notifications` row per site and kind (`''` as the site of the
   weekly email). One conditional upsert takes the claim: not while another claim is younger than 30
   minutes, not when `sent_period` is this week (weekly), not within 48 hours of `sent_at` (spike).
@@ -127,4 +139,4 @@ Slice 5, email (migration 0005)
 4. pagepulse, `feat/reader-signals`: AC13-AC15 (after: 3). Then risanb.com: its 404 page adds
    `data-missing`, and its like button respects the ignore setting. The 404 page of blog.risanb.com
    counts as a normal view today; it gets both attributes too.
-5. pagepulse, `feat/email-reports`: AC16-AC19 (after: 3)
+5. pagepulse, `feat/email-reports`: AC16-AC19 and the AC13 links (after: 4 live for an hour)
