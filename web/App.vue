@@ -171,19 +171,19 @@ const updatedAt = computed(() => {
   const elapsedMinutes = Math.max(0, Math.floor((currentTime.value - dataLoadedAt.value) / 60_000));
 
   if (elapsedMinutes < 1) {
-    return 'Updated just now';
+    return 'just now';
   }
 
   if (elapsedMinutes < 60) {
-    return `Updated ${elapsedMinutes}m ago`;
+    return `${elapsedMinutes}m ago`;
   }
 
   const elapsedHours = Math.floor(elapsedMinutes / 60);
   if (elapsedHours < 24) {
-    return `Updated ${elapsedHours}h ago`;
+    return `${elapsedHours}h ago`;
   }
 
-  return `Updated ${Math.floor(elapsedHours / 24)}d ago`;
+  return `${Math.floor(elapsedHours / 24)}d ago`;
 });
 
 function localTimezoneOffset(): number {
@@ -609,12 +609,15 @@ onBeforeUnmount(() => {
               <button
                 class="btn refresh-button"
                 aria-label="Refresh"
+                aria-describedby="report-age"
                 type="button"
                 title="Request the latest dashboard data. A recent cached response may be returned."
                 @click="retryLoad"
               >
                 <RefreshCwIcon class="icon-14" aria-hidden="true" />
-                <span>{{ updatedAt || 'Refresh' }}</span>
+                <span id="report-age"
+                  ><span v-if="updatedAt" class="age-label">Updated </span>{{ updatedAt || 'Refresh' }}</span
+                >
               </button>
             </div>
           </div>

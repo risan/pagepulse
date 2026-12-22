@@ -228,7 +228,7 @@ onBeforeUnmount(() => {
           @mousedown.prevent
           @click="choose(page)"
         >
-          {{ page.path }}<small v-if="!page.path.replace(/\/$/, '').endsWith('/' + page.slug)">{{ page.slug }}</small>
+          {{ page.path }}<small v-if="page.path.replace(/^\/+|\/+$/g, '') !== page.slug">{{ page.slug }}</small>
         </div>
       </div>
       <footer v-if="query && (offset || more)">

@@ -26,14 +26,18 @@ test('slash respects input and dialog focus, then searches across periods and re
 }) => {
   await start(page, 'period=90d&device=desktop');
   const local = page.getByPlaceholder('Search pages');
+  const search = page.getByLabel('Page path or slug');
   await local.press('/');
-  await expect(dialog(page)).toHaveCount(0);
+  await expect(local).toHaveValue('/');
+  await expect(local).toBeFocused();
+  await expect(search).toHaveAttribute('aria-expanded', 'false');
   await button(page, 'Chart notes').click();
-  await page.keyboard.press('/');
-  await expect(dialog(page)).toHaveCount(1);
+  const close = button(dialog(page), 'Close');
+  await close.press('/');
+  await expect(close).toBeFocused();
+  await expect(search).toHaveAttribute('aria-expanded', 'false');
   await page.keyboard.press('Escape');
   await page.keyboard.press('/');
-  const search = page.getByLabel('Page path or slug');
   await expect(search).toBeFocused();
   await search.fill('posts');
   await button(page, 'Next').click();
@@ -125,6 +129,27 @@ test('inline page search expands, supports the keyboard and preserves all other 
   await expect(page.locator('.filter-chips')).toHaveCount(0);
 });
 
+test('page results distinguish different slugs for the same path', async ({ page }) => {
+  await page.route(base + '/dashboard/api/pages?*', (route) =>
+    route.fulfill({
+      json: {
+        pages: [
+          { slug: 'blog/hello', path: '/blog/hello/' },
+          { slug: 'hello', path: '/blog/hello/' },
+        ],
+        more: false,
+      },
+    }),
+  );
+  await start(page);
+  await page.getByLabel('Page path or slug').fill('hello');
+  const options = page.locator('.match');
+  await expect(options.first()).toHaveText('/blog/hello/');
+  await expect(options.last().locator('small')).toHaveText('hello');
+  await options.last().click();
+  await expect(page).toHaveURL(/page=hello/);
+});
+
 test('calendar drafts, previews and applies inclusive ranges without a modal', async ({ page }) => {
   await start(page, 'period=7d&back=1&device=desktop');
   await button(page, 'Custom dates').click();
@@ -176,9 +201,30 @@ test('keyboard can select one day and the calendar stops at 366 inclusive days',
   await expect(button(page, 'Apply dates')).toBeEnabled();
 });
 
+test('previous month keeps the first in-range day keyboard accessible', async ({ page }) => {
+  await start(page);
+  await button(page, 'Custom dates').click();
+  const picker = page.locator('.range-picker');
+  const year = picker.getByLabel('Year', { exact: true });
+  const month = picker.getByLabel('Month', { exact: true });
+  await year.selectOption('2025');
+  await month.selectOption('6');
+  await picker.locator('[data-value="2025-06-15"]').click();
+  await month.selectOption('7');
+  await year.selectOption('2024');
+  await button(page, 'Previous month').click();
+  await button(page, 'Next month').press('Tab');
+  const earliest = picker.locator('[data-value="2024-06-15"]');
+  await expect(earliest).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(picker).toContainText('366 days');
+});
+
 test('narrow toolbar keeps the inline controls and popup panels inside the viewport', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await start(page, 'period=90d&device=desktop&country=ID');
+  await expect(page.locator('#report-age')).toBeVisible();
+  await expect(button(page, 'Refresh')).toHaveAccessibleDescription(/just now|ago/);
   const controls = page.locator('.report-meta button, .finder input');
   for (const el of await controls.all()) {
     await expect(el).toHaveCSS('height', '34px');

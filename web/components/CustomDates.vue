@@ -30,8 +30,8 @@ const month = shallowRef<DateValue>(first);
 const range = shallowRef<DateRange>({ start: undefined, end: undefined });
 const months = Array.from({ length: 12 }, (_, i) => new Date(2020, i, 1).toLocaleString('en-US', { month: 'long' }));
 const anchor = computed(() => (range.value.end ? undefined : range.value.start));
-const min = computed(() => (anchor.value ? maxDate(first, anchor.value.subtract({ days: 365 })) : first));
-const max = computed(() => (anchor.value ? minDate(today.value, anchor.value.add({ days: 365 })) : today.value));
+const min = computed(() => maxDate(first, anchor.value?.subtract({ days: 365 })) ?? first);
+const max = computed(() => minDate(today.value, anchor.value?.add({ days: 365 })) ?? today.value);
 const years = computed(() => Array.from({ length: max.value.year - min.value.year + 1 }, (_, i) => max.value.year - i));
 const dates = computed(() => ({ from: range.value.start?.toString() ?? '', to: range.value.end?.toString() ?? '' }));
 const error = computed(() => dateRangeError(dates.value, today.value.toString()));
@@ -63,7 +63,12 @@ function toggle(show: boolean) {
 
 function changeMonth(field: 'month' | 'year', event: Event) {
   const next = month.value.set({ [field]: Number((event.target as HTMLSelectElement).value), day: 1 });
-  month.value = minDate(max.value, maxDate(min.value, next));
+  setMonth(next);
+}
+
+function setMonth(next: DateValue) {
+  // The previous-month button targets the first, which can precede the 366-day window.
+  month.value = minDate(max.value, maxDate(min.value, next) ?? next);
 }
 
 function labelDate(date: DateValue | undefined) {
@@ -106,7 +111,8 @@ function apply() {
         <RangeCalendarRoot
           v-slot="{ grid, weekDays }"
           v-model="range"
-          v-model:placeholder="month"
+          :placeholder="month"
+          @update:placeholder="setMonth"
           :min-value="min"
           :max-value="max"
           calendar-label="Report dates"

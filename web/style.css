@@ -523,17 +523,28 @@ textarea:focus-visible,
   .report-actions {
     flex: 1 1 0;
   }
-  .report-meta .report-action,
   .report-meta .refresh-button {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+  .report-meta .report-action {
     width: 34px;
     padding: 0;
   }
   .report-action span,
-  .refresh-button span {
+  .refresh-button .age-label {
     display: none;
   }
   .report-meta-status {
     order: 4;
+  }
+}
+
+@media (max-width: 360px) {
+  .report-meta,
+  .report-meta-status,
+  .report-actions {
+    gap: 5px;
   }
 }
 
