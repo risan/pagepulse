@@ -1,10 +1,14 @@
--- Fresh install. Upgrading an existing database? Run migrations/0002_v2.sql (v1 -> v2) and migrations/0003_scroll_and_slug_index.sql instead.
+-- Fresh install. Upgrading an existing database? Run the files in migrations/ instead (see README.md).
 
 CREATE TABLE IF NOT EXISTS sites (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   domain TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  -- 1 when anyone may read the list of the site's most viewed pages.
+  popular INTEGER NOT NULL DEFAULT 0,
+  -- Set when the owner removed the site. Its data stays, and adding the domain again brings it back.
+  removed_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS page_stats (

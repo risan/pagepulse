@@ -129,6 +129,20 @@ function addFilters(params: URLSearchParams, query: DashboardQuery | LocationQue
   }
 }
 
+export function elapsedLabel(milliseconds: number): string {
+  const minutes = Math.max(0, Math.floor(milliseconds / 60_000));
+  if (minutes < 1) {
+    return 'just now';
+  }
+
+  if (minutes < 60) {
+    return `${minutes}m ago`;
+  }
+
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
+}
+
 export function buildLiveUrl(query: DashboardQuery | LocationQuery): string {
   const params = new URLSearchParams({ site: queryString(query, 'site') ?? '' });
   addFilters(params, query);

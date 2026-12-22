@@ -235,3 +235,173 @@ describe('admin routes', () => {
     expect(await response.json()).toEqual({ error: 'Internal error' });
   });
 });
+
+describe('changing sites', () => {
+  const HOUR = 60 * 60 * 1000;
+  const send = (method: string, body: unknown, origin: string = BASE, access = true) =>
+    call(
+      new Request(`${BASE}/dashboard/api/sites`, {
+        method,
+        headers: { 'Content-Type': 'application/json', Origin: origin },
+        body: JSON.stringify(body),
+      }),
+      access ? devAccess() : undefined
+    );
+  const view = (ago: number, site = 'example.com', type = 'view') =>
+    env.DB.prepare(
+      `INSERT INTO events (site, type, slug, path, source_group, visitor_hash, created_at)
+      VALUES (?1, ?2, 'post', '/post/', 'direct', 'a', ?3)`
+    )
+      .bind(site, type, new Date(Date.now() - ago).toISOString().slice(0, 19).replace('T', ' '))
+      .run();
+  const collect = () =>
+    call(
+      new Request(`${BASE}/api/v1/views`, {
+        method: 'POST',
+        headers: { Origin: 'https://example.com', 'User-Agent': 'Mozilla/5.0 Chrome/126' },
+        body: JSON.stringify({ site: 'example.com', path: '/post/' }),
+      })
+    );
+  const siteIds = async () => {
+    const body = await (await call(get('/dashboard/api/sites'), devAccess())).json<{ sites: { id: string }[] }>();
+    return body.sites.map(({ id }) => id);
+  };
+
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare(
+      "INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com'), ('old-id', 'Old', 'old.com')"
+    ).run();
+  });
+
+  it('renames a site and switches its public list', async () => {
+    const response = await send('PATCH', { id: 'example.com', name: ' My blog ', popular: true });
+    expect(await response.json()).toMatchObject({ site: { id: 'example.com', name: 'My blog', popular: 1 } });
+
+    expect((await send('PATCH', { id: 'example.com', name: '  ', popular: true })).status).toBe(400);
+    expect((await send('PATCH', { id: 'example.com', name: 'x' })).status).toBe(400);
+    expect((await send('PATCH', { id: 'nope.com', name: 'x', popular: false })).status).toBe(404);
+  });
+
+  it('changes nothing without Access or from another origin', async () => {
+    const rename = { id: 'example.com', name: 'x', popular: true };
+    const remove = { id: 'example.com', domain: 'example.com' };
+    expect((await send('PATCH', rename, 'https://evil.com')).status).toBe(403);
+    expect((await send('DELETE', remove, 'https://evil.com')).status).toBe(403);
+    expect((await send('PATCH', rename, BASE, false)).status).toBe(403);
+    expect((await send('DELETE', remove, BASE, false)).status).toBe(403);
+
+    const row = await env.DB.prepare("SELECT name, popular, removed_at FROM sites WHERE id = 'example.com'").first();
+    expect(row).toEqual({ name: 'Example', popular: 0, removed_at: null });
+  });
+
+  it('removes a site only when its domain is typed, and brings its data back when it is added again', async () => {
+    const report = '/dashboard/api/breakdown?site=example.com&period=24h';
+    expect((await collect()).status).toBe(200);
+    await send('PATCH', { id: 'example.com', name: 'My blog', popular: true });
+    expect((await call(get(report), devAccess())).status).toBe(200);
+
+    expect((await send('DELETE', { id: 'example.com', domain: 'other.com' })).status).toBe(400);
+    expect((await send('DELETE', { id: 'example.com' })).status).toBe(400);
+    expect(await siteIds()).toContain('example.com');
+
+    expect((await send('DELETE', { id: 'example.com', domain: 'Example.com' })).status).toBe(200);
+    expect(await siteIds()).toEqual(['old-id']);
+    expect((await collect()).status).toBe(400);
+    expect((await call(get('/api/v1/stats?site=example.com&slug=post'))).status).toBe(400);
+    expect((await call(get(report), devAccess())).status).toBe(404);
+    expect((await send('PATCH', { id: 'example.com', name: 'x', popular: true })).status).toBe(404);
+
+    const added = await call(addSite({ domain: 'example.com' }), devAccess());
+    expect(added.status).toBe(201);
+    expect(await added.json()).toMatchObject({ site: { id: 'example.com', name: 'My blog', popular: 0 } });
+    expect(await (await call(get('/api/v1/stats?site=example.com&slug=post'))).json()).toMatchObject({ views: 1 });
+  });
+
+  it('keeps the id of a removed site whose id is not its domain', async () => {
+    await send('DELETE', { id: 'old-id', domain: 'old.com' });
+    const added = await call(addSite({ domain: 'old.com', name: 'New name' }), devAccess());
+    expect(await added.json()).toMatchObject({ site: { id: 'old-id', name: 'New name', domain: 'old.com' } });
+    expect((await call(addSite({ domain: 'old.com' }), devAccess())).status).toBe(409);
+  });
+
+  it('reports the last view and the views of 24 hours for each site', async () => {
+    await view(2 * HOUR);
+    await view(23 * HOUR);
+    await view(25 * HOUR);
+    await view(HOUR, 'example.com', 'like');
+    await view(HOUR, 'old-id', 'like');
+
+    const response = await call(get('/dashboard/api/sites/activity'), devAccess());
+    const { activity } = await response.json<{ activity: { id: string; last_view: string | null; views_24h: number }[] }>();
+    expect(activity).toEqual([
+      { id: 'example.com', last_view: expect.any(String), views_24h: 2 },
+      { id: 'old-id', last_view: null, views_24h: 0 },
+    ]);
+    const age = Date.now() - Date.parse(activity[0].last_view!.replace(' ', 'T') + 'Z');
+    expect(Math.round(age / HOUR)).toBe(2);
+    expect((await call(get('/dashboard/api/sites/activity'))).status).toBe(403);
+  });
+
+  describe('GET /api/v1/popular', () => {
+    const popular = async (query = '') => {
+      const response = await call(get(`/api/v1/popular?site=example.com${query}`));
+      return { status: response.status, headers: response.headers, body: await response.json<Record<string, unknown>>() };
+    };
+    const slugs = async (query = '') => ((await popular(query)).body.pages as { slug: string }[]).map(({ slug }) => slug);
+    const setPopular = (value: boolean) => send('PATCH', { id: 'example.com', name: 'Example', popular: value });
+
+    beforeEach(async () => {
+      await caches.default.delete(
+        new Request(`${BASE}/dashboard/api/popular/cache/v1?site=example.com&limit=10&prefix=`)
+      );
+      await env.DB.prepare(
+        `INSERT INTO page_stats (site, slug, views, likes) VALUES
+        ('example.com', 'posts/a_b', 5, 1), ('example.com', 'posts/axb', 9, 0), ('example.com', 'index', 20, 0),
+        ('example.com', 'posts/c', 5, 3), ('old-id', 'secret', 99, 0)`
+      ).run();
+    });
+
+    it('is off until the owner switches it on', async () => {
+      expect((await popular()).status).toBe(403);
+      await setPopular(true);
+      const { status, headers, body } = await popular();
+      expect(status).toBe(200);
+      expect(headers.get('Access-Control-Allow-Origin')).toBe('*');
+      expect(headers.get('Cache-Control')).toBe('no-store');
+      expect(body).toEqual({
+        site: 'example.com',
+        pages: [
+          { slug: 'index', views: 20, likes: 0 },
+          { slug: 'posts/axb', views: 9, likes: 0 },
+          { slug: 'posts/c', views: 5, likes: 3 },
+          { slug: 'posts/a_b', views: 5, likes: 1 },
+        ],
+      });
+    });
+
+    it('filters by an exact prefix and limits the number of pages', async () => {
+      await setPopular(true);
+      expect(await slugs('&prefix=/posts/')).toEqual(['posts/axb', 'posts/c', 'posts/a_b']);
+      expect(await slugs('&prefix=posts/a_')).toEqual(['posts/a_b']);
+      expect(await slugs('&limit=1')).toEqual(['index']);
+      expect(await slugs('&limit=1000')).toHaveLength(4);
+      expect(await slugs('&limit=-3')).toHaveLength(1);
+    });
+
+    it('caches the list, but never past switching it off or removing the site', async () => {
+      await setPopular(true);
+      expect(await slugs()).toHaveLength(4);
+      await env.DB.prepare("DELETE FROM page_stats WHERE slug = 'index'").run();
+      expect(await slugs()).toHaveLength(4);
+
+      await setPopular(false);
+      expect((await popular()).status).toBe(403);
+      await setPopular(true);
+      await send('DELETE', { id: 'example.com', domain: 'example.com' });
+      expect((await popular()).status).toBe(400);
+      await call(addSite({ domain: 'example.com' }), devAccess());
+      expect((await popular()).status).toBe(403);
+    });
+  });
+});

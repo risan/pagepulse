@@ -37,6 +37,8 @@ import {
   searchPages,
   sourceQuality,
   getBatchPageStats,
+  getPopularPages,
+  getSiteActivity,
   getDailySalt,
   getPageStats,
   getRegisteredSites,
@@ -45,7 +47,9 @@ import {
   recordLikeEvent,
   recordOutbound,
   recordViewEvent,
+  removeSite,
   resolvePageSlug,
+  updateSite,
   type EventContext,
 } from './db';
 import { serveDashboardAsset } from './dashboard';
@@ -53,6 +57,7 @@ import { TRACKER_JS } from '../generated/dashboard-assets.generated';
 
 const MAX_ENGAGED_MS = 30 * 60 * 1000;
 const MAX_BATCH_SLUGS = 50;
+const MAX_POPULAR_PAGES = 100;
 
 function publicJson(body: unknown, status: number = 200): Response {
   return Response.json(body, { status, headers: CORS_HEADERS });
@@ -300,7 +305,41 @@ async function handleBatchStats(url: URL, env: Env): Promise<Response> {
   return publicJson({ site: site.id, stats });
 }
 
-async function routePublic(request: Request, env: Env, url: URL): Promise<Response> {
+/**
+ * The most viewed pages of a site that switched the list on. The setting is read on every request, so
+ * switching it off works at once; only the list itself is cached.
+ */
+async function handlePopular(url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const site = await siteFromQuery(url, env, false);
+  if (site instanceof Response) {
+    return site;
+  }
+
+  if (!site.popular) {
+    return publicJson({ error: 'The list of popular pages is off for this site' }, 403);
+  }
+
+  const limit = Math.min(Math.max(1, Math.trunc(Number(url.searchParams.get('limit') || 10)) || 1), MAX_POPULAR_PAGES);
+  const prefix = sanitizeSlug(url.searchParams.get('prefix')).replace(/^\/+/, '');
+  // Under /dashboard, so only requests that Access signed in could ever address the entry itself.
+  const cacheKey = new Request(
+    `${url.origin}/dashboard/api/popular/cache/v1?${new URLSearchParams({ site: site.id, limit: String(limit), prefix })}`,
+  );
+  const cache = typeof caches === 'undefined' ? null : caches.default;
+  const cached = await cache?.match(cacheKey);
+  const pages = cached
+    ? await cached.json<Awaited<ReturnType<typeof getPopularPages>>>()
+    : await getPopularPages(env.DB, site.id, prefix, limit);
+  if (cache && !cached) {
+    ctx.waitUntil(cache.put(cacheKey, Response.json(pages, { headers: { 'Cache-Control': 'public, max-age=600' } })));
+  }
+
+  const response = publicJson({ site: site.id, pages });
+  response.headers.set('Cache-Control', 'no-store');
+  return response;
+}
+
+async function routePublic(request: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response> {
   const { pathname } = url;
   const method = request.method;
 
@@ -344,6 +383,10 @@ async function routePublic(request: Request, env: Env, url: URL): Promise<Respon
     return handleBatchStats(url, env);
   }
 
+  if (method === 'GET' && pathname === '/api/v1/popular') {
+    return handlePopular(url, env, ctx);
+  }
+
   // Legacy aliases: remove after risanb.com moves to /script.js.
   if (method === 'POST' && pathname === '/api/views') {
     return handleEvent(request, env, true);
@@ -360,13 +403,13 @@ async function routePublic(request: Request, env: Env, url: URL): Promise<Respon
   return new Response('Not Found', { status: 404, headers: CORS_HEADERS });
 }
 
-async function handlePublic(request: Request, env: Env, url: URL): Promise<Response> {
+async function handlePublic(request: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response> {
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
   }
 
   try {
-    return await routePublic(request, env, url);
+    return await routePublic(request, env, ctx, url);
   } catch (err) {
     console.error(err);
     return publicJson({ error: 'Internal error' }, 500);
@@ -424,8 +467,9 @@ function accessRequiredPage(url: URL): Response {
   return new Response(html, { status: 403, headers: HTML_HEADERS });
 }
 
-async function handleAddSite(request: Request, env: Env, url: URL): Promise<Response> {
-  // CSRF guard: only the dashboard page itself may add sites.
+/** The body of a change made in the dashboard. */
+async function readAdminBody(request: Request, url: URL): Promise<Record<string, unknown> | Response> {
+  // CSRF guard: only the dashboard page itself may change sites.
   if (request.headers.get('Origin') !== url.origin) {
     return adminJson({ error: 'Origin not allowed' }, 403);
   }
@@ -437,20 +481,55 @@ async function handleAddSite(request: Request, env: Env, url: URL): Promise<Resp
       : adminJson({ error: 'Invalid JSON body' }, 400);
   }
 
-  const { body } = parsed;
+  return parsed.body;
+}
+
+async function handleAddSite(request: Request, env: Env, url: URL): Promise<Response> {
+  const body = await readAdminBody(request, url);
+  if (body instanceof Response) {
+    return body;
+  }
 
   const domain = normalizeDomain(body.domain);
   if (!domain) {
     return adminJson({ error: 'Enter a domain like example.com' }, 400);
   }
 
-  const name = sanitizeString(body.name, 64) || domain;
-  const site = await insertSite(env.DB, domain, name);
+  const site = await insertSite(env.DB, domain, sanitizeString(body.name, 64));
   if (!site) {
     return adminJson({ error: `${domain} is already added` }, 409);
   }
 
   return adminJson({ site }, 201);
+}
+
+async function handleChangeSite(request: Request, env: Env, url: URL): Promise<Response> {
+  const body = await readAdminBody(request, url);
+  if (body instanceof Response) {
+    return body;
+  }
+
+  const site = await findSite(env.DB, sanitizeString(body.id, 253));
+  if (!site) {
+    return adminJson({ error: 'Unknown site' }, 404);
+  }
+
+  if (request.method === 'DELETE') {
+    if (normalizeDomain(body.domain) !== normalizeDomain(site.domain)) {
+      return adminJson({ error: `Type ${site.domain} to remove this site` }, 400);
+    }
+
+    await removeSite(env.DB, site.id);
+    return adminJson({ ok: true });
+  }
+
+  const name = sanitizeString(body.name, 64);
+  if (!name || typeof body.popular !== 'boolean') {
+    return adminJson({ error: 'Enter a name for this site' }, 400);
+  }
+
+  const updated = await updateSite(env.DB, site.id, name, body.popular);
+  return updated ? adminJson({ site: updated }) : adminJson({ error: 'Unknown site' }, 404);
 }
 
 // Breakdowns are cached per data center to save D1 reads when the dashboard is reloaded.
@@ -668,16 +747,17 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
     return adminJson({ error: 'Invalid traffic quality request' }, 400);
   }
 
+  // Before the cache: a removed site must not show an older report.
+  const site = await findSite(env.DB, siteParam);
+  if (!site) {
+    return adminJson({ error: 'Unknown site' }, 404);
+  }
+
   const cache = quality !== null || bucket !== null || typeof caches === 'undefined' ? null : caches.default;
   const cacheKey = breakdownCacheKey(url.origin, siteParam, period, cachePage, tzOffset, filters, dates, back);
   const cached = await cache?.match(cacheKey);
   if (cached) {
     return breakdownResponse(cached.body);
-  }
-
-  const site = await findSite(env.DB, siteParam);
-  if (!site) {
-    return adminJson({ error: 'Unknown site' }, 404);
   }
 
   const bounds = bucket === null ? null : bucketBounds(window, bucket, tzOffset);
@@ -803,6 +883,14 @@ async function routeAdmin(
     return handleAddSite(request, env, url);
   }
 
+  if ((method === 'PATCH' || method === 'DELETE') && pathname === '/dashboard/api/sites') {
+    return handleChangeSite(request, env, url);
+  }
+
+  if (method === 'GET' && pathname === '/dashboard/api/sites/activity') {
+    return adminJson({ activity: await getSiteActivity(env.DB) });
+  }
+
   if (method === 'GET' && pathname === '/dashboard/api/pages') {
     const query = url.searchParams.get('q')?.trim();
     const offset = url.searchParams.get('offset') ?? '0';
@@ -875,6 +963,6 @@ export default {
       return handleAdmin(request, env, ctx, url);
     }
 
-    return handlePublic(request, env, url);
+    return handlePublic(request, env, ctx, url);
   },
 } satisfies ExportedHandler<Env>;

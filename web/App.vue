@@ -26,6 +26,7 @@ import {
   buildLiveUrl,
   clearBreakdownFilters,
   createRequestSequence,
+  elapsedLabel,
   normalizedPeriod,
   stepPeriod,
   patchQuery,
@@ -174,22 +175,7 @@ const updatedAt = computed(() => {
     return '';
   }
 
-  const elapsedMinutes = Math.max(0, Math.floor((currentTime.value - dataLoadedAt.value) / 60_000));
-
-  if (elapsedMinutes < 1) {
-    return 'just now';
-  }
-
-  if (elapsedMinutes < 60) {
-    return `${elapsedMinutes}m ago`;
-  }
-
-  const elapsedHours = Math.floor(elapsedMinutes / 60);
-  if (elapsedHours < 24) {
-    return `${elapsedHours}h ago`;
-  }
-
-  return `${Math.floor(elapsedHours / 24)}d ago`;
+  return elapsedLabel(currentTime.value - dataLoadedAt.value);
 });
 
 function localTimezoneOffset(): number {
@@ -414,6 +400,17 @@ function addSite(site: Site) {
     left.domain.localeCompare(right.domain),
   );
   void router.replace({ path: '/dashboard/sites', query: patchQuery(route.query, { site: site.id, view: null }) });
+}
+
+function updateSite(site: Site) {
+  sites.value = sites.value.map((current) => (current.id === site.id ? site : current));
+}
+
+function removeSite(siteId: string) {
+  sites.value = sites.value.filter((site) => site.id !== siteId);
+  if (queryString(route.query, 'site') === siteId) {
+    void router.replace({ path: route.path, query: patchQuery(route.query, { site: null }) });
+  }
 }
 
 function retryLoad() {
@@ -713,7 +710,15 @@ onBeforeUnmount(() => {
       </template>
 
       <RouterView v-else-if="ready" v-slot="{ Component }">
-        <component :is="Component" v-if="Component" :sites="sites" @added="addSite" @select="selectSite" />
+        <component
+          :is="Component"
+          v-if="Component"
+          :sites="sites"
+          @added="addSite"
+          @updated="updateSite"
+          @removed="removeSite"
+          @select="selectSite"
+        />
       </RouterView>
     </main>
   </TooltipProvider>

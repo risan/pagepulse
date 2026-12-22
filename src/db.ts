@@ -10,6 +10,7 @@ import type {
   Period,
   SeriesPoint,
   Site,
+  SiteActivity,
   SourceGroup,
   Totals,
   TopPage,
@@ -28,17 +29,32 @@ import {
   sqlDateTime,
 } from './utils';
 
+const SITE_COLUMNS = 'id, name, domain, created_at, popular';
+
 export async function getRegisteredSites(db: D1Database): Promise<Site[]> {
   const { results } = await db
-    .prepare('SELECT id, name, domain, created_at FROM sites ORDER BY domain ASC')
+    .prepare(`SELECT ${SITE_COLUMNS} FROM sites WHERE removed_at IS NULL ORDER BY domain ASC`)
     .all<Site>();
   return results;
 }
 
 /**
+ * Adds a site, or brings back a removed one with its old id, so its reports and counters return.
  * Returns null when the id or the domain is already taken.
  */
 export async function insertSite(db: D1Database, domain: string, name: string): Promise<Site | null> {
+  const restored = await db
+    .prepare(
+      `UPDATE sites SET removed_at = NULL, popular = 0, name = CASE WHEN ?2 = '' THEN name ELSE ?2 END
+      WHERE (id = ?1 OR domain = ?1) AND removed_at IS NOT NULL
+      RETURNING ${SITE_COLUMNS}`,
+    )
+    .bind(domain, name)
+    .first<Site>();
+  if (restored) {
+    return restored;
+  }
+
   const existing = await findSite(db, domain);
   if (existing) {
     return null;
@@ -47,17 +63,64 @@ export async function insertSite(db: D1Database, domain: string, name: string): 
   return await db
     .prepare(
       `INSERT OR IGNORE INTO sites (id, name, domain, created_at) VALUES (?1, ?2, ?1, datetime('now'))
-      RETURNING id, name, domain, created_at`,
+      RETURNING ${SITE_COLUMNS}`,
     )
-    .bind(domain, name)
+    .bind(domain, name || domain)
     .first<Site>();
 }
 
 export async function findSite(db: D1Database, site: string): Promise<Site | null> {
   return await db
-    .prepare('SELECT id, name, domain, created_at FROM sites WHERE id = ?1 OR domain = ?1 LIMIT 1')
+    .prepare(`SELECT ${SITE_COLUMNS} FROM sites WHERE (id = ?1 OR domain = ?1) AND removed_at IS NULL LIMIT 1`)
     .bind(site)
     .first<Site>();
+}
+
+export async function updateSite(db: D1Database, id: string, name: string, popular: boolean): Promise<Site | null> {
+  return await db
+    .prepare(
+      `UPDATE sites SET name = ?2, popular = ?3 WHERE id = ?1 AND removed_at IS NULL RETURNING ${SITE_COLUMNS}`,
+    )
+    .bind(id, name, popular ? 1 : 0)
+    .first<Site>();
+}
+
+/** Only marks the site: every lookup skips it, so collecting stops and the data stays. */
+export async function removeSite(db: D1Database, id: string): Promise<void> {
+  await db
+    .prepare("UPDATE sites SET removed_at = datetime('now'), popular = 0 WHERE id = ?1 AND removed_at IS NULL")
+    .bind(id)
+    .run();
+}
+
+export async function getSiteActivity(db: D1Database): Promise<SiteActivity[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT id,
+        (SELECT created_at FROM events WHERE site = sites.id AND type = 'view' ORDER BY created_at DESC LIMIT 1)
+          AS last_view,
+        (SELECT COUNT(*) FROM events
+          WHERE site = sites.id AND type = 'view' AND created_at >= datetime('now', '-24 hours')) AS views_24h
+      FROM sites WHERE removed_at IS NULL`,
+    )
+    .all<SiteActivity>();
+  return results;
+}
+
+export async function getPopularPages(
+  db: D1Database,
+  site: string,
+  prefix: string,
+  limit: number,
+): Promise<{ slug: string; views: number; likes: number }[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT slug, views, likes FROM page_stats WHERE site = ?1 AND substr(slug, 1, length(?2)) = ?2
+      ORDER BY views DESC, likes DESC, slug ASC LIMIT ?3`,
+    )
+    .bind(site, prefix, limit)
+    .all<{ slug: string; views: number; likes: number }>();
+  return results;
 }
 
 export async function getPageStats(
