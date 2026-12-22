@@ -114,6 +114,10 @@
     };
 
     var send = function (path, payload) {
+      if (ignored()) {
+        return true;
+      }
+
       try {
         if (navigator.sendBeacon) {
           return navigator.sendBeacon(api + path, JSON.stringify(payload));
@@ -225,6 +229,8 @@
       // Blocked storage must not keep the parameter in the address.
       opened.then(function () {
         localStorage.setItem('pagepulse', choice);
+        // From now on another tab can change it.
+        choice = null;
       }).catch(none).then(function () {
         var url = new URL(location.href);
         url.searchParams.delete('pagepulse');

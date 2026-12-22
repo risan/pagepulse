@@ -668,29 +668,6 @@ function buildSeries(buckets: string[], rows: SeriesRow[], bounceRows: SeriesBou
   });
 }
 
-// More rows than shown, because several hosts can become one website.
-const MISSING_ROWS = 500;
-
-/** Hosts such as t.co and x.com are one website. A page on the site itself starts with "/" and stays as it is. */
-function rankedMissing(rows: { path: string; referrer: string; hits: number }[]): Breakdown['missing'] {
-  const pages = new Map<string, Breakdown['missing'][number]>();
-  for (const { path, referrer, hits } of rows) {
-    const external = referrer.startsWith('/') ? referrer : referrerName(referrer);
-    const source = ['direct', 'other', 'internal'].includes(referrer) ? null : external;
-    const key = `${path}\u0000${source}`;
-    const existing = pages.get(key);
-    if (existing) {
-      existing.hits += hits;
-    } else {
-      pages.set(key, { path, source, hits });
-    }
-  }
-
-  return [...pages.values()]
-    .sort((a, b) => b.hits - a.hits || a.path.localeCompare(b.path))
-    .slice(0, PAGE_LIST_LIMIT);
-}
-
 function sourceName(row: Omit<SeriesSourceRow, 'bucket'>): string {
   if (row.source_group === 'direct' || row.source_group === 'internal' || !row.referrer || row.referrer === 'other') {
     return CHANNEL_LABELS[row.source_group];
@@ -854,6 +831,13 @@ function referrerLabelSql(): string {
   });
   return `CASE ${cases.join(' ')} ELSE COALESCE(referrer, 'other') END`;
 }
+
+// A missing page was reached from a page on the site itself (kept as it is), from a website, or unknown.
+const missingSourceSql = `CASE
+  WHEN referrer IN ('direct', 'other', 'internal') THEN NULL
+  WHEN referrer LIKE '/%' THEN referrer
+  ELSE ${referrerLabelSql()}
+END`;
 
 const taggedView = '(utm_source IS NOT NULL OR utm_medium IS NOT NULL OR utm_campaign IS NOT NULL)';
 
@@ -1155,9 +1139,9 @@ export async function getBreakdown(
     // Stored without a device, country or slug of its own, so no filter can apply. "AND 0" skips the scan.
     missing: db
       .prepare(`
-        SELECT path, referrer, COUNT(*) AS hits, SUM(COUNT(*)) OVER () AS total FROM events
+        SELECT path, ${missingSourceSql} AS source, COUNT(*) AS hits, SUM(COUNT(*)) OVER () AS total FROM events
         WHERE ${inWindow} AND type = 'missing'${page || cohortFiltersApplied ? ' AND 0' : ''}
-        GROUP BY path, referrer ORDER BY hits DESC, path, referrer LIMIT ${MISSING_ROWS}`)
+        GROUP BY 1, 2 ORDER BY hits DESC, path, source LIMIT ${PAGE_LIST_LIMIT}`)
       .bind(...currentParams.slice(0, 3)),
     totals: current(totalsSql),
     bounce: current(bounceSql),
@@ -1350,7 +1334,7 @@ export async function getBreakdown(
   }
 
   const outbound = rows<Breakdown['outbound'][number] & { total: number }>('outbound');
-  const missing = rows<{ path: string; referrer: string; hits: number; total: number }>(
+  const missing = rows<{ path: string; source: string | null; hits: number; total: number }>(
     'missing',
   );
   const channels = rows<{
@@ -1425,7 +1409,7 @@ export async function getBreakdown(
     journeys,
     exits,
     outbound: outbound.map(({ slug, destination, clicks }) => ({ slug, destination, clicks })),
-    missing: rankedMissing(missing),
+    missing: missing.map(({ path, source, hits }) => ({ path, source, hits })),
     missing_hits: missing[0]?.total ?? 0,
     reader_totals: {
       reading_views: engagementRow.reading_views,

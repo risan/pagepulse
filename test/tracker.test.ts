@@ -325,10 +325,14 @@ describe('tracker behavior (R6)', () => {
       gate: (path) => (path === '/blog/first/' ? firstHeld : undefined),
     });
 
+    const first = tracker.api.last;
+    await nextTick();
     tracker.history.pushState({}, '', '/about/');
     await nextTick();
     const second = (await tracker.api.last) as { id: number };
+    expect(tracker.requests.map(({ body }) => (body as { path: string }).path)).toEqual(['/blog/first/', '/about/']);
     releaseFirst();
+    expect(await first).not.toMatchObject({ id: second.id });
     await nextTick();
     await new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -649,6 +653,30 @@ describe('ignoring own visits', () => {
     expect(reader.replaced).toEqual([]);
 
     await runTracker(source, { stored: null }).api.last;
+    expect(await countEvents()).toBe(2);
+  });
+
+  it('follows a choice made in another tab, also for a page that was opened earlier', async () => {
+    const source = await loadScript();
+    const stored: Record<string, string> = {};
+    for (const search of ['', '?pagepulse=count']) {
+      delete stored.pagepulse;
+      const tab = runTracker(source, { stored, search });
+      expect(await tab.api.last).toMatchObject({ id: expect.any(Number) });
+      runTracker(source, { stored, search: '?pagepulse=ignore' });
+      await nextTick();
+      expect(stored).toEqual({ pagepulse: 'ignore' });
+
+      const link = { protocol: 'https:', hostname: 'github.com', pathname: '/' };
+      tab.fire('document:click', { type: 'click', button: 0, target: { closest: () => link } });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      tab.document.visibilityState = 'hidden';
+      tab.fire('document:visibilitychange');
+      await nextTick();
+      expect(tab.beacons, search).toEqual([]);
+      expect(await tab.api.like(1), search).toMatchObject({ id: null });
+    }
+
     expect(await countEvents()).toBe(2);
   });
 

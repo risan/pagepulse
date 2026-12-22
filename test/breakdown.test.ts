@@ -527,19 +527,17 @@ describe('GET /dashboard/api/breakdown', () => {
 
   it('joins the hosts of one website before it cuts the list, and keeps own pages as they are', async () => {
     const at = new Date(Date.now() - 60_000).toISOString().slice(0, 19).replace('T', ' ');
-    const hit = (path: string, referrer: string, source_group = 'social') => ({
+    const hit = (path: string, referrer: string, group = 'social') => ({
       at,
       type: 'missing' as const,
       slug: 'missing',
       path,
       referrer,
-      source_group,
+      group,
     });
     await seed([
-      ...Array.from({ length: 60 }, (_, i) => hit(`/a${String(i).padStart(2, '0')}/`, 't.co')),
-      ...Array.from({ length: 60 }, (_, i) => hit(`/a${String(i).padStart(2, '0')}/`, 'x.com')),
+      ...Array.from({ length: 600 }, (_, i) => hit(`/a${String(i).padStart(3, '0')}/`, 't.co')),
       hit('/z/', 't.co'),
-      hit('/z/', 'x.com'),
       hit('/z/', 'x.com'),
       hit('/y/', '/docs.github.com', 'internal'),
       hit('/y/', '/docs.github.com', 'internal'),
@@ -550,11 +548,11 @@ describe('GET /dashboard/api/breakdown', () => {
     const report = await breakdown('site=example.com&period=7d');
     expect(report.missing.slice(0, 3)).toEqual([
       { path: '/y/', source: '/docs.github.com', hits: 3 },
-      { path: '/z/', source: 'X', hits: 3 },
-      { path: '/a00/', source: 'X', hits: 2 },
+      { path: '/y/', source: null, hits: 2 },
+      { path: '/z/', source: 'X', hits: 2 },
     ]);
     expect(report.missing).toHaveLength(50);
-    expect(report.missing_hits).toBe(128);
+    expect(report.missing_hits).toBe(607);
   });
 
   it('counts outbound clicks by originating page and source without changing other analytics', async () => {
