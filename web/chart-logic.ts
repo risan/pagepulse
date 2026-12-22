@@ -90,22 +90,13 @@ export function defaultMetric(data: Breakdown): MetricKey {
   return visitorsCounted(data.summary) && data.summary.visitors > 0 ? 'visitors' : 'views';
 }
 
-export function resolveMetric(
-  data: Breakdown,
-  requested: unknown,
-  manuallySelected: boolean,
-  likesVisible = true,
-): MetricKey {
+export function resolveMetric(data: Breakdown, requested: unknown, likesVisible = true): MetricKey {
   if (typeof requested !== 'string' || !metricKeys.has(requested as MetricKey)) {
     return defaultMetric(data);
   }
 
   const metric = requested as MetricKey;
   if (metric === 'likes' && !likesVisible) {
-    return defaultMetric(data);
-  }
-
-  if (metric === 'visitors' && !manuallySelected && !visitorsCounted(data.summary)) {
     return defaultMetric(data);
   }
 

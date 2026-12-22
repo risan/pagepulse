@@ -25,6 +25,18 @@ describe('dashboard route data helpers', () => {
     expect(clearBreakdownFilters(query)).toEqual({period:'7d',back:'2'});
   });
 
+  it('drops stale and duplicate steps without losing dates or filters', () => {
+    const path = '/dashboard';
+    const query = { period: 'custom', from: '2024-05-22', to: '2024-05-22', utm_medium: 'email' };
+    expect(normalizedDashboardRoute(path, { ...query, back: '1' })).toEqual({ path, query });
+    for (const back of ['0', '99999', '-1', null, ['1', '2']]) {
+      expect(normalizedDashboardRoute(path, { period: '7d', back })).toEqual({ path, query: { period: '7d' } });
+    }
+
+    expect(normalizedDashboardRoute(path, { period: 'all', back: '1' })?.query).toEqual({ period: 'all' });
+    expect(normalizedDashboardRoute(path, { period: '7d', back: '2' })).toBeNull();
+  });
+
   it('builds a breakdown request with every active report filter and timezone', () => {
     const url = buildBreakdownUrl(
       {

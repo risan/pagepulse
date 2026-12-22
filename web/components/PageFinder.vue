@@ -20,23 +20,22 @@ const error = ref('');
 const visible = computed(() => (query.value ? results.value : recent.value));
 
 function remember(page: RecentPage) {
-  if (
-    !props.account ||
-    storageError.value ||
-    (recent.value[0]?.slug === page.slug && recent.value[0].path === page.path)
-  ) {
+  if (!props.account || (recent.value[0]?.slug === page.slug && recent.value[0].path === page.path)) {
     return;
   }
 
-  save([{ slug: page.slug, path: page.path }, ...recent.value.filter((item) => item.slug !== page.slug)].slice(0, 8));
+  void save((current) =>
+    [{ slug: page.slug, path: page.path }, ...current.filter((item) => item.slug !== page.slug)].slice(0, 8),
+  );
 }
 
 watch(
-  () => props.data.page,
-  (slug) => {
-    const page = props.data.pages.find((item) => item.slug === slug);
-    if (page) {
-      remember(page);
+  [() => props.data.page, () => props.data.pages.find((item) => item.slug === props.data.page)?.path],
+  ([slug, path]) => {
+    if (slug) {
+      const fallback =
+        recent.value.find((item) => item.slug === slug)?.path ?? (slug.startsWith('/') ? slug : '/' + slug);
+      remember({ slug, path: path ?? fallback });
     }
   },
   { immediate: true },
@@ -145,13 +144,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut));
     <div class="status" role="status">
       <template v-if="!query">
         <span><HistoryIcon :size="14" />Recently viewed</span>
-        <button v-if="recent.length" @click="save([])" type="button">Clear history</button>
+        <button v-if="recent.length || (storageError && account)" @click="save(null)" type="button">
+          Clear history
+        </button>
       </template>
       <template v-else>{{
         busy ? 'Searching…' : error || (results.length ? 'Matching pages' : 'No matching pages.')
       }}</template>
     </div>
-    <p v-if="!query && !recent.length">{{ storageError || 'Open a page report to see it here.' }}</p>
+    <p v-if="!query && storageError" role="alert">{{ storageError }}</p>
+    <p v-else-if="!query && !recent.length">Open a page report to see it here.</p>
     <button v-for="page in visible" :key="page.slug" class="match" type="button" @click="choose(page)">
       {{ page.path }}<small v-if="page.path.replace(/^\/+|\/+$/g, '') !== page.slug">{{ page.slug }}</small>
     </button>

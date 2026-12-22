@@ -694,8 +694,7 @@ export async function sourceQuality(
     groupBy = '1, 2';
     limit = 20;
   } else if (group === 'campaigns') {
-    label = "COALESCE(utm_source, '—')";
-    detail = "COALESCE(utm_medium, '—') || ' / ' || COALESCE(utm_campaign, '—')";
+    label = 'utm_source';
     scope = ' AND ' + taggedView;
     groupBy = 'utm_source, utm_medium, utm_campaign';
   }
@@ -710,11 +709,12 @@ export async function sourceQuality(
       FROM events WHERE site = ?1 AND created_at >= ?2 AND created_at < ?3 AND type = 'view'
     )
     SELECT ${label} AS name, ${detail} AS detail, COUNT(*) AS views,
+      ${group === 'campaigns' ? 'utm_medium AS medium, utm_campaign AS campaign,' : ''}
       COUNT(DISTINCT visitor_hash) AS visitors,
       COUNT(DISTINCT CASE WHEN site_views = 1 THEN visitor_hash END) AS bounced,
       ${readingCounts}, COUNT(scroll_depth) AS scroll_views, AVG(scroll_depth) AS avg_scroll_depth
     FROM traffic WHERE 1 ${page ? 'AND slug = ?4' : ''}${filter.sql}${scope}
-    GROUP BY ${groupBy} ORDER BY views DESC, name, detail LIMIT ${limit}
+    GROUP BY ${groupBy} ORDER BY views DESC, name, detail ${group === 'campaigns' ? ', medium, campaign' : ''} LIMIT ${limit}
   `).bind(...args).all<SourceQuality>();
 
   return results.map((row) => ({

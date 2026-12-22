@@ -38,7 +38,7 @@ watch(
 const tags = ['source', 'medium', 'campaign'] as const;
 
 const filterState = computed<Record<string, string | null>>(() => ({
-  page: queryValue(route.query.page),
+  page: props.data.page,
   channel: queryValue(route.query.channel),
   referrer: queryValue(route.query.referrer),
   device: queryValue(route.query.device),
@@ -539,7 +539,13 @@ function rowViews(row: { views: number }): number {
           </div>
         </div>
 
-        <SourceQuality v-if="quality" :group="sourceMode" :offset="data.tz_offset" @close="quality = false" />
+        <SourceQuality
+          v-if="quality"
+          :as-of="data.generated_at"
+          :group="sourceMode"
+          :offset="data.tz_offset"
+          @close="quality = false"
+        />
         <div id="source-tabpanel" role="tabpanel" :aria-labelledby="`source-tab-${sourceMode}`">
           <template v-if="sourceMode === 'channels'">
             <AnalyticsGrid

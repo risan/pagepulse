@@ -45,11 +45,11 @@ describe('overview chart logic', () => {
     const data = breakdown();
 
     expect(visitorCoveragePercent(data.summary)).toBe(1);
-    expect(resolveMetric(data, 'visitors', false)).toBe('views');
+    expect(resolveMetric(data, null)).toBe('views');
   });
 
   it('keeps a visitor metric chosen manually even when visitor ID coverage is low', () => {
-    expect(resolveMetric(breakdown(), 'visitors', true)).toBe('visitors');
+    expect(resolveMetric(breakdown(), 'visitors')).toBe('visitors');
   });
 
   it('leads with visitors when visitor IDs cover at least half of page views', () => {
@@ -69,7 +69,7 @@ describe('overview chart logic', () => {
     });
 
     expect(visitorCoveragePercent(data.summary)).toBe(50);
-    expect(resolveMetric(data, null, false)).toBe('visitors');
+    expect(resolveMetric(data, null)).toBe('visitors');
   });
 
   it('compares only metrics with a meaningful previous period', () => {

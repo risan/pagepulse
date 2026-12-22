@@ -397,6 +397,11 @@ export function parsePageParam(raw: string | null): PageParam | null {
     return null;
   }
 
+  if (trimmed.startsWith('slug:')) {
+    const exact = trimmed.slice(5);
+    return exact && exact === sanitizeSlug(exact) ? { slug: exact, path: null } : null;
+  }
+
   let candidate = trimmed;
   let wasUrl = false;
   if (/^https?:\/\//i.test(trimmed)) {

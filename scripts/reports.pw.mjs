@@ -1,0 +1,199 @@
+import { test, expect } from 'playwright/test';
+
+const base = 'http://127.0.0.1:8896';
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+const dialog = (page) => page.getByRole('dialog');
+const draft = (page) => dialog(page).getByLabel('Note', { exact: true });
+
+test.beforeEach(async ({ context }) => {
+  await context.route('**/*', (route) => {
+    const request = route.request();
+    if (new URL(request.url()).origin !== base || request.method() !== 'GET') {
+      return route.abort();
+    }
+
+    return route.continue();
+  });
+});
+
+async function start(page, query = 'period=90d') {
+  await page.goto(base + '/dashboard?site=example.com&' + query);
+  await page.locator('.world-map').waitFor();
+}
+
+test('slash respects input and dialog focus, then searches across periods and remembers the result', async ({
+  page,
+}) => {
+  await start(page, 'period=90d&device=desktop');
+  const local = page.getByPlaceholder('Search pages');
+  await local.press('/');
+  await expect(dialog(page)).toHaveCount(0);
+  await button(page, 'Chart notes').click();
+  await page.keyboard.press('/');
+  await expect(dialog(page)).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('/');
+  const search = page.getByLabel('Page path or slug');
+  await expect(search).toBeFocused();
+  await search.fill('posts');
+  await button(page, 'Next').click();
+  await page.locator('.match').first().click();
+  await expect(page).toHaveURL(/page=/);
+  await expect(page).toHaveURL(/device=desktop/);
+  await page.reload();
+  await button(page, 'Search all pages').click();
+  await expect(page.locator('.match')).toHaveCount(1);
+  await button(page, 'Clear history').click();
+  await expect(page.locator('.match')).toHaveCount(0);
+});
+
+test('zero-view history, exact slugs, storage failure and recovery', async ({ page }) => {
+  await start(page, 'period=custom&from=2011-01-01&to=2011-01-02&page=slug:article/');
+  await button(page, 'Search all pages').click();
+  await expect(page.locator('.match')).toContainText('/article/');
+  await page.locator('.match').click();
+  await expect.poll(() => new URL(page.url()).searchParams.get('page')).toBe('slug:article/');
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new Error('Quota exceeded');
+    };
+  });
+  await start(page, 'period=90d&page=another');
+  await button(page, 'Search all pages').click();
+  await expect(dialog(page).getByRole('alert')).toContainText('storage');
+  await expect(page.locator('.match')).toHaveCount(1);
+  await button(page, 'Clear history').click();
+  await expect(page.locator('.match')).toHaveCount(0);
+  await expect(dialog(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('duplicate entries in local history can be cleared', async ({ page }) => {
+  await start(page, 'period=7d&page=first');
+  await button(page, 'Search all pages').click();
+  await expect(page.locator('.match')).toHaveCount(1);
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((item) => item.startsWith('pagepulse:recent:'));
+    const [first] = JSON.parse(localStorage.getItem(key));
+    localStorage.setItem(key, JSON.stringify([first, first]));
+  });
+  await start(page);
+  await button(page, 'Search all pages').click();
+  await expect(dialog(page)).toContainText('Check browser storage');
+  await button(page, 'Clear history').click();
+  await expect(dialog(page)).toContainText('Open a page report');
+});
+
+test('blocked storage leaves historical search usable', async ({ page }) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(window, 'localStorage', {
+      get() {
+        throw new Error('Blocked');
+      },
+    }),
+  );
+  await start(page);
+  await page.keyboard.press('/');
+  await expect(dialog(page)).toContainText('Check browser storage');
+  await page.getByLabel('Page path or slug').fill('posts');
+  await expect(page.locator('.match').first()).toBeVisible();
+  await button(dialog(page), 'Close').click();
+  await button(page, 'Chart notes').click();
+  await expect(dialog(page)).toContainText('Check browser storage');
+});
+
+test('notes survive concurrent additions, edits and a stale draft during removal', async ({ page, context }) => {
+  const other = await context.newPage();
+  for (const tab of [page, other]) {
+    await start(tab, 'period=7d');
+    await button(tab, 'Chart notes').click();
+    await draft(tab).fill(tab === page ? 'Release' : 'Announcement');
+  }
+
+  await Promise.all([button(page, 'Add note').click(), button(other, 'Add note').click()]);
+  await expect(dialog(page).locator('li')).toHaveCount(2);
+  await button(page, 'Edit Release').click();
+  await draft(page).fill('Release day');
+  await button(page, 'Save changes').click();
+  await button(other, 'Edit Release day').click();
+  await draft(other).fill('Unpublished revision');
+  await button(page, 'Remove Release day').click();
+  await button(page, 'Remove').click();
+  await expect(dialog(other).getByRole('alert')).toContainText('another tab');
+  await expect(draft(other)).toHaveValue('Unpublished revision');
+  await expect(button(other, 'Add note')).toBeDisabled();
+  await page.reload();
+  await page.locator('.note-list summary').click();
+  await expect(page.locator('.note-list')).toContainText('Announcement');
+  await expect(page.locator('.note-list')).not.toContainText('Release');
+  await page.locator('.chart-canvas').focus();
+  for (let day = 1; day < 7; day++) {
+    await page.keyboard.press('ArrowRight');
+  }
+
+  await expect(page.locator('.chart-note')).toContainText('Announcement');
+});
+
+test('site chooser and Sites navigation retain stepped filters', async ({ page }) => {
+  const filters = { period: '7d', back: '1', device: 'desktop', utm_medium: 'email', excludeCountry: 'ID' };
+  await start(page, new URLSearchParams(filters).toString());
+  await page.getByLabel('Choose a site').click();
+  await page.getByRole('option', { name: /Docs/ }).click();
+  await expect(page).toHaveURL(/site=docs.example.com/);
+  expect(Object.fromEntries(new URL(page.url()).searchParams)).toMatchObject(filters);
+  await page.getByRole('link', { name: 'Sites', exact: true }).click();
+  await button(page, 'View stats for Example blog').click();
+  await expect(page).toHaveURL(/site=example.com/);
+  expect(Object.fromEntries(new URL(page.url()).searchParams)).toMatchObject(filters);
+});
+
+test('denied clipboard preserves an explicit low-coverage metric on reopening a link', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  await page.route(base + '/dashboard/api/breakdown?*', async (route) => {
+    const response = await route.fetch({ maxRedirects: 0 });
+    const json = await response.json();
+    json.summary.visitors = 1;
+    json.summary.views_per_visitor = 1;
+    json.visitor_views = 1;
+    await route.fulfill({ json });
+  });
+  await start(page);
+  const visitors = page.getByRole('button', { name: /^Visitors:/ });
+  await expect(visitors).toHaveAttribute('aria-pressed', 'false');
+  await visitors.click();
+  await button(page, 'Copy report link').click();
+  const link = await dialog(page).getByLabel('Report link').inputValue();
+  expect(new URL(link).searchParams.get('metric')).toBe('visitors');
+  await page.goto(link);
+  await expect(visitors).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.activity-panel')).toContainText('Visitors over time');
+});
+
+test('audience sorts before pagination and the mobile report fits', async ({ page }) => {
+  await start(page);
+  for (const kind of ['country', 'city', 'browser', 'os']) {
+    const card = page.locator('[aria-labelledby=audience-grid-' + kind + '-heading]');
+    const order = card.locator('select.audience-sort');
+    await order.selectOption('az');
+    const names = card.locator('.audience-row-label');
+    const values = await names.allTextContents();
+    if (kind === 'country') {
+      await card.getByRole('button', { name: /^Next .* page$/ }).click();
+      await expect(card.locator('.audience-row-rank').first()).toHaveText('11');
+      values.push(...(await names.allTextContents()));
+    }
+
+    expect(values).toEqual([...values].sort((a, b) => a.localeCompare(b)));
+    await order.selectOption('least');
+    await expect(card.locator('.audience-row-rank').first()).toHaveText('01');
+    const views = (await card.locator('.audience-row-count').allTextContents()).map((value) =>
+      Number(value.replaceAll(',', '')),
+    );
+    expect(views).toEqual([...views].sort((a, b) => a - b));
+  }
+
+  await page.setViewportSize({ width: 320, height: 850 });
+  await page.locator('#source-tab-campaigns').click();
+  await button(page, 'Traffic quality').click();
+  await expect(dialog(page).locator('.analytics-grid-body')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});

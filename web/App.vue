@@ -190,7 +190,8 @@ function localTimezoneOffset(): number {
 
 function displayFilterValue(key: ReportFilterKey, value: string): string {
   if (key === 'page' || key === 'excludePage') {
-    return value.startsWith('/') ? value : `/${value}`;
+    const slug = value.replace(/^slug:/, '');
+    return slug.startsWith('/') ? slug : '/' + slug;
   }
 
   if (key === 'channel' || key === 'excludeChannel') {
@@ -321,6 +322,11 @@ async function initialize(): Promise<void> {
 }
 
 function updateFilter(patch: Record<string, string | null>) {
+  // Page selections carry stored slugs. A leading or trailing slash would otherwise be parsed as a pasted path.
+  if (patch.page && (patch.page.startsWith('/') || patch.page.endsWith('/'))) {
+    patch = { ...patch, page: 'slug:' + patch.page };
+  }
+
   const query = patchQuery(route.query, patch);
   const metricOnly = Object.keys(patch).length === 1 && Object.hasOwn(patch, 'metric');
   const navigation = { path: route.path, query };
@@ -359,16 +365,8 @@ function clearAllFilters() {
   void router.push({ path: route.path, query: clearBreakdownFilters(route.query) });
 }
 
-function dashboardQueryWithoutFilters() {
-  const query = clearBreakdownFilters(route.query);
-  delete query.view;
-  return query;
-}
-
 function selectSite(siteId: string) {
-  const query = clearBreakdownFilters(route.query);
-  query.site = siteId;
-  delete query.view;
+  const query = patchQuery(route.query, { site: siteId, view: null });
 
   void router.push({ path: '/dashboard', query });
 }
@@ -434,7 +432,7 @@ onBeforeUnmount(() => {
       <div class="topbar-inner">
         <RouterLink
           class="brand"
-          :to="{ path: '/dashboard', query: dashboardQueryWithoutFilters() }"
+          :to="{ path: '/dashboard', query: patchQuery(route.query, { view: null }) }"
           aria-label="Pagepulse dashboard"
         >
           <img class="brand-mark" src="/assets/pulse.svg" alt="" />
@@ -491,7 +489,7 @@ onBeforeUnmount(() => {
             class="nav-link"
             :to="{
               path: '/dashboard/sites',
-              query: dashboardQueryWithoutFilters(),
+              query: patchQuery(route.query, { view: null }),
             }"
             aria-label="Sites"
             :aria-current="isSitesPage ? 'page' : undefined"

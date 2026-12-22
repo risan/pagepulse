@@ -1,17 +1,24 @@
 <script setup lang="ts">
 import { ref, shallowRef, watch } from 'vue';
 import { NotebookPenIcon, PencilIcon, Trash2Icon } from '@lucide/vue';
-import type { Note } from '../local-reports';
+import type { Note, SaveList } from '../local-reports';
 import ReportDialog from './ReportDialog.vue';
 import Tip from './Tip.vue';
 
-const props = defineProps<{ items: Note[]; error: string; save: (items: Note[]) => boolean; day: string }>();
+const props = defineProps<{ items: Note[]; error: string; save: SaveList<Note>; day: string }>();
 const open = ref(false);
 const date = ref('');
 const text = ref('');
 const editing = shallowRef<Note | null>(null);
 const removing = shallowRef<Note | null>(null);
 const warning = ref('');
+const busy = ref(false);
+
+function conflict() {
+  editing.value = null;
+  removing.value = null;
+  warning.value = 'Your notes changed in another tab. Select a note again or adjust your draft to add it separately.';
+}
 
 function edit(note: Note | null) {
   editing.value = note;
@@ -26,9 +33,30 @@ function show() {
   open.value = true;
 }
 
-function update(next: Note[]) {
-  if (props.save(next)) {
+async function update(target: Note | null, replacement?: Note) {
+  if (busy.value) {
+    return;
+  }
+
+  busy.value = true;
+  const saved = await props.save((current) => {
+    if (target && !current.includes(target)) {
+      return null;
+    }
+
+    const next = current.filter((item) => item !== target);
+    if (replacement) {
+      next.unshift(replacement);
+      next.sort((a, b) => b.date.localeCompare(a.date));
+    }
+
+    return next;
+  });
+  busy.value = false;
+  if (saved) {
     edit(null);
+  } else if (!props.error) {
+    conflict();
   }
 }
 
@@ -38,7 +66,7 @@ function submit() {
   }
 
   const note = { date: date.value, text: text.value.trim() };
-  update([note, ...props.items.filter((item) => item !== editing.value)].sort((a, b) => b.date.localeCompare(a.date)));
+  void update(editing.value, note);
 }
 
 watch(
@@ -46,11 +74,11 @@ watch(
   () => {
     if (
       open.value &&
+      !busy.value &&
       ((editing.value && !props.items.includes(editing.value)) ||
         (removing.value && !props.items.includes(removing.value)))
     ) {
-      edit(null);
-      warning.value = 'Your notes changed. Select a note again or start a new one.';
+      conflict();
     }
   },
 );
@@ -68,11 +96,14 @@ watch(
     @close="open = false"
   >
     <p v-if="error" role="alert">{{ error }}</p>
-    <form v-else @submit.prevent="submit">
-      <label>Date<input type="date" v-model="date" required min="1970-01-01" max="9999-12-31" /></label>
+    <form @submit.prevent="submit">
+      <label
+        >Date<input :disabled="busy" type="date" v-model="date" required min="1970-01-01" max="9999-12-31"
+      /></label>
       <label
         >Note<input
           v-model="text"
+          :disabled="busy"
           required
           maxlength="120"
           placeholder="Published a new article"
@@ -82,17 +113,17 @@ watch(
       <p v-if="warning" role="alert">{{ warning }}</p>
       <footer>
         <button v-if="editing" class="btn" type="button" @click="edit(null)">Cancel</button>
-        <button class="btn btn-primary" :disabled="!text.trim() || !!warning">
+        <button class="btn btn-primary" :disabled="busy || !text.trim() || !!warning">
           {{ editing ? 'Save changes' : 'Add note' }}
         </button>
       </footer>
     </form>
-    <ul>
+    <ul :inert="busy">
       <li v-for="(note, index) in items" :key="index">
         <div><time>{{ note.date }}</time>{{ note.text }}</div>
         <template v-if="removing === note">
           <button class="btn" type="button" @click="removing = null">Cancel</button>
-          <button class="btn" type="button" @click="update(items.filter((item) => item !== note))">Remove</button>
+          <button class="btn" type="button" @click="update(note)">Remove</button>
         </template>
         <template v-else>
           <button type="button" class="tool-button" :aria-label="'Edit ' + note.text" @click="edit(note)">

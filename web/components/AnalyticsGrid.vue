@@ -521,7 +521,7 @@ function toggleMobileSortDirection(): void {
 }
 
 @media (min-width: 761px) {
-  .analytics-grid-table[data-columns='8'] {
+  .analytics-grid-table:is([data-columns='8'], [data-columns='10']) {
     overflow-x: auto;
   }
   @container (width < 545px) {

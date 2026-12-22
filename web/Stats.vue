@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import Tip from './components/Tip.vue';
-import { computed, ref, watch, type Component } from 'vue';
+import { computed, type Component } from 'vue';
 import { useRoute } from 'vue-router';
 import { InfoIcon, UsersRoundIcon, EyeIcon, LayersIcon, CornerUpLeftIcon, TimerIcon, HeartIcon } from '@lucide/vue';
 import type { Breakdown, Totals } from '../src/types';
@@ -35,8 +35,6 @@ const metricIcons = {
 
 const route = useRoute();
 const numberFormatter = new Intl.NumberFormat('en-US');
-const routeMetricWasSelected = ref(false);
-let lastRouteMetric = route.query.metric;
 
 const likesVisible = computed(() => canShowLikes(route.query));
 
@@ -44,9 +42,7 @@ const visibleMetrics = computed(() =>
   likesVisible.value ? metricDefinitions : metricDefinitions.filter((metric) => metric.key !== 'likes'),
 );
 
-const selectedMetric = computed(() =>
-  resolveMetric(props.data, route.query.metric, routeMetricWasSelected.value, likesVisible.value),
-);
+const selectedMetric = computed(() => resolveMetric(props.data, route.query.metric, likesVisible.value));
 
 const coverageDetails = computed<Partial<Record<MetricKey, string>>>(() => {
   const views = props.data.summary.views;
@@ -69,18 +65,6 @@ const coverageDetails = computed<Partial<Record<MetricKey, string>>>(() => {
 
   return details;
 });
-
-watch(
-  () => route.query.metric,
-  (nextMetric) => {
-    if (nextMetric === lastRouteMetric) {
-      return;
-    }
-
-    lastRouteMetric = nextMetric;
-    routeMetricWasSelected.value = typeof nextMetric === 'string' && nextMetric.length > 0;
-  },
-);
 
 function valueFor(totals: Totals, metric: MetricKey): number | null {
   const value = totals[metric];

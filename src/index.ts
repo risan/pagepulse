@@ -482,7 +482,18 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
     return adminJson({ error: 'Unknown time zone' }, 400);
   }
 
-  const now = new Date();
+  const bucket = url.searchParams.get('bucket');
+  const quality = url.searchParams.get('quality');
+  const asOf = url.searchParams.get('asOf');
+  const clock = new Date();
+  const now = asOf === null ? clock : new Date(asOf);
+  if (asOf !== null && (
+    (bucket === null && quality === null) || !Number.isFinite(now.getTime()) ||
+    now.getTime() < 0 || now > clock || now.toISOString() !== asOf
+  )) {
+    return adminJson({ error: 'Invalid report timestamp' }, 400);
+  }
+
   const dates = period === 'custom' ? {
     from: url.searchParams.get('from') ?? '',
     to: url.searchParams.get('to') ?? '',
@@ -612,9 +623,7 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
   };
 
   const pageParam = parsePageParam(url.searchParams.get('page'));
-  const cachePage = pageParam ? (pageParam.path ?? pageParam.slug) : null;
-  const bucket = url.searchParams.get('bucket');
-  const quality = url.searchParams.get('quality');
+  const cachePage = pageParam ? (pageParam.path ?? (pageParam.slug.startsWith('/') ? 'slug:' + pageParam.slug : pageParam.slug)) : null;
   if (quality !== null && (bucket !== null || (quality !== 'channels' && quality !== 'referrers' && quality !== 'campaigns'))) {
     return adminJson({ error: 'Invalid traffic quality request' }, 400);
   }

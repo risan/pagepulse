@@ -8,7 +8,7 @@ import GridDataDialog from './GridDataDialog.vue';
 import ReportDialog from './ReportDialog.vue';
 import type { GridColumn } from './data-grid';
 
-const props = defineProps<{ group: QualityGroup; offset: number }>();
+const props = defineProps<{ group: QualityGroup; offset: number; asOf: string }>();
 defineEmits<{ close: [] }>();
 const route = useRoute();
 const rows = ref<SourceQuality[]>();
@@ -17,13 +17,32 @@ const titles = { channels: 'Channels', referrers: 'Websites & apps', campaigns: 
 function percent(value: unknown) {
   return typeof value === 'number' ? value.toFixed(1) + '%' : '—';
 }
+function tag(value: unknown) {
+  if (typeof value !== 'string') {
+    return '—';
+  }
+
+  return value === '—' || value.startsWith('"') ? JSON.stringify(value) : value;
+}
+
+const identity: GridColumn<SourceQuality>[] =
+  props.group === 'campaigns'
+    ? [
+        { id: 'name', label: 'Source', value: (r) => r.name, format: tag, width: 'minmax(7rem,1fr)' },
+        { id: 'medium', label: 'Medium', value: (r) => r.medium, format: tag, width: 'minmax(7rem,1fr)' },
+        { id: 'campaign', label: 'Campaign', value: (r) => r.campaign, format: tag, width: 'minmax(8rem,1fr)' },
+      ]
+    : [
+        {
+          id: 'name',
+          label: 'Source',
+          value: (r) => (r.detail ? r.name + ' · ' + r.detail : r.name),
+          width: 'minmax(10rem,2fr)',
+        },
+      ];
+
 const columns: GridColumn<SourceQuality>[] = [
-  {
-    id: 'name',
-    label: props.group === 'campaigns' ? 'Source · Medium / Campaign' : 'Source',
-    value: (r) => (r.detail ? r.name + ' · ' + r.detail : r.name),
-    width: 'minmax(10rem,2fr)',
-  },
+  ...identity,
   { id: 'views', label: 'Views', align: 'end', value: (r) => r.views },
   {
     id: 'completion',
@@ -64,9 +83,12 @@ const controller = new AbortController();
 async function load() {
   error.value = '';
   try {
-    rows.value = await api<SourceQuality[]>(buildBreakdownUrl(route.query, props.offset) + '&quality=' + props.group, {
-      signal: controller.signal,
-    });
+    rows.value = await api<SourceQuality[]>(
+      buildBreakdownUrl(route.query, props.offset, props.asOf) + '&quality=' + props.group,
+      {
+        signal: controller.signal,
+      },
+    );
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : 'Unable to load quality data.';
   }

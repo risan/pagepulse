@@ -67,6 +67,18 @@ export function normalizedDashboardRoute(
     return { path, query: patchQuery(query, { view: null }) };
   }
 
+  if (query.back !== undefined) {
+    const step = queryString(query, 'back');
+    const now = new Date();
+    if (
+      !step ||
+      !/^[1-9]\d{0,4}$/.test(step) ||
+      Number(step) > maxBack(normalizedPeriod(query), now, -now.getTimezoneOffset())
+    ) {
+      return { path, query: patchQuery(query, { back: null }) };
+    }
+  }
+
   return null;
 }
 
@@ -133,8 +145,12 @@ function reportParams(query: DashboardQuery | LocationQuery): URLSearchParams {
   return params;
 }
 
-export function buildBreakdownUrl(query: DashboardQuery | LocationQuery, tzOffset: number): string {
+export function buildBreakdownUrl(query: DashboardQuery | LocationQuery, tzOffset: number, asOf?: string): string {
   const params = reportParams(query);
+  if (asOf) {
+    params.set('asOf', asOf);
+  }
+
   params.set('tz', String(tzOffset));
   return `/dashboard/api/breakdown?${params.toString()}`;
 }

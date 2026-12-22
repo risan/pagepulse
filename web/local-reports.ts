@@ -27,6 +27,8 @@ export function validNote(value: unknown): value is Note {
   );
 }
 
+export type SaveList<T> = (change: (current: T[]) => T[] | null) => Promise<boolean>;
+
 export function useLocalList<T>(
   kind: 'notes' | 'recent',
   site: string,
@@ -36,7 +38,30 @@ export function useLocalList<T>(
   const key = 'pagepulse:' + kind + ':v1:' + JSON.stringify([site, account?.trim().toLowerCase()]);
   const items = shallowRef<T[]>([]);
   const error = ref('');
-  let snapshot: string | null = null;
+  let snapshot: string | null | undefined;
+
+  function read() {
+    const raw = localStorage.getItem(key);
+    if (snapshot === raw) {
+      return items.value;
+    }
+
+    const parsed: unknown = raw === null ? [] : JSON.parse(raw);
+    if (!Array.isArray(parsed) || !parsed.every(valid)) {
+      throw new Error('Invalid list');
+    }
+
+    if (kind === 'recent') {
+      const slugs = new Set(parsed.map((item) => (item as RecentPage).slug));
+      if (parsed.length > 8 || slugs.size !== parsed.length) {
+        throw new Error('Invalid history');
+      }
+    }
+
+    snapshot = raw;
+    items.value = parsed;
+    return items.value;
+  }
 
   function load() {
     if (!account?.trim()) {
@@ -45,38 +70,42 @@ export function useLocalList<T>(
     }
 
     try {
-      snapshot = localStorage.getItem(key);
-      const parsed: unknown = snapshot === null ? [] : JSON.parse(snapshot);
-      if (!Array.isArray(parsed) || !parsed.every(valid)) {
-        throw new Error('Invalid list');
-      }
-
-      items.value = parsed;
+      read();
       error.value = '';
     } catch {
+      snapshot = undefined;
       items.value = [];
       error.value = 'This list could not be read. Check browser storage.';
     }
   }
 
-  function save(next: T[]) {
-    if (error.value) {
+  async function save(change: Parameters<SaveList<T>>[0] | null) {
+    if (!account?.trim()) {
       return false;
     }
 
     try {
-      if (localStorage.getItem(key) !== snapshot) {
-        load();
-        return false;
-      }
+      // Storage events alone cannot serialize a read followed by a write in two tabs.
+      return await navigator.locks.request(key, () => {
+        const next = change ? change(read()) : [];
+        if (!next) {
+          return false;
+        }
 
-      const value = JSON.stringify(next);
-      localStorage.setItem(key, value);
-      snapshot = value;
-      items.value = next;
-      return true;
+        const raw = next.length ? JSON.stringify(next) : null;
+        if (raw === null) {
+          localStorage.removeItem(key);
+        } else {
+          localStorage.setItem(key, raw);
+        }
+
+        snapshot = raw;
+        items.value = next;
+        error.value = '';
+        return true;
+      });
     } catch {
-      error.value = 'Could not save in this browser. Check available storage.';
+      error.value = 'Could not save in this browser. Check browser storage and try again.';
       return false;
     }
   }

@@ -23,7 +23,9 @@ export type Period = '24h' | '7d' | '30d' | '90d' | '12mo' | 'all' | 'custom';
 export type QualityGroup = 'channels' | 'referrers' | 'campaigns';
 
 export interface SourceQuality {
-  name: string;
+  name: string | null;
+  medium?: string | null;
+  campaign?: string | null;
   detail: string | null;
   views: number;
   visitors: number;

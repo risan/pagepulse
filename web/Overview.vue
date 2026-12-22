@@ -18,15 +18,7 @@ import BucketDetails from './components/BucketDetails.vue';
 import CardHelp from './components/CardHelp.vue';
 import ViewDataButton from './components/ViewDataButton.vue';
 import ChartDataDialog from './components/ChartDataDialog.vue';
-import {
-  canCompare,
-  canShowLikes,
-  metricDelta,
-  metricDefinitions,
-  resolveMetric,
-  visitorsCounted,
-  type MetricKey,
-} from './chart-logic';
+import { canCompare, canShowLikes, metricDelta, metricDefinitions, resolveMetric, type MetricKey } from './chart-logic';
 
 const props = defineProps<{
   data: Breakdown;
@@ -48,11 +40,8 @@ const selectedIndex = ref<number | null>(null);
 const activeIndex = ref<number | null>(null);
 const showPrevious = ref(true);
 const tableOpen = ref(false);
-const routeMetricWasSelected = ref(false);
 
-let lastRouteMetric = route.query.metric;
 let resizeObserver: ResizeObserver | null = null;
-let invalidMetricCleared: unknown = undefined;
 
 const routeMetric = computed(() => {
   const value = route.query.metric;
@@ -61,9 +50,7 @@ const routeMetric = computed(() => {
 
 const likesVisible = computed(() => canShowLikes(route.query));
 
-const metric = computed(() =>
-  resolveMetric(props.data, routeMetric.value, routeMetricWasSelected.value, likesVisible.value),
-);
+const metric = computed(() => resolveMetric(props.data, routeMetric.value, likesVisible.value));
 
 const metricDefinition = computed(() => {
   return metricDefinitions.find((definition) => definition.key === metric.value) ?? metricDefinitions[1];
@@ -348,29 +335,9 @@ const insightEmpty = computed(() =>
 );
 
 watch(
-  () => route.query.metric,
-  (nextValue) => {
-    if (nextValue === lastRouteMetric) {
-      return;
-    }
-
-    lastRouteMetric = nextValue;
-    routeMetricWasSelected.value = typeof nextValue === 'string' && nextValue.length > 0;
-    invalidMetricCleared = undefined;
-    activeIndex.value = null;
-  },
-);
-
-watch(
-  [() => route.query.metric, likesVisible, () => props.data],
-  () => {
-    const requested = routeMetric.value;
-    const staleVisitorMetric =
-      requested === 'visitors' && !routeMetricWasSelected.value && !visitorsCounted(props.data.summary);
-    const hiddenLikeMetric = requested === 'likes' && !likesVisible.value;
-
-    if ((staleVisitorMetric || hiddenLikeMetric) && invalidMetricCleared !== route.query.metric) {
-      invalidMetricCleared = route.query.metric;
+  [routeMetric, likesVisible],
+  ([requested, visible]) => {
+    if (requested === 'likes' && !visible) {
       emit('filter', { metric: null });
     }
   },
@@ -957,6 +924,7 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
           <BucketDetails
             v-if="detail"
             v-bind="detail"
+            :as-of="data.generated_at"
             :offset="data.tz_offset"
             @close="selectedIndex = null"
             @page="

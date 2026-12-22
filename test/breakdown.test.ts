@@ -155,6 +155,62 @@ describe('GET /dashboard/api/breakdown', () => {
     });
   });
 
+  it('round trips slash-bearing custom slugs without resolving them as pasted paths', async () => {
+    const at = '2020-03-08 12:00:00';
+    await seed([
+      { at, slug: 'article/', path: '/news/' },
+      { at, slug: '/article', path: '/intro/' },
+      { at, slug: 'other', path: '/article' },
+    ]);
+    const query = 'site=example.com&period=custom&from=2020-03-08&to=2020-03-08&page=';
+    const url = BASE + '/dashboard/api/pages?site=example.com&q=article';
+    const result = await (await call(new Request(url), devAccess())).json<{ pages: { slug: string }[] }>();
+    expect(result.pages).toHaveLength(3);
+    for (const { slug } of result.pages) {
+      const data = await breakdown(query + encodeURIComponent('slug:' + slug));
+      expect(data.page).toBe(slug);
+      expect(data.summary.views).toBe(1);
+    }
+
+    expect((await breakdown(query + '/article')).page).toBe('other');
+  });
+
+  it('pins both detail reports to the chart cutoff across hour and date boundaries', async () => {
+    await seed([
+      { at: '2024-04-13 23:55:00' },
+      { at: '2024-04-14 23:05:00' },
+      { at: '2024-04-14 23:05:01' },
+      { at: '2024-04-15 00:05:00' },
+    ]);
+
+    const base = BASE + '/dashboard/api/breakdown?site=example.com&period=24h&';
+    const read = (suffix: string) => call(new Request(base + suffix), devAccess());
+    const anchor = 'asOf=2024-04-14T23:05:00.000Z';
+    const bucket = '&bucket=2024-04-14%2023:00';
+    expect(await (await read(anchor + bucket)).json()).toMatchObject({ views: 1 });
+    expect(await (await read(anchor + '&quality=channels')).json()).toMatchObject([{ views: 1 }]);
+    expect(await (await read(anchor + '&quality=channels&back=1')).json()).toMatchObject([{ views: 1 }]);
+    expect((await read(anchor)).status).toBe(400);
+    expect((await read('asOf=invalid' + bucket)).status).toBe(400);
+    expect((await read('asOf=2999-01-01T00:00:00.000Z&quality=channels')).status).toBe(400);
+  });
+
+  it('keeps nullable and delimiter-containing tags distinct in campaign quality', async () => {
+    const at = '2024-04-13 22:00:00';
+    await seed([
+      { at, utm: ['—', 'paid / social', 'launch'] },
+      { at, utm: ['—', 'paid', 'social / launch'] },
+      { at, utm: [null, 'paid', 'social / launch'] },
+    ]);
+    const url = BASE + '/dashboard/api/breakdown?site=example.com&period=custom&from=2024-04-13&to=2024-04-13&quality=campaigns';
+    const result = await call(new Request(url), devAccess());
+    expect(await result.json()).toMatchObject([
+      { name: null, medium: 'paid', campaign: 'social / launch' },
+      { name: '—', medium: 'paid', campaign: 'social / launch' },
+      { name: '—', medium: 'paid / social', campaign: 'launch' },
+    ]);
+  });
+
   it('groups quality by source before counting visitors and preserves the site-wide bounce denominator', async () => {
     const at = '2024-04-14 13:10:00';
     await seed([
@@ -200,7 +256,7 @@ describe('GET /dashboard/api/breakdown', () => {
     }
 
     expect(await (await read(tags + '&quality=campaigns')).json()).toMatchObject([
-      { name: 'a', detail: 'email / hello world', views: 1, reading_views: 0, avg_scroll_depth: null },
+      { name: 'a', medium: 'email', campaign: 'hello world', views: 1, reading_views: 0, avg_scroll_depth: null },
     ]);
     expect(await (await read(tags + '&bucket=2024-05-22%2009:00')).json()).toMatchObject({ views: 1 });
     expect((await read('&utm_campaign=' + 'a'.repeat(65))).status).toBe(400);
@@ -218,7 +274,7 @@ describe('GET /dashboard/api/breakdown', () => {
     const report = await (await read(range + '&utm_medium=mail')).json<Breakdown>();
     expect(report.campaigns).toEqual([{ source:null, medium:'mail', campaign:null, views:1,previous_views:1 }]);
     expect(await (await read(range + '&quality=campaigns&utm_campaign=release')).json()).toMatchObject([
-      {name:'—', detail:'— / release', views:1},
+      {name: null, medium: null, campaign: 'release', views: 1},
     ]);
     for (const invalid of ['utm_medium=bad%00tag','period=24h&back=-2','period=12mo&back=9999',range+'&back=1','period=all&back=2']) {
       expect((await read(invalid)).status).toBe(400);

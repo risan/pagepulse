@@ -154,8 +154,8 @@ visible hour of the date, the matching day or the matching month. Focus the char
 the arrow keys to read notes, or expand **Notes in this period** for the full list.
 
 Select any chart point, or use the arrow keys and Enter, for the five
-leading pages and sources by page views in that interval. Details load on demand and may
-include newer views than the cached chart. Selecting a page filters the full report.
+leading pages and sources by page views in that interval. Interval details and traffic
+quality load on demand using the displayed report’s time window and cutoff. Selecting a page filters the full report.
 
 Hover over or focus a **Top countries** or **Top cities** row to center and zoom the globe.
 Drag to rotate it, use **+** and **−** to zoom, and press **Home** to reset while the globe has focus.
@@ -188,6 +188,7 @@ bookmark or share the filtered view. For example:
 **Saved filters** stores named filter combinations in this dashboard browser, scoped to the
 signed-in email and site. Applying a set replaces the active filters and keeps the current
 dates. Notes and recent pages use the same local scope and stay out of shared links.
+Saving them requires browser storage and Web Locks so tabs can coordinate edits.
 Anyone with access to the browser profile can inspect local storage. Use **Remove**
 to delete a set. Saving is unavailable without an email identity or browser storage.
 
@@ -309,6 +310,8 @@ Larger nonnegative integers step farther back, bounded by January 1970. The resp
 includes `back` and `previous_range` (null for all time). Use `quality=channels`,
 `quality=referrers` or `quality=campaigns` in place of `bucket` for a fresh aggregate
 quality table. The website and campaign rankings return up to 20 and 10 rows respectively.
+For either `bucket` or `quality`, pass the report’s `generated_at` as `asOf` to match its cutoff.
+Omitting `asOf` uses the current server time.
 `GET /dashboard/api/pages?site=&q=&offset=0` searches all retained views for that site.
 It accepts a literal query of up to 256 characters and returns ten matches and a `more` flag.
 Both requests require dashboard access and bypass the report cache.
@@ -320,7 +323,8 @@ includes direct and external traffic unless you filter to internal traffic. Shar
 matching views. Reload the report if a rolling interval has expired.
 
 Positive filters are `page`, `channel`, `referrer`, `device`, `browser`, `os`, `country`, and `city`.
-`page` accepts a page slug, path or URL. `channel` accepts a `SourceGroup`: `direct`, `internal`,
+`page` accepts a page slug, path or URL. Use `slug:` before an exact stored slug to preserve
+leading and trailing slashes. `channel` accepts a `SourceGroup`: `direct`, `internal`,
 `search`, `social`, `ai`, `campaign` or `other`. `referrer` accepts the grouped display name shown
 in the referrers list, including lowercased campaign source strings. `device`, `browser`, and `os`
 accept one exact value from the Audience breakdown. `country` accepts an ISO 3166-1 alpha-2 code or
@@ -436,6 +440,12 @@ npm run lint
 npm run format:check
 npm test                     # build dashboard assets, then run Vitest with a real local D1
 ```
+
+For the optional browser regressions, use a disposable local database initialized as
+above. `npm run db:seed:local` **replaces all local data** with synthetic traffic. Run
+`npm run dev -- --local --ip 127.0.0.1 --port 8896` and, in a second shell with
+Playwright and Chromium available, run `playwright test --config scripts/playwright.config.mjs`.
+The tests block service workers and browser requests outside that loopback origin.
 
 `npm run build` bundles the Vue dashboard, styles, and local fonts into ignored `dist/`, then
 embeds them in one ignored generated TypeScript manifest. The Worker serves those files only after
