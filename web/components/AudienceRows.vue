@@ -29,6 +29,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   preview: [code: string];
+  previewEnd: [];
   filter: [patch: Record<string, string | null>];
 }>();
 
@@ -124,6 +125,9 @@ function rowRank(index: number): string {
             class="audience-table-row"
             @pointerenter="emit('preview', row.value)"
             @focusin="emit('preview', row.value)"
+            @pointerleave="emit('previewEnd')"
+            @focusout="emit('previewEnd')"
+            @keydown.esc="emit('previewEnd')"
             :style="{ '--row-width': rowWidth(row.views) }"
           >
             <th scope="row" class="audience-row-name-cell">

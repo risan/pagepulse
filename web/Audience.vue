@@ -82,6 +82,8 @@ const projection = shallowRef<GeoProjection>();
 const zoom = ref(1);
 const selected = ref<string>();
 const countryFallback = ref(false);
+const cityTooltipOpen = ref(false);
+const cityZoom = 4;
 let cities: Promise<CityCenters> | undefined;
 const rotating = ref(false);
 let animation = 0;
@@ -273,11 +275,20 @@ const locations = computed(() => {
   return centers;
 });
 const locatedRows = computed(() => countryRows.value.filter((row) => locations.value.has(row.key)));
-const highlighted = computed(
-  () =>
-    countryRows.value.find((row) => row.key === selected.value) ??
-    cityRows.value.find((row) => row.key === selected.value),
-);
+const selectedCity = computed(() => cityRows.value.find((row) => row.key === selected.value));
+const highlighted = computed(() => selectedCity.value ?? countryRows.value.find((row) => row.key === selected.value));
+const cityMarker = computed(() => {
+  if (!mapFeatures.value || rotating.value || countryFallback.value) {
+    return undefined;
+  }
+
+  return selectedCity.value;
+});
+
+function showCityTooltip() {
+  mapTooltipShape.value = null;
+  cityTooltipOpen.value = true;
+}
 
 function stopMotion() {
   cancelAnimationFrame(animation);
@@ -304,6 +315,11 @@ function previewCountry(code: string, animate = true) {
 
 async function previewCity(key: string) {
   if (drag) {
+    return;
+  }
+
+  showCityTooltip();
+  if (selectedCity.value?.key === key && !countryFallback.value && (rotating.value || zoom.value === cityZoom)) {
     return;
   }
 
@@ -338,7 +354,7 @@ async function previewCity(key: string) {
   }
 
   countryFallback.value = !point;
-  moveTo(location, point ? 4 : 1.8, true);
+  moveTo(location, point ? cityZoom : 1.8, true);
 }
 
 function moveTo(location: [number, number], targetZoom: number, animate: boolean) {
@@ -489,6 +505,7 @@ function positionMapTooltip(
   source: 'pointer' | 'tap',
   target?: EventTarget | null,
 ): void {
+  cityTooltipOpen.value = false;
   mapTooltipShape.value = shape;
   mapTooltipSource.value = source;
 
@@ -730,6 +747,7 @@ function categoryLabel(key: GroupKey, name: string): string {
               mapTooltipShape = null;
             "
             @keydown="handleMapKeydown"
+            @keydown.esc="cityTooltipOpen = false"
           >
             <defs>
               <clipPath id="globe-horizon"><circle cx="200" cy="200" r="196" /></clipPath>
@@ -759,6 +777,17 @@ function categoryLabel(key: GroupKey, name: string): string {
               stroke-width="1.8"
               pointer-events="none"
             />
+            <circle
+              v-if="cityMarker"
+              class="city-hit-area"
+              cx="200"
+              cy="200"
+              r="12"
+              fill="transparent"
+              @pointerenter="showCityTooltip"
+              @pointerleave="cityTooltipOpen = false"
+              @click.stop="showCityTooltip"
+            />
           </svg>
           <div v-else class="map-loading" role="status">
             <span>{{ mapLoadFailed ? 'Map unavailable' : 'Loading map…' }}</span>
@@ -767,8 +796,11 @@ function categoryLabel(key: GroupKey, name: string): string {
             Drag to rotate or use the arrow keys to inspect countries with page views. Tap a country for details. Use
             plus or minus to zoom and Home to reset.
           </p>
+          <div v-if="cityMarker && cityTooltipOpen" class="map-tooltip city-tooltip" aria-hidden="true">
+            <strong>{{ cityMarker.name }}</strong>
+          </div>
           <div
-            v-if="mapTooltipShape"
+            v-else-if="mapTooltipShape"
             class="map-tooltip"
             role="status"
             aria-live="polite"
@@ -783,7 +815,8 @@ function categoryLabel(key: GroupKey, name: string): string {
 
         <p class="globe-label" role="status">
           <strong v-if="highlighted">
-            {{ highlighted.name }} · {{ formatNumber(highlighted.views) }} views
+            <span :class="{ 'sr-only': cityMarker && cityTooltipOpen }">{{ highlighted.name }} · </span>
+            {{ formatNumber(highlighted.views) }} {{ highlighted.views === 1 ? 'view' : 'views' }}
             <span v-if="countryFallback"> · {{ highlighted.detail }} center</span>
           </strong>
           <span>Drag to rotate</span>
@@ -830,6 +863,7 @@ function categoryLabel(key: GroupKey, name: string): string {
         title="Top cities"
         kind="city"
         @preview="previewCity"
+        @preview-end="cityTooltipOpen = false"
         :icon="MapPinIcon"
         :rows="cityRows"
         :total-views="data.summary.views"
@@ -992,6 +1026,28 @@ function categoryLabel(key: GroupKey, name: string): string {
   font-size: 11px;
   line-height: 1.25;
   pointer-events: none;
+}
+
+.city-tooltip {
+  bottom: calc(50% + 13px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.city-tooltip::after {
+  content: '';
+  position: absolute;
+  bottom: -5px;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  transform: translateX(-50%) rotate(45deg);
 }
 
 .map-tooltip strong {
