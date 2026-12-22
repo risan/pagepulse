@@ -19,6 +19,7 @@ interface FakeOptions {
   missing?: boolean;
   // What this browser stored earlier; null makes storage throw.
   stored?: Record<string, string> | null;
+  replaceStateFails?: boolean;
   slugMeta?: string | null;
   prerendering?: boolean;
   // Holds back the fetch for a path until the returned promise resolves.
@@ -114,6 +115,10 @@ function runTracker(source: string, options: FakeOptions = {}) {
   const history = {
     state: { from: 'router' },
     replaceState(state: unknown, _title: string, url: URL) {
+      if (options.replaceStateFails) {
+        throw new Error('too many calls');
+      }
+
       expect(state).toEqual({ from: 'router' });
       location.search = url.search;
       replaced.push(String(url));
@@ -320,10 +325,14 @@ describe('tracker behavior (R6)', () => {
       gate: (path) => (path === '/blog/first/' ? firstHeld : undefined),
     });
 
+    const first = tracker.api.last;
+    await nextTick();
     tracker.history.pushState({}, '', '/about/');
     await nextTick();
     const second = (await tracker.api.last) as { id: number };
+    expect(tracker.requests.map(({ body }) => (body as { path: string }).path)).toEqual(['/blog/first/', '/about/']);
     releaseFirst();
+    expect(await first).not.toMatchObject({ id: second.id });
     await nextTick();
     await new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -506,6 +515,8 @@ describe('tracker behavior (R6)', () => {
       scroll: { height: 2000, view: 500, top: 500 },
     });
     const pending = tracker.api.last;
+    // The first view starts when the script itself has ended.
+    await nextTick();
     vi.setSystemTime(Date.now() + 1200);
     tracker.document.visibilityState = 'hidden';
     tracker.fire('document:visibilitychange');
@@ -608,7 +619,8 @@ describe('ignoring own visits', () => {
     expect(tracker.stored).toEqual({ pagepulse: 'ignore' });
     expect(tracker.replaced).toEqual(['https://example.com/blog/first/?a=1']);
     expect(tracker.dispatched[0].detail).toEqual({ slug: 'blog/first', views: 12, likes: 3 });
-    expect(await tracker.api.like(5)).toMatchObject({ views: 12, likes: 3 });
+    expect(await tracker.api.last).toEqual({ ok: true, id: null, views: 12, likes: 3 });
+    expect(await tracker.api.like(5)).toEqual({ ok: true, id: null, views: 12, likes: 3 });
 
     tracker.document.visibilityState = 'hidden';
     tracker.fire('document:visibilitychange');
@@ -643,6 +655,79 @@ describe('ignoring own visits', () => {
     await runTracker(source, { stored: null }).api.last;
     expect(await countEvents()).toBe(2);
   });
+
+  it('follows a choice made in another tab, also for a page that was opened earlier', async () => {
+    const source = await loadScript();
+    const stored: Record<string, string> = {};
+    for (const search of ['', '?pagepulse=count']) {
+      delete stored.pagepulse;
+      const tab = runTracker(source, { stored, search });
+      expect(await tab.api.last).toMatchObject({ id: expect.any(Number) });
+      runTracker(source, { stored, search: '?pagepulse=ignore' });
+      await nextTick();
+      expect(stored).toEqual({ pagepulse: 'ignore' });
+
+      const link = { protocol: 'https:', hostname: 'github.com', pathname: '/' };
+      tab.fire('document:click', { type: 'click', button: 0, target: { closest: () => link } });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      tab.document.visibilityState = 'hidden';
+      tab.fire('document:visibilitychange');
+      await nextTick();
+      expect(tab.beacons, search).toEqual([]);
+      expect(await tab.api.like(1), search).toMatchObject({ id: null });
+    }
+
+    expect(await countEvents()).toBe(2);
+  });
+
+  it('leaves any other value of the parameter alone', async () => {
+    const source = await loadScript();
+    for (const search of ['?pagepulse=other', '?pagepulse=IGNORE', '?pagepulse=', '?xpagepulse=ignore']) {
+      const reader = runTracker(source, { search });
+      expect(await reader.api.last, search).toMatchObject({ id: expect.any(Number) });
+      expect([reader.stored, reader.replaced], search).toEqual([{}, []]);
+
+      const owner = runTracker(source, { search, stored: { pagepulse: 'ignore' } });
+      expect(await owner.api.last, search).toMatchObject({ id: null });
+      expect(owner.stored, search).toEqual({ pagepulse: 'ignore' });
+    }
+  });
+
+  it('does not count this page when the choice cannot be stored or the address cannot change', async () => {
+    const source = await loadScript();
+    const search = '?pagepulse=ignore';
+    const blocked = runTracker(source, { search, stored: null });
+    expect(await blocked.api.last).toMatchObject({ id: null });
+    expect(blocked.replaced).toHaveLength(1);
+
+    const fixed = runTracker(source, { search, replaceStateFails: true });
+    expect(await fixed.api.last).toMatchObject({ id: null });
+    expect(fixed.stored).toEqual({ pagepulse: 'ignore' });
+    expect(await countEvents()).toBe(0);
+  });
+
+  it('uses the choice from the moment a prerendered page is opened, and stores none before', async () => {
+    const source = await loadScript();
+    const stored: Record<string, string> = { pagepulse: 'ignore' };
+    const counting = runTracker(source, { search: '?pagepulse=count', prerendering: true, stored });
+    await nextTick();
+    expect(stored).toEqual({ pagepulse: 'ignore' });
+    expect(counting.requests).toEqual([]);
+    counting.fire('document:prerenderingchange');
+    expect(await counting.api.last).toMatchObject({ id: expect.any(Number) });
+    expect(stored).toEqual({ pagepulse: 'count' });
+
+    for (const missing of [false, true]) {
+      stored.pagepulse = 'count';
+      const page = runTracker(source, { prerendering: true, stored, missing });
+      stored.pagepulse = 'ignore';
+      page.fire('document:prerenderingchange');
+      await nextTick();
+      await page.api.last;
+    }
+
+    expect(await countEvents()).toBe(1);
+  });
 });
 
 describe('missing pages', () => {
@@ -653,6 +738,7 @@ describe('missing pages', () => {
 
   it('reports the missing page once and nothing else', async () => {
     const tracker = runTracker(await loadScript(), { missing: true });
+    expect([await tracker.api.pageview(), await tracker.api.like(2), await tracker.api.last]).toEqual([null, null, null]);
     tracker.history.pushState({}, '', '/other/');
     tracker.document.visibilityState = 'hidden';
     tracker.fire('document:visibilitychange');
@@ -675,8 +761,11 @@ describe('missing pages', () => {
     const tracker = runTracker(source, { missing: true, prerendering: true, auto: 'false' });
     expect(tracker.requests).toEqual([]);
     tracker.fire('document:prerenderingchange');
+    await nextTick();
     expect(tracker.requests).toHaveLength(1);
 
-    expect(runTracker(source, { missing: true, stored: { pagepulse: 'ignore' } }).requests).toEqual([]);
+    const ignored = runTracker(source, { missing: true, stored: { pagepulse: 'ignore' } });
+    await nextTick();
+    expect(ignored.requests).toEqual([]);
   });
 });

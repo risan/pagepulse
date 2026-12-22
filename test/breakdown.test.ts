@@ -18,7 +18,7 @@ const DAY = 24 * HOUR;
 interface Seed {
   ago?: number;
   at?: string;
-  type?: 'view' | 'like' | 'outbound';
+  type?: 'view' | 'like' | 'outbound' | 'missing';
   slug?: string;
   path?: string;
   hash?: string | null;
@@ -524,6 +524,36 @@ describe('GET /dashboard/api/breakdown', () => {
         summary: { views: 0 },
       });
     }
+  });
+
+  it('joins the hosts of one website before it cuts the list, and keeps own pages as they are', async () => {
+    const at = new Date(Date.now() - 60_000).toISOString().slice(0, 19).replace('T', ' ');
+    const hit = (path: string, referrer: string, group = 'social') => ({
+      at,
+      type: 'missing' as const,
+      slug: 'missing',
+      path,
+      referrer,
+      group,
+    });
+    await seed([
+      ...Array.from({ length: 600 }, (_, i) => hit(`/a${String(i).padStart(3, '0')}/`, 't.co')),
+      hit('/z/', 't.co'),
+      hit('/z/', 'x.com'),
+      hit('/y/', '/docs.github.com', 'internal'),
+      hit('/y/', '/docs.github.com', 'internal'),
+      hit('/y/', '/docs.github.com', 'internal'),
+      hit('/y/', 'direct', 'direct'),
+      hit('/y/', 'other', 'other'),
+    ]);
+    const report = await breakdown('site=example.com&period=7d');
+    expect(report.missing.slice(0, 3)).toEqual([
+      { path: '/y/', source: '/docs.github.com', hits: 3 },
+      { path: '/y/', source: null, hits: 2 },
+      { path: '/z/', source: 'X', hits: 2 },
+    ]);
+    expect(report.missing).toHaveLength(50);
+    expect(report.missing_hits).toBe(607);
   });
 
   it('counts outbound clicks by originating page and source without changing other analytics', async () => {

@@ -832,6 +832,13 @@ function referrerLabelSql(): string {
   return `CASE ${cases.join(' ')} ELSE COALESCE(referrer, 'other') END`;
 }
 
+// A missing page was reached from a page on the site itself (kept as it is), from a website, or unknown.
+const missingSourceSql = `CASE
+  WHEN referrer IN ('direct', 'other', 'internal') THEN NULL
+  WHEN referrer LIKE '/%' THEN referrer
+  ELSE ${referrerLabelSql()}
+END`;
+
 const taggedView = '(utm_source IS NOT NULL OR utm_medium IS NOT NULL OR utm_campaign IS NOT NULL)';
 
 const readingCounts = `
@@ -1132,9 +1139,9 @@ export async function getBreakdown(
     // Stored without a device, country or slug of its own, so no filter can apply. "AND 0" skips the scan.
     missing: db
       .prepare(`
-        SELECT path, referrer, source_group, COUNT(*) AS hits, SUM(COUNT(*)) OVER () AS total FROM events
+        SELECT path, ${missingSourceSql} AS source, COUNT(*) AS hits, SUM(COUNT(*)) OVER () AS total FROM events
         WHERE ${inWindow} AND type = 'missing'${page || cohortFiltersApplied ? ' AND 0' : ''}
-        GROUP BY path, referrer, source_group ORDER BY hits DESC, path, referrer LIMIT ${PAGE_LIST_LIMIT}`)
+        GROUP BY 1, 2 ORDER BY hits DESC, path, source LIMIT ${PAGE_LIST_LIMIT}`)
       .bind(...currentParams.slice(0, 3)),
     totals: current(totalsSql),
     bounce: current(bounceSql),
@@ -1327,7 +1334,7 @@ export async function getBreakdown(
   }
 
   const outbound = rows<Breakdown['outbound'][number] & { total: number }>('outbound');
-  const missing = rows<{ path: string; referrer: string; source_group: SourceGroup; hits: number; total: number }>(
+  const missing = rows<{ path: string; source: string | null; hits: number; total: number }>(
     'missing',
   );
   const channels = rows<{
@@ -1402,11 +1409,7 @@ export async function getBreakdown(
     journeys,
     exits,
     outbound: outbound.map(({ slug, destination, clicks }) => ({ slug, destination, clicks })),
-    missing: missing.map((row) => ({
-      path: row.path,
-      source: ['direct', 'other'].includes(row.referrer) ? null : referrerName(row.referrer),
-      hits: row.hits,
-    })),
+    missing: missing.map(({ path, source, hits }) => ({ path, source, hits })),
     missing_hits: missing[0]?.total ?? 0,
     reader_totals: {
       reading_views: engagementRow.reading_views,
