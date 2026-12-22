@@ -1,4 +1,5 @@
-import type { ReportWeek } from './email-dates';
+import { CHANNEL_LABELS } from './utils';
+import { localTimeLabel, type ReportWeek } from './email-dates';
 import type { TopPage, TopSource } from './types';
 import { escapeHtml } from './utils';
 
@@ -31,7 +32,7 @@ export interface Spike {
   name: string;
   domain: string;
   views: number;
-  /** Views on the median day of the four weeks before. */
+  /** Views on the median day of the 28 days before, or since the first view when that is later. */
   usual: number;
   pages: TopPage[];
   sources: TopSource[];
@@ -67,14 +68,46 @@ function reportLink(dashboard: string | undefined, query: Record<string, string>
   return dashboard ? `${dashboard.replace(/\/+$/, '')}/dashboard?${new URLSearchParams(query)}` : null;
 }
 
-function topLists(pages: TopPage[], sources: TopSource[]): Section['lists'] {
+/** One line for the visitors of a week. Older views have no visitor ID, so their visitors are unknown. */
+function visitorLine(current: WeekTotals, previous: WeekTotals): string {
+  if (current.views > 0 && current.hashed_views === 0) {
+    return 'Visitors: not known';
+  }
+
+  if (current.hashed_views < current.views) {
+    return `At least ${count(current.visitors, 'visitor')}`;
+  }
+
+  const comparable = previous.hashed_views === previous.views;
+  return count(current.visitors, 'visitor') + (comparable ? change(current.visitors, previous.visitors) : '');
+}
+
+function topLists(pages: TopPage[], topSources: TopSource[]): Section['lists'] {
+  // "Reddit" can be a link on Reddit and also the name of a campaign.
+  const sources = topSources.map(({ name, channel, views }) => ({
+    name: topSources.filter((source) => source.name === name).length > 1 ? `${name} (${CHANNEL_LABELS[channel]})` : name,
+    views,
+  }));
   return [
     { title: 'Top pages', rows: pages.map((page) => ({ name: page.path, views: page.views })) },
     { title: 'Top sources', rows: sources },
   ].filter((list) => list.rows.length > 0);
 }
 
-function render(subject: string, sections: Section[], note: string): EmailContent {
+/** Visitors choose addresses and campaign names, which must not add lines to the email. */
+function oneLine(value: string): string {
+  return value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ');
+}
+
+function render(subject: string, rawSections: Section[], note: string): EmailContent {
+  const sections = rawSections.map((section) => ({
+    ...section,
+    title: oneLine(section.title),
+    lists: section.lists.map((list) => ({
+      ...list,
+      rows: list.rows.map((row) => ({ ...row, name: oneLine(row.name) })),
+    })),
+  }));
   const text = [
     ...sections.map((section) =>
       [
@@ -85,7 +118,7 @@ function render(subject: string, sections: Section[], note: string): EmailConten
           `${list.title}:`,
           ...list.rows.map((row) => `- ${row.name}: ${number.format(row.views)}`),
         ]),
-        ...(section.link ? ['', section.link] : []),
+        ...(section.link ? ['', `Dashboard: ${section.link}`] : []),
       ].join('\n'),
     ),
     note,
@@ -113,7 +146,7 @@ ${list.rows
 </table>`,
   )
   .join('\n')}
-${section.link ? `<p style="margin:14px 0 0"><a href="${escapeHtml(section.link)}" style="color:#5552a8">Open the report</a></p>` : ''}
+${section.link ? `<p style="margin:14px 0 0"><a href="${escapeHtml(section.link)}" style="color:#5552a8">Open the dashboard</a></p>` : ''}
 </div>`,
   )
   .join('\n')}
@@ -122,40 +155,33 @@ ${section.link ? `<p style="margin:14px 0 0"><a href="${escapeHtml(section.link)
 </body>
 </html>`;
 
-  // A name typed by hand could hold a line break, which a subject must not.
-  return { subject: subject.replace(/[\u0000-\u001f\u007f]+/g, ' '), text, html };
+  return { subject: oneLine(subject), text, html };
 }
 
-export function weeklyEmail(week: ReportWeek, sites: SiteWeek[], dashboard?: string): EmailContent {
+export function weeklyEmail(week: ReportWeek, sites: SiteWeek[], timeZone: string, dashboard?: string): EmailContent {
   const range = `${dateLabel(week.first)} – ${dateLabel(week.last)}`;
   const total = sites.reduce((sum, site) => sum + site.current.views, 0);
-  const sections = sites.map(({ current, previous, ...site }) => {
-    const visitorsComparable =
-      current.hashed_views === current.views && previous.hashed_views === previous.views;
-    return {
-      title: site.name || site.domain,
-      link: reportLink(dashboard, { site: site.id, period: 'custom', from: week.first, to: week.last }),
-      lines:
-        current.views === 0 && current.likes === 0
-          ? [`No page views${previous.views > 0 ? `. The week before had ${number.format(previous.views)}` : ''}.`]
-          : [
-              count(current.views, 'page view') + change(current.views, previous.views),
-              count(current.visitors, 'visitor') +
-                (visitorsComparable ? change(current.visitors, previous.visitors) : ''),
-              count(current.likes, 'like') + change(current.likes, previous.likes),
-            ],
-      lists: topLists(site.pages, site.sources),
-    };
-  });
+  const sections = sites.map(({ current, previous, ...site }) => ({
+    title: site.name || site.domain,
+    link: reportLink(dashboard, { site: site.id, period: 'custom', from: week.first, to: week.last }),
+    lines: [current, previous].every(({ views, likes }) => views === 0 && likes === 0)
+      ? ['No page views or likes, as in the week before.']
+      : [
+          count(current.views, 'page view') + change(current.views, previous.views),
+          visitorLine(current, previous),
+          count(current.likes, 'like') + change(current.likes, previous.likes),
+        ],
+    lists: topLists(site.pages, site.sources),
+  }));
 
   return render(
     `Weekly report: ${count(total, 'view')}, ${range}`,
     sections,
-    `${range}, compared with the week before. Sent by Pagepulse.`,
+    `${range} (${timeZone} time), compared with the week before. Sent by Pagepulse.`,
   );
 }
 
-export function spikeEmail(spike: Spike, dashboard?: string): EmailContent {
+export function spikeEmail(spike: Spike, end: Date, timeZone: string, dashboard?: string): EmailContent {
   const usual = Number.isInteger(spike.usual) ? number.format(spike.usual) : spike.usual.toFixed(1);
   return render(
     `${spike.domain}: ${count(spike.views, 'view')} in 24 hours`,
@@ -163,10 +189,10 @@ export function spikeEmail(spike: Spike, dashboard?: string): EmailContent {
       {
         title: spike.name || spike.domain,
         link: reportLink(dashboard, { site: spike.id, period: '24h' }),
-        lines: [`${count(spike.views, 'page view')} in the last 24 hours. A usual day has ${usual}.`],
+        lines: [`${count(spike.views, 'page view')} in 24 hours. A usual day has ${usual}.`],
         lists: topLists(spike.pages, spike.sources),
       },
     ],
-    'You get at most one such email per site in 48 hours. Sent by Pagepulse.',
+    `Counted until ${localTimeLabel(end, timeZone)} (${timeZone} time). You get at most one such email per site in 48 hours. Sent by Pagepulse.`,
   );
 }

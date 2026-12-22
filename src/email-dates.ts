@@ -20,11 +20,28 @@ function zoneOffset(at: Date, timeZone: string): number {
   return local - Math.floor(at.getTime() / 1000) * 1000;
 }
 
-/** The moment a local calendar day starts. */
-function startOfDay(day: number, timeZone: string): Date {
-  const guess = new Date(day - zoneOffset(new Date(day), timeZone));
+/** The moment the clock in the zone shows this time, given as if it were UTC. */
+function fromLocal(local: number, timeZone: string): Date {
+  const guess = new Date(local - zoneOffset(new Date(local), timeZone));
   // The first guess can use the offset from the other side of a clock change.
-  return new Date(day - zoneOffset(guess, timeZone));
+  return new Date(local - zoneOffset(guess, timeZone));
+}
+
+/** The starts of the days before `end`, newest first. Each day starts at the local time of `end`. */
+export function daysBefore(end: Date, count: number, timeZone: string): Date[] {
+  const local = end.getTime() + zoneOffset(end, timeZone);
+  return Array.from({ length: count }, (_, index) => fromLocal(local - (index + 1) * DAY_MS, timeZone));
+}
+
+export function localTimeLabel(at: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(at);
 }
 
 export interface ReportWeek {
@@ -45,8 +62,8 @@ export function dueWeek(now: Date, timeZone: string): ReportWeek {
   return {
     first: day(-7),
     last: day(-1),
-    previousFrom: startOfDay(monday - 14 * DAY_MS, timeZone),
-    from: startOfDay(monday - 7 * DAY_MS, timeZone),
-    to: startOfDay(monday, timeZone),
+    previousFrom: fromLocal(monday - 14 * DAY_MS, timeZone),
+    from: fromLocal(monday - 7 * DAY_MS, timeZone),
+    to: fromLocal(monday, timeZone),
   };
 }

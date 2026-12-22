@@ -174,8 +174,8 @@ Pagepulse can send two kinds of email to one address:
 - **Weekly report**, on Monday from 08:00: views, visitors and likes of the last full week (Monday to
   Sunday) for every site, compared with the week before, with the top pages and sources.
 - **Traffic spike**: when a site had at least 50 views in the last 24 hours, and at least three times
-  its usual day. The usual day is the median of the 28 days before. A site needs 14 days of history,
-  and sends at most one such email in 48 hours.
+  its usual day. The usual day is the median of the 28 days before, or of the days since the first view
+  when the site is younger. A site needs 14 days of history, and sends at most one such email in 48 hours.
 
 Nothing is sent until you finish these steps. Sending to your own verified address is free on every
 Workers plan.
@@ -191,7 +191,7 @@ Workers plan.
    out of the repository.
 
 The Worker checks once an hour, so the first weekly report arrives within an hour. When an email
-cannot be sent, the next hourly run tries again, and Workers Logs shows the error code. Delete the secret to
+cannot be sent, the next hourly run tries again, and Workers Logs shows why. Delete the secret to
 stop all emails.
 
 ---
@@ -309,8 +309,8 @@ views, reading time, link clicks or likes. View and like counts still show. `?pa
 counting on again. The script removes the parameter from the address. **Sites** → the gear icon has
 both links.
 
-The choice is one `localStorage` entry on your site, so repeat it in each browser and after you clear
-the site's data. Only these two links store it. Code that calls the HTTP API itself, such as your own
+The choice is one `localStorage` entry on your site, so repeat it in each browser, for `www.` if the
+site opens there, and after you clear the site's data. Only these two links store it. Code that calls the HTTP API itself, such as your own
 like button, can check `localStorage.getItem('pagepulse') === 'ignore'`.
 
 ### Missing pages

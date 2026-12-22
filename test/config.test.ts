@@ -25,6 +25,10 @@ describe('wrangler.jsonc', () => {
     });
   });
 
+  it('checks every hour whether an email is due', () => {
+    expect(parseJsonc(wranglerConfig).triggers).toEqual({ crons: ['0 * * * *'] });
+  });
+
   it('sends email only from production, and never from a local run or a test', () => {
     const config = parseJsonc(wranglerConfig) as {
       send_email: Record<string, unknown>[];

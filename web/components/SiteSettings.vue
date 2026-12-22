@@ -97,7 +97,8 @@ async function remove() {
     <p class="own-visits">
       Your own visits:
       <a :href="ownVisitsUrl('ignore')" target="_blank" rel="noopener noreferrer">ignore this browser</a> or
-      <a :href="ownVisitsUrl('count')" target="_blank" rel="noopener noreferrer">count it again</a>.
+      <a :href="ownVisitsUrl('count')" target="_blank" rel="noopener noreferrer">count it again</a>. If the site opens
+      on www., use the same link with www.
     </p>
 
     <div v-if="!removing" class="danger">

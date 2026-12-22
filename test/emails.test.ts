@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { env } from 'cloudflare:test';
 import worker from '../src/index';
-import { dueWeek } from '../src/email-dates';
-import { median, sendDueEmails } from '../src/emails';
+import { daysBefore, dueWeek } from '../src/email-dates';
+import { sendDueEmails as sendAt } from '../src/emails';
 import type { Env } from '../src/types';
 import { resetDb } from './helpers';
 
@@ -10,6 +10,8 @@ const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 // Monday, 09:00 in Jakarta (UTC+7).
 const MONDAY = new Date('2026-12-21T02:00:00Z');
+
+const sendDueEmails = (fake: Env, now: Date) => sendAt(fake, () => now);
 
 interface Sent {
   to: string;
@@ -105,6 +107,12 @@ describe('the week that is due', () => {
       to: new Date('2026-10-25T23:00:00Z'),
     });
   });
+
+  it('counts back whole local days, also over a clock change', () => {
+    const days = (end: string) => daysBefore(new Date(end), 3, 'Europe/Berlin').map((day) => day.toISOString().slice(5, 16));
+    expect(days('2026-10-26T11:00:00Z')).toEqual(['10-25T11:00', '10-24T10:00', '10-23T10:00']);
+    expect(days('2026-03-30T10:00:00Z')).toEqual(['03-29T10:00', '03-28T11:00', '03-27T11:00']);
+  });
 });
 
 describe('weekly email', () => {
@@ -136,17 +144,68 @@ describe('weekly email', () => {
     expect(email.text).toContain(
       'https://stats.example.com/dashboard?site=example.com&period=custom&from=2026-12-14&to=2026-12-20'
     );
-    expect(email.text).toContain('Quiet\nNo page views.');
+    expect(email.text).not.toContain('Internal');
+    expect(email.text).toContain('Quiet\nNo page views or likes, as in the week before.');
+    expect(email.text).toContain('Dec 14 – Dec 20 (Asia/Jakarta time)');
     expect(email.text).not.toContain('Gone');
     expect(email.html).toContain('My &lt;blog&gt;');
     expect(email.html).not.toContain('<blog>');
   });
 
-  it('does not compare visitors with a week that has views without a visitor id', async () => {
-    await insert([{ at: '2026-12-08T10:00:00Z', hash: null }, { at: '2026-12-15T10:00:00Z' }]);
+  it('says what it knows about visitors when views have no visitor id', async () => {
+    const lines = async (before: (string | null)[], now: (string | null)[]) => {
+      await env.DB.batch([env.DB.prepare('DELETE FROM events'), env.DB.prepare('DELETE FROM notifications')]);
+      await insert([
+        ...before.map((hash) => ({ at: '2026-12-08T10:00:00Z', hash })),
+        ...now.map((hash) => ({ at: '2026-12-15T10:00:00Z', hash })),
+      ]);
+      const { fake, sent } = mailEnv();
+      await sendDueEmails(fake, MONDAY);
+      return sent[0].text.split('\n')[2];
+    };
+    expect(await lines(['a'], ['a', 'b'])).toBe('2 visitors (+100%)');
+    expect(await lines([null], ['a'])).toBe('1 visitor');
+    expect(await lines(['a'], ['a', null])).toBe('At least 1 visitor');
+    expect(await lines(['a'], [null])).toBe('Visitors: not known');
+  });
+
+  it('shows how a site went quiet', async () => {
+    await insert([
+      { at: '2026-12-08T10:00:00Z' },
+      { at: '2026-12-08T10:00:00Z', type: 'like', value: 5 },
+      { at: '2026-12-08T10:00:00Z', type: 'like', value: 5, site: 'quiet.com' },
+    ]);
     const { fake, sent } = mailEnv();
     await sendDueEmails(fake, MONDAY);
-    expect(sent[0].text).toContain('1 page view (0%)\n1 visitor\n0 likes');
+    expect(sent[0].text).toContain('0 page views (-100%)\n0 visitors (-100%)\n0 likes (-100%)');
+    expect(sent[0].text).toContain('Quiet\n0 page views\n0 visitors\n0 likes (-100%)');
+  });
+
+  it('keeps names from visitors on one line, tells same names apart and joins the hosts of one website', async () => {
+    const at = '2026-12-15T10:00:00Z';
+    await insert([
+      ...many(4, { at, referrer: 'news\nTotal: 9999', group: 'campaign' }),
+      ...many(5, { at, referrer: 'reddit.com', group: 'campaign' }),
+      ...many(6, { at, referrer: 'reddit.com', group: 'social' }),
+      ...Array.from({ length: 60 }, (_, i) => many(3, { at, referrer: `site${i}.com`, group: 'other' })).flat(),
+      ...['t.co', 'twitter.com', 'x.com'].flatMap((referrer) => many(2, { at, referrer, group: 'social' })),
+    ]);
+    const { fake, sent } = mailEnv();
+    await sendDueEmails(fake, MONDAY);
+    expect(sent[0].text).toContain(
+      'Top sources:\n- Reddit (Social): 6\n- X: 6\n- Reddit (Campaigns): 5\n- news Total: 9999: 4\n- site0.com: 3\n'
+    );
+    expect(sent[0].html).not.toContain('news\n');
+  });
+
+  it('sends nothing while there is no site, and leaves the week open', async () => {
+    await env.DB.prepare("UPDATE sites SET removed_at = '2026-01-01'").run();
+    const { fake, sent } = mailEnv();
+    await sendDueEmails(fake, MONDAY);
+    expect(sent).toEqual([]);
+    await env.DB.prepare('UPDATE sites SET removed_at = NULL').run();
+    await sendDueEmails(fake, MONDAY);
+    expect(sent).toHaveLength(1);
   });
 
   it('sends once when runs repeat or overlap, and again the next week', async () => {
@@ -184,7 +243,85 @@ describe('weekly email', () => {
     }
 
     expect(sent).toHaveLength(1);
-    expect(log.mock.calls).toEqual(Array(2).fill(['Could not send the weekly email: E_RECIPIENT_PLAN_RESTRICTED']));
+    expect(log.mock.calls).toEqual(
+      Array(2).fill(['Problem with the weekly email: the mail service answered E_RECIPIENT_PLAN_RESTRICTED'])
+    );
+    log.mockRestore();
+  });
+
+  it('replaces a week that could not be sent with the next one', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let failing = true;
+    const { fake, sent } = mailEnv(async () => {
+      if (failing) {
+        throw new Error('down');
+      }
+    });
+    await sendDueEmails(fake, MONDAY);
+    failing = false;
+    await sendDueEmails(fake, new Date(MONDAY.getTime() + 7 * DAY));
+    await sendDueEmails(fake, new Date(MONDAY.getTime() + 7 * DAY + HOUR));
+    expect(sent.map(({ subject }) => subject)).toEqual(['Weekly report: 0 views, Dec 21 – Dec 27']);
+    log.mockRestore();
+  });
+
+  it('tries again to save that an email was sent, and says when that fails', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let failures = 2;
+    const db = new Proxy(env.DB, {
+      get(target, key) {
+        if (key !== 'prepare') {
+          return Reflect.get(target, key).bind(target);
+        }
+
+        return (sql: string) => {
+          const statement = target.prepare(sql);
+          return sql.includes('sent_at = ?5')
+            ? {
+                bind: (...values: unknown[]) => ({
+                  run: async () => {
+                    if (failures > 0) {
+                      failures -= 1;
+                      throw new Error('D1 is busy');
+                    }
+
+                    return statement.bind(...values).run();
+                  },
+                }),
+              }
+            : statement;
+        };
+      },
+    });
+    const { fake, sent } = mailEnv(undefined, { DB: db });
+    await sendDueEmails(fake, MONDAY);
+    await sendDueEmails(fake, new Date(MONDAY.getTime() + HOUR));
+    expect(sent).toHaveLength(1);
+    expect(log).not.toHaveBeenCalled();
+
+    failures = 3;
+    await sendDueEmails(fake, new Date(MONDAY.getTime() + 7 * DAY));
+    expect(log.mock.calls).toEqual([
+      ['Problem with the weekly email: it was sent, but saving that failed, so it can arrive again'],
+    ]);
+    log.mockRestore();
+  });
+
+  it('does not save over a claim that another run took meanwhile', async () => {
+    const { fake } = mailEnv(async () => {
+      await env.DB.prepare("UPDATE notifications SET claim = 'other'").run();
+    });
+    await sendDueEmails(fake, MONDAY);
+    expect(await notifications()).toMatchObject([{ claim: 'other', sent_at: null, sent_period: null }]);
+  });
+
+  it('names a wrong setup in the log', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await sendDueEmails(mailEnv(undefined, { REPORT_TIME_ZONE: 'Mars/Base' }).fake, MONDAY);
+    expect(log.mock.calls[0][0]).toContain('Mars/Base');
+    await env.DB.prepare('DROP TABLE notifications').run();
+    await sendDueEmails(mailEnv().fake, MONDAY);
+    expect(log.mock.calls.at(-1)![0]).toContain('no such table: notifications');
     log.mockRestore();
   });
 
@@ -223,9 +360,32 @@ describe('spike email', () => {
     await sendDueEmails(fake, NOW);
     expect(sent).toHaveLength(1);
     expect(sent[0].subject).toBe('example.com: 60 views in 24 hours');
-    expect(sent[0].text).toContain('60 page views in the last 24 hours. A usual day has 20.');
+    expect(sent[0].text).toContain('60 page views in 24 hours. A usual day has 20.');
     expect(sent[0].text).toContain('- /post/: 59\n- /other/: 1');
     expect(sent[0].text).toContain('- Hacker News: 59');
+  });
+
+  it('counts exactly 24 hours', async () => {
+    await insert([{ at: ago(20 * DAY) }, ...many(49, { at: NOW }), { at: ago(DAY) }]);
+    const { fake, sent } = mailEnv();
+    await sendDueEmails(fake, NOW);
+    expect(sent).toHaveLength(0);
+    await insert([{ at: ago(DAY - 1000) }]);
+    await sendDueEmails(fake, NOW);
+    expect(sent.map(({ subject }) => subject)).toEqual(['example.com: 50 views in 24 hours']);
+  });
+
+  it('counts quiet days, but only since the first view', async () => {
+    // 28 known days: 14 with 40 views and 14 without, so the usual day is 20.
+    await insert([{ at: ago(40 * DAY) }, ...steady(40, 14), ...many(59, { at: ago(HOUR) })]);
+    // 15 days old, and always this busy.
+    await insert([...steady(60, 14), ...many(60, { at: ago(HOUR) })].map((row) => ({ ...row, site: 'quiet.com' })));
+    const { fake, sent } = mailEnv();
+    await sendDueEmails(fake, NOW);
+    expect(sent).toHaveLength(0);
+    await insert([{ at: ago(HOUR) }]);
+    await sendDueEmails(fake, NOW);
+    expect(sent.map(({ text }) => text.split('\n')[1])).toEqual(['60 page views in 24 hours. A usual day has 20.']);
   });
 
   it('counts days without views as 0, but needs 50 views and a site of 14 days', async () => {
@@ -278,10 +438,81 @@ describe('spike email', () => {
     log.mockRestore();
   });
 
-  it('uses the median, so one busy day does not hide the next', () => {
-    expect(median([5, 1, 100])).toBe(5);
-    expect(median([1, 2, 3, 100])).toBe(2.5);
-    expect(median(Array(28).fill(0))).toBe(0);
+  it('drops a failed spike that is over an hour later', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await insert([{ at: ago(40 * DAY) }, ...many(60, { at: ago(23.5 * HOUR) })]);
+    let failing = true;
+    const { fake, sent } = mailEnv(async () => {
+      if (failing) {
+        throw new Error('down');
+      }
+    });
+    await sendDueEmails(fake, NOW);
+    expect(log).toHaveBeenCalledTimes(1);
+    failing = false;
+    await sendDueEmails(fake, new Date(NOW.getTime() + HOUR));
+    expect(sent).toEqual([]);
+    log.mockRestore();
+  });
+
+  it('sends one email for runs at the same time, and starts the pause when it was sent', async () => {
+    await insert([{ at: ago(40 * DAY) }, ...many(60, { at: ago(HOUR) }), ...many(60, { at: ago(-46 * HOUR) })]);
+    let now = NOW;
+    const { fake, sent } = mailEnv(async () => {
+      now = new Date(NOW.getTime() + 2 * 60 * 1000);
+    });
+    await Promise.all([sendAt(fake, () => now), sendAt(fake, () => now)]);
+    expect(sent).toHaveLength(1);
+    now = new Date(NOW.getTime() + 48 * HOUR);
+    await sendAt(fake, () => now);
+    expect(sent).toHaveLength(1);
+    now = new Date(NOW.getTime() + 48 * HOUR + 2 * 60 * 1000);
+    await sendAt(fake, () => now);
+    expect(sent).toHaveLength(2);
+  });
+
+  it('sends no email for a site that was removed meanwhile', async () => {
+    for (const site of ['example.com', 'quiet.com']) {
+      await insert([{ at: ago(40 * DAY), site }, ...many(site === 'example.com' ? 70 : 60, { at: ago(HOUR), site })]);
+    }
+
+    const { fake, sent } = mailEnv(async () => {
+      await env.DB.prepare("UPDATE sites SET removed_at = '2026-12-23' WHERE id = 'quiet.com'").run();
+    });
+    await sendDueEmails(fake, NOW);
+    expect(sent.map(({ subject }) => subject)).toEqual(['example.com: 70 views in 24 hours']);
+  });
+
+  it('stays under the query limit of a free Worker with many busy sites', async () => {
+    for (let i = 0; i < 20; i += 1) {
+      const site = `s${i}.com`;
+      await env.DB.prepare('INSERT INTO sites (id, name, domain) VALUES (?1, ?1, ?1)').bind(site).run();
+      await insert([{ at: ago(40 * DAY), site }, ...many(50, { at: ago(HOUR), site })]);
+    }
+
+    let queries = 0;
+    const db = new Proxy(env.DB, {
+      get(target, key) {
+        if (key === 'prepare') {
+          return (sql: string) => {
+            queries += 1;
+            return target.prepare(sql);
+          };
+        }
+
+        return Reflect.get(target, key).bind(target);
+      },
+    });
+    const { fake, sent } = mailEnv(undefined, { DB: db });
+    await sendDueEmails(fake, new Date(NOW.getTime() + 7 * DAY));
+    expect(sent).toHaveLength(1);
+    await env.DB.prepare("DELETE FROM notifications").run();
+    queries = 0;
+    await sendDueEmails(fake, NOW);
+    expect(sent).toHaveLength(17);
+    expect(queries).toBeLessThanOrEqual(50);
+    await sendDueEmails(fake, new Date(NOW.getTime() + HOUR));
+    expect(sent).toHaveLength(22);
   });
 });
 
