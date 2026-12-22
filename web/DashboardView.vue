@@ -4,6 +4,7 @@ import Stats from './Stats.vue';
 import Overview from './Overview.vue';
 import Acquisition from './Acquisition.vue';
 import Engagement from './Engagement.vue';
+import ReaderBehavior from './ReaderBehavior.vue';
 import type { Breakdown } from '../src/types';
 
 const Audience = defineAsyncComponent(() => import('./Audience.vue'));
@@ -28,6 +29,7 @@ function relayFilter(patch: Record<string, string | null>) {
     <Overview :data="data" @filter="relayFilter" />
     <Acquisition :data="data" @filter="relayFilter" />
     <Engagement :data="data" @filter="relayFilter" />
+    <ReaderBehavior :data="data" />
     <Audience :data="data" @filter="relayFilter" />
   </div>
 </template>

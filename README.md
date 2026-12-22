@@ -179,6 +179,18 @@ hosts, or in automated browsers.
 Add `data-auto="false"` to turn off the automatic page view and call
 `cfAnalytics.pageview()` yourself.
 
+The deferred script has a 2 KiB gzip build limit and uses no cookies or browser storage.
+A typical visit sends one page view and one engagement update on hide or departure. If the
+reader returns to the tab, later updates report only when time or depth increases. There
+are no periodic requests. A fast departure before the view response arrives leaves one
+in-memory snapshot for that view, which can be sent if the response arrives before teardown.
+
+An external HTTP(S) link activation sends one additional best-effort beacon. The script
+uses passive document listeners and never waits for a response before navigation.
+It sends the destination hostname without a leading `www.`, plus the owner and repository
+for GitHub project links. Other paths, link text, credentials, query strings and fragments
+are omitted. Set `data-outbound="false"` on the script to turn off click reporting.
+
 ### Page id (slug)
 
 Counters are stored per page id. By default the id comes from the path (`/blog/hello/` →
@@ -234,6 +246,7 @@ Write requests must send an `Origin` header from the site's domain. Bodies are J
 | :--- | :--- | :--- |
 | `POST /api/v1/views` | `{site, path, slug?, referrer?, utm_source?, utm_medium?, utm_campaign?, ref?}` | `{ok, id, views, likes}` |
 | `POST /api/v1/engagement` | `{site, id, engaged_ms, scroll_depth?}` | `204` |
+| `POST /api/v1/outbound` | `{site, id, destination}` (hostname or `github.com/owner/repo`) | `204` |
 | `POST /api/v1/likes` | `{site, slug?, path?, count?}` | `{ok, views, likes}` |
 | `GET /api/v1/stats` | `?site=&slug=` | `{site, slug, views, likes}` |
 | `GET /api/v1/stats/batch` | `?site=&slugs=a,b,c` (max 50) | `{site, stats: {slug: {views, likes}}}` |
@@ -286,6 +299,10 @@ a weekday by hour grid (`hours`), a time-on-page histogram (`engagement`), a scr
 (`scroll`), average scroll depth (`avg_scroll_depth` on `summary`, `previous`, and each page), and
 short written notes (`insights`).
 
+The breakdown includes `visitor_views` (views with a daily visitor hash), `reading_views`
+and `completed_reads` on each row in `pages`, and up to 50 rows each for `journeys`,
+`exits` and `outbound`. These are aggregate reports. They expose no visitor identifiers.
+
 ---
 
 ## Metrics and privacy
@@ -305,6 +322,21 @@ short written notes (`insights`).
 - **Scroll depth**: the farthest percentage down the page (0–100%) a reader reached while the
   page was open, keeping the maximum across flushes. Older rows before `0003_scroll_and_slug_index.sql`
   have no scroll depth.
+- **Measurement coverage** shows how many page views reported each metric. Time requires
+  a positive duration. A reported zero scroll depth counts as measured. Each distribution
+  uses its own measured views as the denominator.
+- **Reading completion** estimates how often a page reached at least 90% depth and was
+  visible for at least 10 seconds. The denominator includes only views reporting both time
+  and depth. A short page can fit on one screen, so this cannot prove someone read it.
+- **Journeys** count consecutive views of different pages within 30 minutes for the
+  same site and daily visitor hash. Filters select the starting view. Excluding a page
+  also hides transitions to it. Multiple tabs and shared networks can blur the sequence.
+- **Exit pages** estimate where visits ended after 30 minutes without another site view.
+  Recent views and views in the last 30 minutes of a UTC day lack a complete observation
+  window and are omitted. Views without a daily hash are omitted from both navigation reports.
+- **Outbound clicks** count link activations by destination and originating page slug.
+  The Worker checks the originating view against the same site and daily visitor hash
+  as engagement. Clicks start with the new script and leave public counters unchanged.
 - **Likes**: the sum of all likes given.
 - **Online now**: visitors with a page view in the last 5 minutes.
 - **Deltas** compare with the period of the same length just before.

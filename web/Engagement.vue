@@ -89,8 +89,8 @@ const emptyTimeText = computed(() =>
 );
 const emptyScrollText = computed(() =>
   props.data.period === 'all'
-    ? 'No scroll depth overall. It is measured as readers scroll down the page.'
-    : `No scroll depth yet in the ${periodWords[props.data.period]}. It is measured as readers scroll down the page.`,
+    ? 'No scroll depth overall. It is reported when readers hide or leave the page.'
+    : `No scroll depth yet in the ${periodWords[props.data.period]}. It is reported when readers hide or leave the page.`,
 );
 
 function onHeatKeydown(event: KeyboardEvent, day: number, hour: number): void {
@@ -276,12 +276,22 @@ const periodWords: Record<Breakdown['period'], string> = {
           <ViewDataButton @click="timeTableOpen = true" />
         </header>
 
+        <p v-if="data.summary.views" class="engagement-caption">
+          Measured on <strong>{{ integer(timeTotal) }} of {{ integer(data.summary.views) }} views</strong> ({{
+            share(timeTotal, data.summary.views)
+          }}
+          coverage)
+        </p>
         <p v-if="timeTotal === 0" class="empty-note">{{ emptyTimeText }}</p>
         <template v-else>
-          <p class="engagement-caption">For {{ integer(timeTotal) }} page views with time data.</p>
           <p class="engagement-note">
-            <strong>{{ share(longReadViews, timeTotal) }}</strong> of page views lasted a minute or more.
-            <span>{{ share(quickViews, timeTotal) }} ended within 10 seconds.</span>
+            <strong
+              >{{ integer(longReadViews) }} of {{ integer(timeTotal) }} measured views ({{
+                share(longReadViews, timeTotal)
+              }})</strong
+            >
+            lasted at least a minute.
+            <span>{{ share(quickViews, timeTotal) }} lasted under 10 seconds.</span>
           </p>
           <ol class="distribution-list">
             <li v-for="bin in timeBins" :key="bin.label" class="distribution-row">
@@ -312,13 +322,21 @@ const periodWords: Record<Breakdown['period'], string> = {
           <ViewDataButton @click="scrollTableOpen = true" />
         </header>
 
+        <p v-if="data.summary.views" class="engagement-caption">
+          Measured on <strong>{{ integer(scrollTotal) }} of {{ integer(data.summary.views) }} views</strong> ({{
+            share(scrollTotal, data.summary.views)
+          }}
+          coverage)
+        </p>
         <p v-if="scrollTotal === 0" class="empty-note">{{ emptyScrollText }}</p>
         <template v-else>
-          <p class="engagement-caption">
-            For {{ integer(scrollTotal) }} page views with scroll data. Color marks 75% or more.
-          </p>
           <p class="engagement-note">
-            <strong>{{ share(deepScrollViews, scrollTotal) }}</strong> of page views reached 75% or more.
+            <strong
+              >{{ integer(deepScrollViews) }} of {{ integer(scrollTotal) }} measured views ({{
+                share(deepScrollViews, scrollTotal)
+              }})</strong
+            >
+            reached 75% depth.
             <span v-if="data.summary.avg_scroll_depth !== null">
               Average depth: {{ percent(data.summary.avg_scroll_depth) }}.
             </span>
@@ -353,7 +371,7 @@ const periodWords: Record<Breakdown['period'], string> = {
       :open="timeTableOpen"
       title="How long readers stay"
       :file-name="`time-on-page-${data.period}`"
-      :headers="['Time on page', 'Page views', 'Share']"
+      :headers="['Time on page', 'Measured views', 'Share of measured views']"
       :rows="timeRows"
       @close="timeTableOpen = false"
     />
@@ -361,7 +379,7 @@ const periodWords: Record<Breakdown['period'], string> = {
       :open="scrollTableOpen"
       title="How far readers scroll"
       :file-name="`scroll-depth-${data.period}`"
-      :headers="['Scroll depth', 'Page views', 'Share']"
+      :headers="['Scroll depth', 'Measured views', 'Share of measured views']"
       :rows="scrollRows"
       @close="scrollTableOpen = false"
     />

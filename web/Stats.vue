@@ -60,7 +60,7 @@ const coverageDetails = computed<Partial<Record<MetricKey, string>>>(() => {
   const timeCoverage = Math.max(0, Math.min(100, Math.round((measuredTimeViews / props.data.summary.views) * 100)));
 
   if (visitorCoverage < 100) {
-    details.visitors = `Visitor IDs are available for ${visitorCoverage}% of page views.`;
+    details.visitors = `Daily visitor counts cover ${numberFormatter.format(props.data.visitor_views)} of ${numberFormatter.format(views)} views (${visitorCoverage}%).`;
   }
 
   if (timeCoverage < 100) {

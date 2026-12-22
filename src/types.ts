@@ -15,7 +15,7 @@ export interface Site {
   created_at: string;
 }
 
-export type EventType = 'view' | 'like';
+export type EventType = 'view' | 'like' | 'outbound';
 export type SourceGroup = 'direct' | 'internal' | 'search' | 'social' | 'ai' | 'campaign' | 'other';
 export type DeviceType = 'desktop' | 'mobile' | 'tablet';
 export type Period = '24h' | '7d' | '30d' | '90d' | '12mo' | 'all';
@@ -124,7 +124,11 @@ export interface Breakdown {
     points: (SeriesPoint & { top_source: TopSource | null; top_page: TopPage | null })[];
     previous: SeriesPoint[];
   };
-  pages: PageBreakdown[];
+  visitor_views: number;
+  pages: (PageBreakdown & { reading_views: number; completed_reads: number })[];
+  journeys: { path: string; next_path: string; transitions: number }[];
+  exits: { path: string; exits: number }[];
+  outbound: { slug: string; destination: string; clicks: number }[];
   entry_pages: PageBreakdown[];
   channels: {
     channel: SourceGroup;
