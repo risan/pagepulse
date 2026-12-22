@@ -476,6 +476,10 @@ const countryTotalViews = computed(() =>
 function countryName(code: string): string {
   const normalizedCode = code.trim().toUpperCase();
 
+  if (normalizedCode === 'T1') {
+    return 'Tor network';
+  }
+
   if (normalizedCode.length === 2) {
     return countryNames.of(normalizedCode) ?? isoCountries.getName(normalizedCode, 'en') ?? normalizedCode;
   }

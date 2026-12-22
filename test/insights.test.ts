@@ -48,7 +48,7 @@ function makeData(overrides: Partial<InsightData> = {}): InsightData {
     previous_range: null,
     range: { from: '2026-12-14T00:00:00.000Z', to: '2026-12-20T12:00:00.000Z' },
     tz_offset: 0,
-    summary: { ...EMPTY_TOTALS, pages: 0, live_visitors: 0 },
+    summary: { ...EMPTY_TOTALS, pages: 0 },
     previous: EMPTY_TOTALS,
     series: { granularity: 'day', points: dayPoints([0, 0, 0, 0, 0, 0, 0]), previous: [] },
     visitor_views: 0,
@@ -79,7 +79,7 @@ function totals(overrides: Partial<Totals>): Totals {
 }
 
 function summary(overrides: Partial<Totals>): InsightData['summary'] {
-  return { ...totals(overrides), pages: 0, live_visitors: 0 };
+  return { ...totals(overrides), pages: 0 };
 }
 
 function pageRow(slug: string, views: number, overrides: Partial<InsightData['pages'][number]> = {}): InsightData['pages'][number] {

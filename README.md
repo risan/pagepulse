@@ -281,7 +281,8 @@ https://example.com/blog/hello/?utm_source=newsletter&utm_medium=email&utm_campa
 ```
 
 A visit with `utm_source` (or `ref`) and no other referring website counts in the
-**Campaigns** channel. The tags also appear in the **Campaigns** panel.
+**Campaigns** channel. A tag that is the address of an AI assistant, such as `chatgpt.com`, counts
+as **AI assistants**: they add it to links themselves. The tags also appear in the **Campaigns** panel.
 
 ### HTTP API (for non-browser use)
 
@@ -304,6 +305,7 @@ still works, but ad blockers block that name (it looks like other trackers' `/ap
 so send browser page views to `/api/v1/views`.
 
 Dashboard API (Cloudflare Access only): `GET /dashboard/api/breakdown?site=&period=&tz=`,
+`GET /dashboard/api/live?site=` (visitors in the last 5 minutes, with the breakdown's filters),
 `GET /dashboard/api/sites`, `POST /dashboard/api/sites`, `GET /dashboard/api/me`. Periods are
 `24h`, `7d`, `30d`, `90d`, `12mo`, `custom` and `all`. Recent periods compare with the period of the same
 length before them. `all` returns monthly buckets from the first retained event through the current
@@ -334,8 +336,8 @@ Positive filters are `page`, `channel`, `referrer`, `device`, `browser`, `os`, `
 leading and trailing slashes. `channel` accepts a `SourceGroup`: `direct`, `internal`,
 `search`, `social`, `ai`, `campaign` or `other`. `referrer` accepts the grouped display name shown
 in the referrers list, including lowercased campaign source strings. `device`, `browser`, and `os`
-accept one exact value from the Audience breakdown. `country` accepts an ISO 3166-1 alpha-2 code or
-`Unknown`; `city` accepts `<CC>:<city name>` so city names stay scoped to a country.
+accept one exact value from the Audience breakdown. `country` accepts an ISO 3166-1 alpha-2 code,
+`T1` (the Tor network) or `Unknown`; `city` accepts `<CC>:<city name>` so city names stay scoped to a country.
 
 Negative filters are `excludePage`, `excludeChannel`, `excludeReferrer`, `excludeDevice`,
 `excludeBrowser`, `excludeOs`, `excludeCountry`, and `excludeCity`. They exclude the matching value
@@ -411,11 +413,12 @@ all filtered activity before the row limit. These reports expose no visitor iden
   The Worker checks the originating view against the same site and daily visitor hash
   as engagement. Clicks start with the new script and leave public counters unchanged.
 - **Likes**: the sum of all likes given.
-- **Online now**: visitors with a page view in the last 5 minutes.
+- **Online now**: visitors with a page view in the last 5 minutes. The count is never cached and
+  refreshes every minute while the dashboard is visible.
 - **Deltas** compare with the period of the same length just before.
 - **Public view counter** (`/api/v1/stats`, `cfAnalytics.stats`): counts each visitor once
   per page per day, so reloads do not inflate it.
-- Times are in UTC.
+- The dashboard counts days and hours in your browser's current time zone. Stored times are UTC.
 
 ### Limits
 

@@ -23,6 +23,7 @@ import {
   BREAKDOWN_FILTER_KEYS,
   breakdownRequestKey,
   buildBreakdownUrl,
+  buildLiveUrl,
   clearBreakdownFilters,
   createRequestSequence,
   normalizedPeriod,
@@ -106,8 +107,13 @@ const shellError = ref<string | null>(null);
 const dataLoadedAt = ref<number | null>(null);
 const currentTime = ref(Date.now());
 let clockTimer: number | null = null;
+const liveCount = ref<{ url: string; live: number | null } | null>(null);
+const liveSequence = createRequestSequence();
+let liveTimer: number | null = null;
 
 const sitesLocation = computed(() => ({ path: '/dashboard/sites', query: patchQuery(route.query, { view: null }) }));
+// Only the count for the filters in the address, never the one of the report shown before.
+const live = computed(() => (liveCount.value?.url === buildLiveUrl(route.query) ? liveCount.value.live : null));
 const isSitesPage = computed(() => route.path === '/dashboard/sites');
 const isDashboardPage = computed(() => route.path === '/dashboard');
 const currentPeriod = computed(() => normalizedPeriod(route.query));
@@ -227,6 +233,10 @@ function displayFilterValue(key: ReportFilterKey, value: string): string {
 
 function countryName(code: string): string {
   const normalized = code.toUpperCase();
+  if (normalized === 'T1') {
+    return 'Tor network';
+  }
+
   if (!/^[A-Z]{2}$/.test(normalized)) {
     return code;
   }
@@ -266,6 +276,7 @@ async function loadBreakdown(): Promise<void> {
     dataLoadedAt.value = null;
   }
 
+  void loadLive();
   const request = requestSequence.begin();
   loading.value = true;
   loadError.value = null;
@@ -290,6 +301,31 @@ async function loadBreakdown(): Promise<void> {
     dataLoadedAt.value = null;
     loading.value = false;
     loadError.value = error instanceof Error ? error.message : 'Could not load the dashboard data.';
+  }
+}
+
+async function loadLive(): Promise<void> {
+  if (!isDashboardPage.value || !activeSite.value) {
+    return;
+  }
+
+  const request = liveSequence.begin();
+  const url = buildLiveUrl(route.query);
+  let count: number | null = null;
+  try {
+    count = (await api<{ live: number }>(url)).live;
+  } catch {
+    // The report shows its own error; here an unknown count is only hidden.
+  }
+
+  if (liveSequence.isCurrent(request)) {
+    liveCount.value = { url, live: count };
+  }
+}
+
+function refreshLiveWhenVisible() {
+  if (document.visibilityState === 'visible') {
+    void loadLive();
   }
 }
 
@@ -418,6 +454,8 @@ onMounted(async () => {
   clockTimer = window.setInterval(() => {
     currentTime.value = Date.now();
   }, 15_000);
+  liveTimer = window.setInterval(refreshLiveWhenVisible, 60_000);
+  document.addEventListener('visibilitychange', refreshLiveWhenVisible);
   void initialize();
 });
 
@@ -425,6 +463,12 @@ onBeforeUnmount(() => {
   if (clockTimer !== null) {
     window.clearInterval(clockTimer);
   }
+
+  if (liveTimer !== null) {
+    window.clearInterval(liveTimer);
+  }
+
+  document.removeEventListener('visibilitychange', refreshLiveWhenVisible);
 });
 </script>
 
@@ -466,15 +510,15 @@ onBeforeUnmount(() => {
           <span v-if="email" class="user-email" :title="email">{{ email }}</span>
 
           <span
-            v-if="isDashboardPage && data"
+            v-if="isDashboardPage && live !== null"
             class="online-status topbar-live-status"
-            :data-zero="data.summary.live_visitors === 0"
-            :aria-label="`${numberFormatter.format(data.summary.live_visitors)} visitors online in the last five minutes`"
+            :data-zero="live === 0"
+            :aria-label="`${numberFormatter.format(live)} visitors online in the last five minutes`"
             title="Visitors in the last five minutes"
             aria-live="polite"
           >
             <span class="online-dot" aria-hidden="true" />
-            <span class="numeric">{{ numberFormatter.format(data.summary.live_visitors) }}</span>
+            <span class="numeric">{{ numberFormatter.format(live) }}</span>
             <span>live</span>
           </span>
 
@@ -595,15 +639,15 @@ onBeforeUnmount(() => {
             </div>
             <div class="report-meta-status">
               <span
-                v-if="data"
+                v-if="live !== null"
                 class="online-status report-live-status"
-                :data-zero="data.summary.live_visitors === 0"
-                :aria-label="`${numberFormatter.format(data.summary.live_visitors)} visitors online in the last five minutes`"
+                :data-zero="live === 0"
+                :aria-label="`${numberFormatter.format(live)} visitors online in the last five minutes`"
                 title="Visitors in the last five minutes"
                 aria-live="polite"
               >
                 <span class="online-dot" aria-hidden="true" />
-                <span class="numeric">{{ numberFormatter.format(data.summary.live_visitors) }}</span>
+                <span class="numeric">{{ numberFormatter.format(live) }}</span>
                 <span>live</span>
               </span>
               <button

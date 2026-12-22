@@ -19,6 +19,7 @@ describe('dashboard shell and assets', () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
     expect(html).toContain('<div id="app"></div>');
     expect(html).toContain('<title>Pagepulse</title>');
     expect(html).not.toContain('<script>alert(1)</script>');
@@ -46,7 +47,8 @@ describe('dashboard shell and assets', () => {
       expect(denied.status).toBe(403);
       expect(response.status).toBe(200);
       expect(response.headers.get('Content-Type')).toContain(contentType);
-      expect(response.headers.get('Cache-Control')).toBe('no-store');
+      expect(denied.headers.get('Cache-Control')).toBe('no-store');
+      expect(response.headers.get('Cache-Control')).toBe('private, max-age=31536000, immutable');
       expect(response.headers.get('X-Frame-Options')).toBe('DENY');
       expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
       expect(response.headers.get('Content-Security-Policy')).toContain("frame-ancestors 'none'");
@@ -58,10 +60,13 @@ describe('dashboard shell and assets', () => {
     for (const file of ['pulse.svg', 'pulse-32.png', 'pulse-180.png']) {
       const path = '/dashboard/assets/' + file;
       expect(html).toContain(path);
-      expect((await dashboard(path)).headers.get('Content-Type')).toMatch(/^image\//);
+      const image = await dashboard(path);
+      expect(image.headers.get('Content-Type')).toMatch(/^image\//);
+      expect(image.headers.get('Cache-Control')).toBe('no-store');
     }
 
     const response = await dashboard('/dashboard/assets/city-centers.json');
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
     const cities = await response.json<Record<string, [number, number]>>();
     expect(cities['ID:jakarta'][0]).toBeCloseTo(106.85, 0);
     expect(cities['ID:jakarta'][1]).toBeCloseTo(-6.21, 0);

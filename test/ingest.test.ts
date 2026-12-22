@@ -216,6 +216,24 @@ describe('POST /api/v1/views', () => {
     expect(await events()).toHaveLength(0);
   });
 
+  it('credits a tagged assistant link without a referrer to AI assistants', async () => {
+    await post('/api/v1/views', { site: 'example.com', path: '/a/', utm_source: 'chatgpt.com' });
+
+    expect((await events())[0]).toMatchObject({ referrer: 'chatgpt.com', source_group: 'ai', utm_source: 'chatgpt.com' });
+  });
+
+  it('records a view from a Cubot phone', async () => {
+    const ua =
+      'Mozilla/5.0 (Linux; Android 13; CUBOT P80) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
+    await post('/api/v1/views', { site: 'example.com', path: '/a/' }, { ua });
+    for (const bot of ['ExampleBot/1.0', 'SecuBot/1.0', 'Mozilla/5.0 (compatible; Cubot/1.0)']) {
+      const response = await post('/api/v1/views', { site: 'example.com', path: '/a/' }, { ua: bot });
+      expect(await response.json(), bot).toMatchObject({ ignored: 'bot' });
+    }
+
+    expect(await events()).toMatchObject([{ device: 'mobile', os: 'Android' }]);
+  });
+
   it('stores UTM tags and treats a tagged direct visit as a campaign (AC4)', async () => {
     await post('/api/v1/views', {
       site: 'example.com',

@@ -60,6 +60,11 @@ export function serveDashboardAsset(request: Request): Response {
   const headers = new Headers(ADMIN_ASSET_HEADERS);
   headers.set('Content-Type', asset.contentType);
 
+  // The name of a built asset changes with its content, so a browser can keep it.
+  if (asset.immutable) {
+    headers.set('Cache-Control', 'private, max-age=31536000, immutable');
+  }
+
   if (requestedPath === '/index.html') {
     headers.set('Content-Security-Policy', HTML_CSP);
   }

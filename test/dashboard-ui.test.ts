@@ -24,7 +24,6 @@ function breakdown(overrides: Partial<Breakdown> = {}): Breakdown {
       avg_scroll_depth: 58,
       external_views: 968,
       pages: 2,
-      live_visitors: 0,
     },
     previous: {
       views: 200,
@@ -64,7 +63,6 @@ describe('overview chart logic', () => {
         avg_scroll_depth: 58,
         external_views: 100,
         pages: 2,
-        live_visitors: 0,
       },
     });
 

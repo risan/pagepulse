@@ -146,7 +146,7 @@ export interface Breakdown {
   generated_at: string;
   ongoing: boolean;
   tz_offset: number;
-  summary: Totals & { pages: number; live_visitors: number };
+  summary: Totals & { pages: number };
   previous: Totals;
   series: {
     granularity: Granularity;
