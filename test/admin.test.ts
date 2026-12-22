@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { env } from 'cloudflare:test';
 import { call, devAccess, resetDb } from './helpers';
+import { POPULAR_PAGES_SQL } from '../src/db';
 
 const BASE = 'https://stats.example.com';
 const ADMIN_ROUTES = [
@@ -279,7 +280,9 @@ describe('changing sites', () => {
     expect(await response.json()).toMatchObject({ site: { id: 'example.com', name: 'My blog', popular: 1 } });
 
     expect((await send('PATCH', { id: 'example.com', name: '  ', popular: true })).status).toBe(400);
-    expect((await send('PATCH', { id: 'example.com', popular: 'yes' })).status).toBe(400);
+    expect((await send('PATCH', { id: 'example.com' })).status).toBe(400);
+    expect((await send('PATCH', { id: 'example.com', name: 'x', popular: 'false' })).status).toBe(400);
+    expect(await env.DB.prepare("SELECT name FROM sites WHERE id = 'example.com'").first()).toEqual({ name: 'My blog' });
     expect((await send('PATCH', { id: 'nope.com', name: 'x', popular: false })).status).toBe(404);
   });
 
@@ -350,6 +353,18 @@ describe('changing sites', () => {
     );
     expect(answers.map(({ status }) => status).sort()).toEqual([201, 409, 409, 409]);
     expect((await siteIds()).sort()).toEqual(['example.com', 'old-id', 'twin-a']);
+  });
+
+  it('changes the site with that id, never one that only has it as its domain', async () => {
+    await env.DB.prepare(
+      "INSERT INTO sites (id, name, domain) VALUES ('other', 'Other', 'old-id'), ('caps', 'Caps', 'Caps.com')"
+    ).run();
+    await send('PATCH', { id: 'old-id', name: 'Renamed' });
+    await send('DELETE', { id: 'old-id', domain: 'old.com' });
+    expect((await send('PATCH', { id: 'old-id', name: 'Wrong' })).status).toBe(404);
+    const { results } = await env.DB.prepare("SELECT name FROM sites WHERE id IN ('old-id', 'other') ORDER BY id").all();
+    expect(results).toEqual([{ name: 'Renamed' }, { name: 'Other' }]);
+    expect((await call(addSite({ domain: 'caps.com' }), devAccess())).status).toBe(409);
   });
 
   it('needs the stored domain typed, also when it is no normal domain', async () => {
@@ -442,6 +457,23 @@ describe('changing sites', () => {
       expect(await slugs('&prefix=/many/120')).toEqual(['/many/120']);
       expect(await slugs('&prefix=man')).toHaveLength(10);
       expect(await slugs('&prefix=zz')).toEqual([]);
+      const { results } = await env.DB.prepare(`EXPLAIN QUERY PLAN ${POPULAR_PAGES_SQL}`)
+        .bind('example.com', 'many/', 100)
+        .all<{ detail: string }>();
+      const searches = results.filter(({ detail }) => detail.startsWith('SEARCH page_stats'));
+      expect(searches).toHaveLength(2);
+      expect(searches.every(({ detail }) => detail.includes('site=? AND slug>? AND slug<?'))).toBe(true);
+    });
+
+    it('limits how often one address may ask, and never lets a failure be cached', async () => {
+      await setPopular(true);
+      const limit = vi.spyOn(env.EVENT_LIMITER, 'limit').mockResolvedValue({ success: false });
+      const refused = await popular();
+      limit.mockRejectedValue(new Error('down'));
+      const failed = await popular();
+      limit.mockRestore();
+      expect([refused.status, failed.status]).toEqual([429, 500]);
+      expect([refused, failed].map(({ headers }) => headers.get('Cache-Control'))).toEqual(['no-store', 'no-store']);
     });
 
     it('caches the list, but never past switching it off or removing the site', async () => {
@@ -449,6 +481,7 @@ describe('changing sites', () => {
       expect(await slugs()).toHaveLength(4);
       await env.DB.prepare("DELETE FROM page_stats WHERE slug = 'index'").run();
       expect(await slugs()).toHaveLength(4);
+      expect(await slugs('&limit=1')).toEqual(['index']);
 
       await setPopular(false);
       expect((await popular()).status).toBe(403);

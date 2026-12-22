@@ -6,9 +6,8 @@ import ReportDialog from './ReportDialog.vue';
 
 const props = defineProps<{
   site: Site;
-  // Listeners as props: Vue drops events of a closed dialog, and the change is already saved by then.
-  onUpdated: (site: Site) => void;
-  onRemoved: (siteId: string) => void;
+  // A function, not an event: Vue drops events of a closed dialog, and the change is saved by then.
+  onChanged: () => Promise<void>;
 }>();
 const emit = defineEmits<{ close: [] }>();
 const name = ref(props.site.name);
@@ -19,22 +18,25 @@ const busy = ref(false);
 const error = ref('');
 const popularUrl = `${window.location.origin}/api/v1/popular?site=${encodeURIComponent(props.site.id)}`;
 
-async function send<T>(method: string, body: object): Promise<T | null> {
+async function send(method: string, body: object): Promise<void> {
   if (busy.value) {
-    return null;
+    return;
   }
 
   busy.value = true;
   error.value = '';
   try {
-    return await api<T>('/dashboard/api/sites', {
+    await api('/dashboard/api/sites', {
       method,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: props.site.id, ...body }),
     });
+    await props.onChanged();
+    emit('close');
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : 'Could not save this change. Try again.';
-    return null;
+    // The change can be saved even though its answer was lost.
+    void props.onChanged();
   } finally {
     busy.value = false;
   }
@@ -51,18 +53,11 @@ async function save() {
     return;
   }
 
-  const result = await send<{ site: Site }>('PATCH', changes);
-  if (result) {
-    props.onUpdated(result.site);
-    emit('close');
-  }
+  await send('PATCH', changes);
 }
 
 async function remove() {
-  if (await send('DELETE', { domain: typedDomain.value })) {
-    props.onRemoved(props.site.id);
-    emit('close');
-  }
+  await send('DELETE', { domain: typedDomain.value });
 }
 </script>
 
@@ -100,7 +95,7 @@ async function remove() {
       <button
         class="btn remove"
         type="submit"
-        :disabled="busy || typedDomain.toLowerCase() !== site.domain.toLowerCase()"
+        :disabled="busy || !typedDomain || typedDomain.toLowerCase() !== site.domain.toLowerCase()"
       >
         Remove site
       </button>

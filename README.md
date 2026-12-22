@@ -67,9 +67,9 @@ within that time may return the cached snapshot. The response includes its creat
      3. [`migrations/0004_sites.sql`](./migrations/0004_sites.sql), when `sites` has no `removed_at`.
         It adds the columns for the public list and for removed sites.
 
-     Before the third file, page ids lost symbols such as `.`, `+` and `@`. They now keep them, so a
-     page like `/v1.2/` moves from the counter `v12` to a new one, `v1.2`. This query lists the page
-     ids that may change, with every address they counted. A page id that you set yourself with such
+     Older versions also left symbols such as `.`, `+` and `@` out of page ids: they counted
+     `/v1.2/` as `v12`. If yours did, such a page now moves to a new counter, `v1.2`. This query lists
+     the page ids that may change, with every address they counted. A page id that you set yourself with such
      a symbol may be missing from it, so check those by hand:
 
      ```sql

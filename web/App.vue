@@ -97,6 +97,7 @@ const filterLabels: Record<ReportFilterKey, string> = {
 };
 const filterKeys = BREAKDOWN_FILTER_KEYS;
 const requestSequence = createRequestSequence();
+const siteRequests = createRequestSequence();
 const numberFormatter = new Intl.NumberFormat('en-US');
 
 const sites = ref<Site[]>([]);
@@ -401,15 +402,20 @@ function addSite(site: Site) {
     left.domain.localeCompare(right.domain),
   );
   void router.replace({ path: '/dashboard/sites', query: patchQuery(route.query, { site: site.id, view: null }) });
+  void reloadSites();
 }
 
-function updateSite(site: Site) {
-  sites.value = sites.value.map((current) => (current.id === site.id ? site : current));
-}
+/** Reads the list again after each change, because the answers of two changes can arrive in any order. */
+async function reloadSites() {
+  const request = siteRequests.begin();
+  const response = await api<SitesResponse>('/dashboard/api/sites').catch(() => null);
+  if (!response || !siteRequests.isCurrent(request)) {
+    return;
+  }
 
-function removeSite(siteId: string) {
-  sites.value = sites.value.filter((site) => site.id !== siteId);
-  if (queryString(route.query, 'site') === siteId) {
+  sites.value = response.sites;
+  const selected = queryString(route.query, 'site');
+  if (selected && !response.sites.some((site) => site.id === selected)) {
     void router.replace({ path: route.path, query: patchQuery(route.query, { site: null }) });
   }
 }
@@ -716,9 +722,8 @@ onBeforeUnmount(() => {
           :is="Component"
           v-if="Component"
           :sites="sites"
+          :on-changed="reloadSites"
           @added="addSite"
-          @updated="updateSite"
-          @removed="removeSite"
           @select="selectSite"
         />
       </RouterView>

@@ -347,13 +347,13 @@ async function handlePopular(request: Request, url: URL, env: Env, ctx: Executio
     return site;
   }
 
-  if (!site.popular) {
+  if (site.popular !== 1) {
     return publicJson({ error: 'The list of popular pages is off for this site' }, 403);
   }
 
   const requested = Math.trunc(Number(url.searchParams.get('limit') || NaN));
   const limit = Number.isFinite(requested) ? Math.min(Math.max(1, requested), MAX_POPULAR_PAGES) : 10;
-  const prefix = sanitizeSlug(url.searchParams.get('prefix')).replace(/^\/+/, '');
+  const prefix = sanitizeSlug((url.searchParams.get('prefix') ?? '').replace(/^[\s/]+/, ''));
   // Under /dashboard, so only requests that Access signed in could ever address the entry itself.
   const cacheKey = new Request(
     `${url.origin}/dashboard/api/popular/cache/v1?${new URLSearchParams({ site: site.id, prefix })}`,
@@ -449,7 +449,9 @@ async function handlePublic(request: Request, env: Env, ctx: ExecutionContext, u
     return await routePublic(request, env, ctx, url);
   } catch (err) {
     console.error(err);
-    return publicJson({ error: 'Internal error' }, 500);
+    const response = publicJson({ error: 'Internal error' }, 500);
+    response.headers.set('Cache-Control', 'no-store');
+    return response;
   }
 }
 
@@ -547,12 +549,14 @@ async function handleChangeSite(request: Request, env: Env, url: URL): Promise<R
   }
 
   const site = await findSite(env.DB, sanitizeString(body.id, 253));
-  if (!site) {
+  // Only by id: another site can have this text as its domain.
+  if (!site || site.id !== body.id) {
     return adminJson({ error: 'Unknown site' }, 404);
   }
 
   if (request.method === 'DELETE') {
-    if (sanitizeString(body.domain, 253).toLowerCase() !== site.domain.toLowerCase()) {
+    const typed = typeof body.domain === 'string' ? body.domain.trim().toLowerCase() : '';
+    if (!typed || typed !== site.domain.toLowerCase()) {
       return adminJson({ error: `Type ${site.domain} to remove this site` }, 400);
     }
 
@@ -565,7 +569,11 @@ async function handleChangeSite(request: Request, env: Env, url: URL): Promise<R
     return adminJson({ error: 'Enter a name for this site' }, 400);
   }
 
-  const popular = typeof body.popular === 'boolean' ? body.popular : null;
+  if (body.popular !== undefined && typeof body.popular !== 'boolean') {
+    return adminJson({ error: 'Invalid public list setting' }, 400);
+  }
+
+  const popular = body.popular ?? null;
   if (name === null && popular === null) {
     return adminJson({ error: 'Nothing to change' }, 400);
   }
@@ -796,7 +804,7 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
   }
 
   const cache = quality !== null || bucket !== null || typeof caches === 'undefined' ? null : caches.default;
-  const cacheKey = breakdownCacheKey(url.origin, siteParam, period, cachePage, tzOffset, filters, dates, back);
+  const cacheKey = breakdownCacheKey(url.origin, site.id, period, cachePage, tzOffset, filters, dates, back);
   const cached = await cache?.match(cacheKey);
   if (cached) {
     return breakdownResponse(cached.body);
