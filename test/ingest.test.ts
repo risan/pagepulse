@@ -336,8 +336,9 @@ describe('POST /api/v1/likes', () => {
     const responses = await Promise.all(
       Array.from({ length: 12 }, () => post('/api/v1/likes', { site: 'example.com', slug: 'post', count: 3 }, { ip })),
     );
-    const bodies = await Promise.all(responses.map((response) => response.json<{ likes: number }>()));
+    const bodies = await Promise.all(responses.map((response) => response.json<{ views: number; likes: number }>()));
 
+    expect(bodies.every(({ views }) => views === 0)).toBe(true);
     expect(responses.every(({ status }) => status === 200)).toBe(true);
     expect(bodies.map(({ likes }) => likes).sort((a, b) => a - b)).toEqual([3, 6, 9, ...Array(9).fill(10)]);
     expect((await events()).map((row) => row.value)).toEqual([3, 3, 3, 1]);
