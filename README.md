@@ -66,6 +66,8 @@ within that time may return the cached snapshot. The response includes its creat
         single-page breakdowns.
      3. [`migrations/0004_sites.sql`](./migrations/0004_sites.sql), when `sites` has no `removed_at`.
         It adds the columns for the public list and for removed sites.
+     4. [`migrations/0005_notifications.sql`](./migrations/0005_notifications.sql), when there is no
+        `notifications` table. It remembers which emails were sent. Running it again is harmless.
 
      Older versions also left symbols such as `.`, `+` and `@` out of page ids: they counted
      `/v1.2/` as `v12`. If yours did, such a page now moves to a new counter, `v1.2`. This query lists
@@ -95,10 +97,12 @@ or run `npm run deploy`.
 - the D1 binding `DB`;
 - two rate limiters per IP address (`EVENT_LIMITER`: 120 requests a minute; `LIKE_LIMITER`:
   30 requests a minute);
+- the email binding `EMAIL` and an hourly Cron Trigger, for the [emails](#5-emails-optional);
 - Workers Logs (`observability`) for errors only. Invocation logs are off on purpose: they
   would store every request's headers, including the visitor's IP address and user agent.
 
-Optional variables (Worker → **Settings** → **Variables and Secrets**):
+Optional settings (Worker → **Settings** → **Variables and Secrets**). Add them with the type
+**Secret**: a deploy removes plain-text variables that are not in `wrangler.jsonc`.
 
 - `ACCESS_AUD`: the audience (AUD) tag of your Access application (step 3). When it is set,
   the dashboard accepts only that Access application. Without it, any Access application on
@@ -123,7 +127,7 @@ Access has signed in. Without Access it answers **403**. Access is free for up t
 3. Add a policy: Action **Allow**, Include → **Emails** → your email address.
 4. Save, then open `https://stats.example.com/dashboard` and sign in.
 5. Optional, recommended: open the application again, copy its **Application Audience (AUD)
-   Tag** (on its overview page), and add it to the Worker as the variable `ACCESS_AUD`.
+   Tag** (on its overview page), and add it to the Worker as the secret `ACCESS_AUD`.
 
 Keep the Access application on the `dashboard` path only. The tracker and the public API
 (`/script.js`, `/api/...`) must stay reachable without signing in.
@@ -161,6 +165,33 @@ that had no views for more than 48 hours. The gear icon opens the site's setting
 
 The Worker accepts page views for a site only from pages on that domain (with or without
 `www.`). Subdomains are separate sites.
+
+### 5. Emails (optional)
+
+Pagepulse can send two kinds of email to one address:
+
+- **Weekly report**, on Monday from 08:00: views, visitors and likes of the last full week (Monday to
+  Sunday) for every site, compared with the week before, with the top pages and sources.
+- **Traffic spike**: when a site had at least 50 views in the last 24 hours, and at least three times
+  its usual day. The usual day is the median of the 28 days before. A site needs 14 days of history,
+  and sends at most one such email in 48 hours.
+
+Nothing is sent until you finish these steps. Sending to your own verified address is free on every
+Workers plan.
+
+1. In `wrangler.jsonc`, change `vars` to your own values: `REPORT_FROM` (the sender, on a domain in
+   your Cloudflare account), `REPORT_TIME_ZONE` (such as `Europe/Berlin`) and `DASHBOARD_URL`. Deploy.
+2. Onboard the sender's domain in Cloudflare
+   [Email Sending](https://developers.cloudflare.com/email-service/configuration/domains/).
+3. Add your own address as a
+   [destination address](https://developers.cloudflare.com/email-service/configuration/destination-addresses/)
+   and open the link in the email that Cloudflare sends you.
+4. Run `npx wrangler secret put REPORT_EMAIL` and enter that address. It is a secret so that it stays
+   out of the repository.
+
+The Worker checks once an hour, so the first weekly report arrives within an hour. When an email
+cannot be sent, the next hourly run tries again, and Workers Logs shows the error code. Delete the secret to
+stop all emails.
 
 ---
 
@@ -274,7 +305,8 @@ are omitted. Set `data-outbound="false"` on the script to turn off click reporti
 Open any page of your site once with `?pagepulse=ignore`, for example
 `https://example.com/?pagepulse=ignore`. That browser is no longer counted on this site: no page
 views, reading time, link clicks or likes. View and like counts still show. `?pagepulse=count` turns
-counting on again. The script removes the parameter from the address.
+counting on again. The script removes the parameter from the address. **Sites** → the gear icon has
+both links.
 
 The choice is one `localStorage` entry on your site, so repeat it in each browser and after you clear
 the site's data. Only these two links store it. Code that calls the HTTP API itself, such as your own
