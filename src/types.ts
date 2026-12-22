@@ -125,9 +125,16 @@ export interface Breakdown {
     previous: SeriesPoint[];
   };
   visitor_views: number;
+  reader_totals: {
+    reading_views: number;
+    completed_reads: number;
+    transitions: number;
+    exits: number;
+    clicks: number;
+  };
   pages: (PageBreakdown & { reading_views: number; completed_reads: number })[];
   journeys: { path: string; next_path: string; transitions: number }[];
-  exits: { path: string; exits: number }[];
+  exits: { path: string; exits: number; eligible_views: number }[];
   outbound: { slug: string; destination: string; clicks: number }[];
   entry_pages: PageBreakdown[];
   channels: {

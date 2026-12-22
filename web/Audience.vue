@@ -5,6 +5,7 @@ import type { GeometryCollection, Topology } from 'topojson-specification';
 import type { FeatureCollection } from 'geojson';
 import isoCountries from 'i18n-iso-countries';
 import englishLocale from 'i18n-iso-countries/langs/en.json';
+import { brandImage } from './brand-image';
 import Brave from '@iconify-icons/logos/brave';
 import Vivaldi from '@iconify-icons/logos/vivaldi-icon';
 import Android from '@iconify-icons/logos/android-icon';
@@ -593,11 +594,6 @@ function categoryIcon(key: GroupKey, name: string): Component {
   }
 
   return key === 'browsers' ? GlobeIcon : CpuIcon;
-}
-
-function brandImage(icon: typeof Chrome): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${icon.width} ${icon.height}">${icon.body}</svg>`;
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
 function categoryBrandIcon(key: GroupKey, name: string): string | undefined {

@@ -4,7 +4,7 @@ import { BREAKDOWN_CACHE_VERSION, breakdownCacheKey } from '../src/cache';
 const ORIGIN = 'https://stats.example.com';
 
 describe('breakdown cache key', () => {
-  it('uses v9 and includes every positive and exclusion filter', () => {
+  it('uses v10 and includes every positive and exclusion filter', () => {
     const key = breakdownCacheKey(ORIGIN, 'example.com', 'all', 'post', 420, {
       channel: 'social',
       referrer: 'Hacker News',
@@ -24,8 +24,8 @@ describe('breakdown cache key', () => {
     });
     const url = new URL(key.url);
 
-    expect(BREAKDOWN_CACHE_VERSION).toBe('v9');
-    expect(url.pathname).toBe('/dashboard/api/breakdown/cache/v9');
+    expect(BREAKDOWN_CACHE_VERSION).toBe('v10');
+    expect(url.pathname).toBe('/dashboard/api/breakdown/cache/v10');
     expect(url.searchParams.get('channel')).toBe('social');
     expect(url.searchParams.get('referrer')).toBe('Hacker News');
     expect(url.searchParams.get('device')).toBe('mobile');

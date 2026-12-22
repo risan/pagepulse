@@ -808,23 +808,31 @@ export async function getBreakdown(
         FROM events WHERE ${inWindow} AND type = 'view' AND visitor_hash IS NOT NULL
         WINDOW visitor AS (PARTITION BY visitor_hash, date(created_at) ORDER BY created_at, id)
       ), journeys AS (
-        SELECT path, next_path, COUNT(*) AS n FROM steps
+        SELECT path, next_path, COUNT(*) AS n, NULL AS eligible_views, SUM(COUNT(*)) OVER () AS total
+        FROM steps
         WHERE relevant AND next_slug <> slug AND next_slug IS NOT ?
           AND next_time <= datetime(created_at, '+30 minutes')
         GROUP BY path, next_path ORDER BY n DESC, path, next_path LIMIT ${PAGE_LIST_LIMIT}
       ), exits AS (
-        SELECT path, NULL AS next_path, COUNT(*) AS n FROM steps
-        WHERE relevant AND created_at <= ? AND time(created_at) < '23:30:00'
-          AND (next_time IS NULL OR next_time > datetime(created_at, '+30 minutes'))
-        GROUP BY path ORDER BY n DESC, path LIMIT ${PAGE_LIST_LIMIT}
+        SELECT path, NULL AS next_path, n, eligible_views, SUM(n) OVER () AS total
+        FROM (
+          SELECT path, COUNT(*) AS eligible_views,
+            SUM(next_time IS NULL OR next_time > datetime(created_at, '+30 minutes')) AS n
+          FROM steps WHERE relevant AND created_at <= ? AND time(created_at) < '23:30:00'
+          GROUP BY path
+        ) WHERE n > 0 ORDER BY n DESC, path LIMIT ${PAGE_LIST_LIMIT}
       )
       SELECT * FROM journeys UNION ALL SELECT * FROM exits`)
     .bind(...currentParams, breakdownFilters.excludePage ?? null, sqlDateTime(new Date(now.getTime() - 30 * 60_000)));
 
+  const readingCounts = `
+    COUNT(CASE WHEN type = 'view' AND engaged_ms > 0 AND scroll_depth IS NOT NULL THEN 1 END) AS reading_views,
+    COUNT(CASE WHEN type = 'view' AND engaged_ms >= 10000 AND scroll_depth >= 90 THEN 1 END) AS completed_reads`;
+
   const queries = {
     navigation,
     outbound: current(`
-      SELECT slug, path AS destination, COUNT(*) AS clicks FROM events
+      SELECT slug, path AS destination, COUNT(*) AS clicks, SUM(COUNT(*)) OVER () AS total FROM events
       WHERE ${cohortScope} AND type = 'outbound'
       GROUP BY slug, path ORDER BY clicks DESC, slug, path LIMIT ${PAGE_LIST_LIMIT}`),
     totals: current(totalsSql),
@@ -863,8 +871,7 @@ export async function getBreakdown(
           AVG(CASE WHEN type = 'view' AND engaged_ms > 0 THEN engaged_ms END) AS avg_engaged_ms,
           COALESCE(SUM(CASE WHEN type = 'view' AND scroll_depth IS NOT NULL THEN 1 ELSE 0 END), 0) AS scroll_views,
           AVG(CASE WHEN type = 'view' AND scroll_depth IS NOT NULL THEN scroll_depth END) AS avg_scroll_depth,
-          COUNT(CASE WHEN type = 'view' AND engaged_ms > 0 AND scroll_depth IS NOT NULL THEN 1 END) AS reading_views,
-          COUNT(CASE WHEN type = 'view' AND engaged_ms >= 10000 AND scroll_depth >= 90 THEN 1 END) AS completed_reads,
+          ${readingCounts},
           COALESCE(SUM(CASE WHEN type = 'like' THEN value ELSE 0 END), 0) AS likes
         FROM events WHERE ${currentAll}
         GROUP BY slug ORDER BY views DESC, slug ASC LIMIT ${PAGE_LIST_LIMIT}
@@ -928,7 +935,7 @@ export async function getBreakdown(
       FROM events WHERE ${views}
       GROUP BY weekday, hour ORDER BY weekday, hour`),
     engagement: current(`
-      SELECT ${[...engagementColumns, ...scrollColumns].join(', ')}
+      SELECT ${readingCounts}, ${[...engagementColumns, ...scrollColumns].join(', ')}
       FROM events WHERE ${views} AND (engaged_ms > 0 OR scroll_depth IS NOT NULL)`),
     campaigns: compared(`
       SELECT cur.*, COALESCE(prev.views, 0) AS previous_views
@@ -1006,14 +1013,25 @@ export async function getBreakdown(
   const entryPages = pageRows<PageBreakdown>('entryPages');
   const journeys: Breakdown['journeys'] = [];
   const exits: Breakdown['exits'] = [];
-  for (const { path, next_path, n } of rows<{ path: string; next_path: string | null; n: number }>('navigation')) {
-    if (next_path === null) {
-      exits.push({ path, exits: n });
+  // Window totals include groups beyond the first 50 returned by each report.
+  type NavigationRow = { path: string; n: number; total: number } & (
+    | { next_path: string; eligible_views: null }
+    | { next_path: null; eligible_views: number }
+  );
+  const steps = rows<NavigationRow>('navigation');
+  let totalExits = 0;
+  let totalTransitions = 0;
+  for (const step of steps) {
+    if (step.next_path === null) {
+      exits.push({ path: step.path, exits: step.n, eligible_views: step.eligible_views });
+      totalExits = step.total;
     } else {
-      journeys.push({ path, next_path, transitions: n });
+      journeys.push({ path: step.path, next_path: step.next_path, transitions: step.n });
+      totalTransitions = step.total;
     }
   }
 
+  const outbound = rows<Breakdown['outbound'][number] & { total: number }>('outbound');
   const channels = rows<{
     channel: SourceGroup;
     views: number;
@@ -1079,7 +1097,14 @@ export async function getBreakdown(
     visitor_views: totals.hashed_views,
     journeys,
     exits,
-    outbound: rows<Breakdown['outbound'][number]>('outbound'),
+    outbound: outbound.map(({ slug, destination, clicks }) => ({ slug, destination, clicks })),
+    reader_totals: {
+      reading_views: engagementRow.reading_views,
+      completed_reads: engagementRow.completed_reads,
+      transitions: totalTransitions,
+      exits: totalExits,
+      clicks: outbound[0]?.total ?? 0,
+    },
     entry_pages: entryPages,
     channels,
     referrers: [...referrers.values()]

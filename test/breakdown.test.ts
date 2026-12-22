@@ -16,7 +16,7 @@ const DAY = 24 * HOUR;
 interface Seed {
   ago?: number;
   at?: string;
-  type?: 'view' | 'like';
+  type?: 'view' | 'like' | 'outbound';
   slug?: string;
   hash?: string | null;
   value?: number;
@@ -142,6 +142,7 @@ describe('GET /dashboard/api/breakdown', () => {
       views: 7, timed_views: 4, scroll_views: 5, reading_views: 3, completed_reads: 1,
     });
     expect(report.visitor_views).toBe(6);
+    expect(report.reader_totals).toMatchObject({ reading_views: 3, completed_reads: 1 });
     expect(report.engagement.total).toBe(4);
     expect(report.scroll.total).toBe(5);
   });
@@ -168,10 +169,11 @@ describe('GET /dashboard/api/breakdown', () => {
       { path: '/article/', next_path: '/middle/', transitions: 1 },
       { path: '/middle/', next_path: '/last/', transitions: 1 },
     ]);
+    expect(all.reader_totals).toMatchObject({ transitions: 2, exits: 3 });
     expect(all.exits).toEqual([
-      { path: '/alone/', exits: 1 },
-      { path: '/first/', exits: 1 },
-      { path: '/last/', exits: 1 },
+      { path: '/alone/', exits: 1, eligible_views: 1 },
+      { path: '/first/', exits: 1, eligible_views: 1 },
+      { path: '/last/', exits: 1, eligible_views: 1 },
     ]);
     const filtered = await report('article', { channel: 'search' });
     expect(filtered.journeys).toEqual([all.journeys[0]]);
@@ -191,6 +193,7 @@ describe('GET /dashboard/api/breakdown', () => {
     }
 
     const report = await breakdown('site=example.com&period=7d');
+    expect(report.reader_totals.clicks).toBe(3);
     expect(report.outbound).toEqual([
       { slug: 'post', destination: 'github.com/risan/demo', clicks: 2 },
       { slug: 'post', destination: 'docs.example', clicks: 1 },
@@ -203,9 +206,44 @@ describe('GET /dashboard/api/breakdown', () => {
     expect((await breakdown('site=example.com&period=7d&channel=direct')).outbound).toEqual([]);
   });
 
+  it('counts reader activity across the filtered window before limiting each ranked list', async () => {
+    const now = new Date('2026-12-20T12:00:00Z');
+    for (let batch = 0; batch < 3; batch += 1) {
+      const events: Seed[] = [];
+      for (let i = batch * 17; i < (batch + 1) * 17; i += 1) {
+        const view = { slug: 'page-' + i, hash: 'visitor-' + i, at: '2026-12-20 10:00:00', engaged: 12000, scroll: 95 };
+        events.push(view, { ...view, type: 'outbound' }, { ...view, slug: 'next-' + i, at: '2026-12-20 10:01:00' });
+      }
+
+      await seed(events);
+    }
+
+    await seed([{ country: 'DE', at: '2026-12-20 10:00:00', engaged: 12000, scroll: 100 }]);
+    const data = await getBreakdown(env.DB, 'example.com', '7d', null, now, 0, { country: 'ID' });
+    for (const rows of [data.pages, data.journeys, data.exits, data.outbound]) {
+      expect(rows).toHaveLength(50);
+    }
+
+    expect(data.reader_totals).toEqual({ reading_views: 102, completed_reads: 102, transitions: 51, exits: 51, clicks: 51 });
+  });
+
+  it('excludes recent views and incomplete UTC windows from both sides of the exit rate', async () => {
+    await seed([
+      { at: '2026-12-19 23:30:00', hash: 'a' },
+      { at: '2026-12-20 11:30:01', hash: 'b' },
+      { at: '2026-12-20 11:30:00', hash: 'c' },
+      { at: '2026-12-20 11:29:00', hash: 'd' },
+      { at: '2026-12-20 11:31:00', hash: 'd', slug: 'next' },
+    ]);
+    const report = await getBreakdown(env.DB, 'example.com', '7d', 'home', new Date('2026-12-20T12:00:00Z'));
+    expect(report.exits).toEqual([{ path: '/home/', exits: 1, eligible_views: 2 }]);
+    expect(report.reader_totals).toMatchObject({ transitions: 1, exits: 1 });
+  });
+
   it('returns zeros, nulls, and a continuous empty series for a new site', async () => {
     const data = await breakdown('site=example.com&period=7d');
 
+    expect(data.reader_totals).toEqual({ reading_views: 0, completed_reads: 0, transitions: 0, exits: 0, clicks: 0 });
     expect(data.site).toBe('example.com');
     expect(data.period).toBe('7d');
     expect(data.page).toBeNull();
@@ -1700,7 +1738,7 @@ describe('breakdown cache', () => {
   it('puts a version in the cache key so a new JSON shape never meets an old entry', () => {
     const key = breakdownCacheKey(BASE, 'example.com', '7d', null);
 
-    expect(BREAKDOWN_CACHE_VERSION).toBe('v9');
+    expect(BREAKDOWN_CACHE_VERSION).toBe('v10');
     expect(new URL(key.url).pathname).toBe(`/dashboard/api/breakdown/cache/${BREAKDOWN_CACHE_VERSION}`);
   });
 

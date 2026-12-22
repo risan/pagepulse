@@ -301,7 +301,9 @@ short written notes (`insights`).
 
 The breakdown includes `visitor_views` (views with a daily visitor hash), `reading_views`
 and `completed_reads` on each row in `pages`, and up to 50 rows each for `journeys`,
-`exits` and `outbound`. These are aggregate reports. They expose no visitor identifiers.
+`exits` and `outbound`. The four cards page through five rows at a time. Choose **View data**
+to search, sort or export the ranked rows. The headline counts in `reader_totals` cover
+all filtered activity before the row limit. These reports expose no visitor identifiers.
 
 ---
 
@@ -333,7 +335,8 @@ and `completed_reads` on each row in `pages`, and up to 50 rows each for `journe
   also hides transitions to it. Multiple tabs and shared networks can blur the sequence.
 - **Exit pages** estimate where visits ended after 30 minutes without another site view.
   Recent views and views in the last 30 minutes of a UTC day lack a complete observation
-  window and are omitted. Views without a daily hash are omitted from both navigation reports.
+  window and are omitted. The exit rate divides exits by eligible views of that page
+  (`eligible_views`). Views without a daily hash are omitted from both navigation reports.
 - **Outbound clicks** count link activations by destination and originating page slug.
   The Worker checks the originating view against the same site and daily visitor hash
   as engagement. Clicks start with the new script and leave public counters unchanged.

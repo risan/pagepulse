@@ -17,6 +17,7 @@ const props = defineProps<{
   pageIndex: number;
   pageSize: number;
   label: string;
+  fixedSize?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -54,13 +55,13 @@ function nextPage(): void {
 </script>
 
 <template>
-  <div v-if="total > 10" class="grid-pager">
+  <div v-if="total > (fixedSize ? pageSize : 10)" class="grid-pager">
     <span class="grid-pager-range" aria-live="polite" aria-atomic="true">
       {{ rangeStart }}–{{ rangeEnd }} of {{ total }}
     </span>
 
     <div class="grid-pager-controls">
-      <SelectRoot :model-value="String(pageSize)" @update:model-value="updatePageSize">
+      <SelectRoot v-if="!fixedSize" :model-value="String(pageSize)" @update:model-value="updatePageSize">
         <SelectTrigger class="grid-pager-size-trigger" :aria-label="`Rows per page for ${label}`">
           <SelectValue />
           <ChevronDownIcon class="size-3.5 shrink-0" aria-hidden="true" />

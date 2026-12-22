@@ -83,29 +83,31 @@ onMounted(() => syncDialog(props.open));
     </div>
 
     <div class="chart-data-table-wrap">
-      <table class="chart-data-table">
-        <caption class="sr-only">
-          {{ title }}
-          data
-        </caption>
-        <thead>
-          <tr>
-            <th v-for="header in headers" :key="header" scope="col" class="chart-data-table-header">
-              {{ header }}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="(row, rowIndex) in rows" :key="rowIndex">
-            <td v-for="(cell, cellIndex) in row" :key="cellIndex" class="chart-data-table-cell">
-              {{ cell ?? '—' }}
-            </td>
-          </tr>
-          <tr v-if="rows.length === 0">
-            <td :colspan="Math.max(headers.length, 1)" class="chart-data-empty">No data for this period.</td>
-          </tr>
-        </tbody>
-      </table>
+      <slot>
+        <table class="chart-data-table">
+          <caption class="sr-only">
+            {{ title }}
+            data
+          </caption>
+          <thead>
+            <tr>
+              <th v-for="header in headers" :key="header" scope="col" class="chart-data-table-header">
+                {{ header }}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(row, rowIndex) in rows" :key="rowIndex">
+              <td v-for="(cell, cellIndex) in row" :key="cellIndex" class="chart-data-table-cell">
+                {{ cell ?? '—' }}
+              </td>
+            </tr>
+            <tr v-if="rows.length === 0">
+              <td :colspan="Math.max(headers.length, 1)" class="chart-data-empty">No data for this period.</td>
+            </tr>
+          </tbody>
+        </table>
+      </slot>
     </div>
 
     <div class="chart-data-footer">

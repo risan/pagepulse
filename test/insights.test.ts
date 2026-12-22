@@ -48,6 +48,7 @@ function makeData(overrides: Partial<InsightData> = {}): InsightData {
     previous: EMPTY_TOTALS,
     series: { granularity: 'day', points: dayPoints([0, 0, 0, 0, 0, 0, 0]), previous: [] },
     visitor_views: 0,
+    reader_totals: { reading_views: 0, completed_reads: 0, transitions: 0, exits: 0, clicks: 0 },
     journeys: [],
     exits: [],
     outbound: [],

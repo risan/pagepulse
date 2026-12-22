@@ -1,25 +1,46 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui';
-import { RouteIcon } from '@lucide/vue';
+import { BookOpenCheckIcon, RouteIcon, LogOutIcon, ExternalLinkIcon, ArrowRightIcon, GlobeIcon } from '@lucide/vue';
+import Github from '@iconify-icons/logos/github-icon';
+import Gitlab from '@iconify-icons/logos/gitlab';
+import Npm from '@iconify-icons/logos/npm-icon';
+import Youtube from '@iconify-icons/logos/youtube-icon';
+import Google from '@iconify-icons/logos/google-icon';
+import Linkedin from '@iconify-icons/logos/linkedin-icon';
+import StackOverflow from '@iconify-icons/logos/stackoverflow-icon';
+import { brandImage } from './brand-image';
 import type { Breakdown } from '../src/types';
-import AnalyticsGrid from './components/AnalyticsGrid.vue';
+import ReaderCard from './components/ReaderCard.vue';
+import Tip from './components/Tip.vue';
 import type { GridColumn } from './components/data-grid';
 
 const props = defineProps<{ data: Breakdown }>();
-const tabs = {
-  reading: 'Reading completion',
-  journeys: 'Journeys',
-  exits: 'Exit pages',
-  outbound: 'Outbound clicks',
-};
+const icons = new Map([
+  ['github.com', brandImage(Github)],
+  ['gitlab.com', brandImage(Gitlab)],
+  ['npmjs.com', brandImage(Npm)],
+  ['youtube.com', brandImage(Youtube)],
+  ['youtu.be', brandImage(Youtube)],
+  ['google.com', brandImage(Google)],
+  ['linkedin.com', brandImage(Linkedin)],
+  ['stackoverflow.com', brandImage(StackOverflow)],
+]);
 const number = new Intl.NumberFormat('en-US');
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 const pages = computed(() => props.data.pages.filter((page) => page.views > 0));
+const totals = computed(() => props.data.reader_totals);
 const visitorCoverage = computed(
   () =>
     `Daily visitor counts cover ${number.format(props.data.visitor_views)} of ${number.format(props.data.summary.views)} views.`,
 );
+
+function rate(count: number, total: number) {
+  return total ? percent.format(count / total) : '—';
+}
+
+function width(count: number, total: number) {
+  return total ? (count / total) * 100 + '%' : '0%';
+}
 
 const readingColumns: GridColumn<Breakdown['pages'][number]>[] = [
   { id: 'path', label: 'Page', value: (row) => row.path },
@@ -41,7 +62,9 @@ const journeyColumns: GridColumn<Breakdown['journeys'][number]>[] = [
 ];
 const exitColumns: GridColumn<Breakdown['exits'][number]>[] = [
   { id: 'path', label: 'Last page', value: (row) => row.path },
+  { id: 'eligible', label: 'Eligible views', value: (row) => row.eligible_views, align: 'end', width: '9rem' },
   { id: 'exits', label: 'Estimated exits', value: (row) => row.exits, align: 'end', width: '10rem' },
+  { id: 'rate', label: 'Exit rate', value: (row) => row.exits / row.eligible_views, align: 'end', width: '7rem' },
 ];
 const outboundColumns: GridColumn<Breakdown['outbound'][number]>[] = [
   { id: 'destination', label: 'Destination', value: (row) => row.destination, width: '1fr' },
@@ -51,87 +74,259 @@ const outboundColumns: GridColumn<Breakdown['outbound'][number]>[] = [
 </script>
 
 <template>
-  <section class="panel" aria-labelledby="reader-heading">
-    <TabsRoot default-value="reading">
-      <header class="reader-header">
-        <h2 class="section-title" id="reader-heading"><RouteIcon aria-hidden="true" /> Reader behavior</h2>
-        <TabsList class="tabs" aria-label="Reader reports">
-          <TabsTrigger v-for="(label, key) in tabs" :key="key" class="tab" :value="key">{{ label }}</TabsTrigger>
-        </TabsList>
-      </header>
-
-      <TabsContent value="reading">
-        <AnalyticsGrid
-          :rows="pages"
-          :columns="readingColumns"
-          :initial-sort="[{ id: 'views', desc: true }]"
-          label="reading completion"
-          scope="Top pages by views. Estimated completion means reaching 90% depth with at least 10 seconds visible. Only views with both measurements count toward the rate."
-          empty-text="No page views in this period."
-        >
-          <template #cell-rate="{ value }">
-            <strong v-if="typeof value === 'number'">{{ percent.format(value) }}</strong>
-            <span v-else>—</span>
-          </template>
-        </AnalyticsGrid>
-      </TabsContent>
-      <TabsContent value="journeys">
-        <AnalyticsGrid
-          :rows="data.journeys"
-          :columns="journeyColumns"
-          :initial-sort="[{ id: 'transitions', desc: true }]"
-          label="journeys"
-          :scope="`Estimated next pages within 30 minutes, excluding reloads. Filters apply to the starting view. ${visitorCoverage}`"
-          empty-text="No transitions between different pages were observed in this period."
-        />
-      </TabsContent>
-      <TabsContent value="exits">
-        <AnalyticsGrid
-          :rows="data.exits"
-          :columns="exitColumns"
-          :initial-sort="[{ id: 'exits', desc: true }]"
-          label="exit pages"
-          :scope="`No further page view for 30 minutes. Only full observation windows within a UTC day count. ${visitorCoverage}`"
-          empty-text="No estimated exits yet. Recent views need a full 30 minutes of follow-up."
-        />
-      </TabsContent>
-      <TabsContent value="outbound">
-        <AnalyticsGrid
-          :rows="data.outbound"
-          :columns="outboundColumns"
-          :initial-sort="[{ id: 'clicks', desc: true }]"
-          label="outbound clicks"
-          scope="External destinations by page. GitHub links include the repository. Other links show only the hostname."
-          empty-text="No outbound clicks recorded. This report starts when the updated script runs."
-        />
-      </TabsContent>
-    </TabsRoot>
-  </section>
+  <div class="reader-grid">
+    <ReaderCard
+      id="reading-completion"
+      title="Reading completion"
+      :icon="BookOpenCheckIcon"
+      :headline="rate(totals.completed_reads, totals.reading_views)"
+      :caption="
+        totals.reading_views
+          ? `${number.format(totals.completed_reads)} of ${number.format(totals.reading_views)} measured views`
+          : 'No views with both measurements yet'
+      "
+      help="Estimated completion means at least 90% depth and 10 seconds visible. Only views with both measurements count. Pages are ranked by views."
+      :rows="pages"
+      :columns="readingColumns"
+      sort="views"
+      :period="data.period"
+      empty="No page views in this period."
+    >
+      <template #head>
+        <div class="line headings"><span>Page</span><span>Completed</span><span>Rate</span></div>
+      </template>
+      <template #default="{ row }">
+        <div class="line">
+          <Tip :text="row.path"><span class="path">{{ row.path }}</span></Tip>
+          <span class="sample">{{
+            row.reading_views ? number.format(row.completed_reads) + ' / ' + number.format(row.reading_views) : '—'
+          }}</span>
+          <strong>{{ rate(row.completed_reads, row.reading_views) }}</strong>
+          <div v-if="row.reading_views" class="track">
+            <div :style="{ width: width(row.completed_reads, row.reading_views) }" />
+          </div>
+        </div>
+      </template>
+    </ReaderCard>
+    <ReaderCard
+      id="page-transitions"
+      title="Page transitions"
+      :icon="RouteIcon"
+      :headline="number.format(totals.transitions)"
+      :caption="totals.transitions === 1 ? 'move to another page' : 'moves to another page'"
+      :help="`Consecutive views of different pages within 30 minutes. Filters apply to the starting view. ${visitorCoverage}`"
+      :rows="data.journeys"
+      :columns="journeyColumns"
+      sort="transitions"
+      :period="data.period"
+      empty="No moves between different pages in this period."
+    >
+      <template #head>
+        <div class="line pair headings">
+          <span>From page<span class="small-only"> → Next page</span></span
+          ><span></span><span>Next page</span><span>Moves</span>
+        </div>
+      </template>
+      <template #default="{ row }">
+        <div class="line pair">
+          <Tip :text="row.path"><span class="path">{{ row.path }}</span></Tip>
+          <ArrowRightIcon :size="14" aria-hidden="true" />
+          <Tip :text="row.next_path"><span class="path">{{ row.next_path }}</span></Tip>
+          <strong>{{ number.format(row.transitions) }}</strong>
+          <div class="track"><div :style="{ width: width(row.transitions, data.journeys[0].transitions) }" /></div>
+        </div>
+      </template>
+    </ReaderCard>
+    <ReaderCard
+      id="exit-pages"
+      title="Exit pages"
+      :icon="LogOutIcon"
+      :headline="number.format(totals.exits)"
+      :caption="totals.exits === 1 ? 'estimated exit' : 'estimated exits'"
+      :help="`An exit means no further view for 30 minutes. The rate divides exits by views with a full 30-minute observation window within one UTC day. ${visitorCoverage}`"
+      :rows="data.exits"
+      :columns="exitColumns"
+      sort="exits"
+      :period="data.period"
+      empty="No estimated exits yet. Recent visits need 30 minutes of follow-up."
+    >
+      <template #head>
+        <div class="line headings"><span>Last page</span><span>Exits</span><span>Exit rate</span></div>
+      </template>
+      <template #default="{ row }">
+        <div class="line">
+          <Tip :text="row.path"><span class="path">{{ row.path }}</span></Tip>
+          <strong>{{ number.format(row.exits) }}</strong>
+          <span class="sample">{{ rate(row.exits, row.eligible_views) }}</span>
+          <div class="track"><div :style="{ width: width(row.exits, data.exits[0].exits) }" /></div>
+        </div>
+      </template>
+    </ReaderCard>
+    <ReaderCard
+      id="outbound-links"
+      title="Outbound links"
+      :icon="ExternalLinkIcon"
+      :headline="number.format(totals.clicks)"
+      :caption="totals.clicks === 1 ? 'external click' : 'external clicks'"
+      help="External link clicks by destination and originating page slug. GitHub project links include the owner and repository. Other links show the hostname."
+      :rows="data.outbound"
+      :columns="outboundColumns"
+      sort="clicks"
+      :period="data.period"
+      empty="No external link clicks recorded in this period."
+    >
+      <template #head>
+        <div class="line pair headings">
+          <span>Destination<span class="small-only"> · From page</span></span
+          ><span></span><span>From page</span><span>Clicks</span>
+        </div>
+      </template>
+      <template #default="{ row }">
+        <div class="line pair">
+          <div class="destination">
+            <img
+              v-if="icons.has(row.destination.split('/')[0])"
+              :src="icons.get(row.destination.split('/')[0])"
+              width="15"
+              height="15"
+              alt=""
+            />
+            <GlobeIcon v-else :size="15" aria-hidden="true" />
+            <Tip :text="row.destination"><span class="path">{{ row.destination }}</span></Tip>
+          </div>
+          <span />
+          <Tip :text="row.slug"><span class="path">{{ row.slug }}</span></Tip>
+          <strong>{{ number.format(row.clicks) }}</strong>
+          <div class="track"><div :style="{ width: width(row.clicks, data.outbound[0].clicks) }" /></div>
+        </div>
+      </template>
+    </ReaderCard>
+  </div>
 </template>
 
 <style scoped>
-.reader-header {
+.reader-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+.line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7rem 4.5rem;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+  min-height: 36px;
+  padding-bottom: 3px;
+  font-size: 12px;
+  text-align: right;
+}
+.pair {
+  grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr) 4rem;
+}
+.headings {
+  min-height: 23px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 550;
+  border-bottom: 1px solid var(--line);
+}
+.line > :first-child,
+.pair > :nth-child(3) {
+  text-align: left;
+}
+.line strong {
+  font-weight: 630;
+}
+.destination {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 10px;
+  gap: 6px;
 }
-@media (max-width: 760px) {
-  :deep(.analytics-grid-first-cell::before) {
-    flex-shrink: 0;
+.destination img,
+.line svg {
+  flex: none;
+  color: var(--muted);
+}
+.path {
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 510;
+}
+.sample {
+  color: var(--muted);
+}
+.track {
+  grid-column: 1 / 2;
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--track);
+}
+.pair .track {
+  grid-column: 1 / 4;
+}
+.track > div {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--bar);
+}
+.small-only {
+  display: none;
+}
+@container (max-width: 440px) {
+  .line {
+    grid-template-columns: minmax(0, 1fr) 6rem 3.6rem;
+    gap: 5px;
+  }
+  .line:not(.headings) {
+    min-height: 48px;
+    padding-block: 6px 9px;
+  }
+  .line:not(.pair) .path {
+    display: -webkit-box;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.4;
+  }
+  .line.pair {
+    grid-template-columns: 15px minmax(0, 1fr) 3.5rem;
+    row-gap: 1px;
+  }
+  .small-only {
+    display: inline;
+  }
+  .pair.headings > :nth-child(2),
+  .pair.headings > :nth-child(3) {
+    display: none;
+  }
+  .pair > :first-child {
+    grid-column: 1 / 3;
+  }
+  .pair > :nth-child(2) {
+    grid-area: 2 / 1;
+  }
+  .pair > :nth-child(3) {
+    grid-area: 2 / 2;
+    color: var(--muted);
+    font-weight: 450;
+  }
+  .pair > strong {
+    grid-area: 1 / 3 / 3;
+  }
+  .pair .track {
+    grid-column: 1 / 3;
   }
 }
-
-@media (max-width: 520px) {
-  .tabs {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    width: 100%;
-  }
-  .tab {
-    padding-inline: 2px;
-    font-size: 12px;
+@media (max-width: 800px) {
+  .reader-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

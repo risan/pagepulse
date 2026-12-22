@@ -25,6 +25,7 @@ const props = withDefaults(
     initialSort?: GridSort[];
     scope?: string;
     pageSize?: number;
+    fixedPageSize?: boolean;
     rowFill?: (row: TData) => number;
   }>(),
   {
@@ -290,6 +291,7 @@ function toggleMobileSortDirection(): void {
 
     <GridPager
       :total="filteredCount"
+      :fixed-size="fixedPageSize"
       :page-index="pageIndex"
       :page-size="currentPageSize"
       :label="label"
