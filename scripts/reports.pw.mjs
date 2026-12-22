@@ -130,25 +130,30 @@ test('inline page search expands, supports the keyboard and preserves all other 
 });
 
 test('clearing search keeps focus and restores recent pages or unfiltered rows', async ({ page }) => {
-  await start(page);
+  await start(page, 'period=90d&page=about');
   const search = page.getByLabel('Page path or slug');
   await search.fill('css gr');
-  await expect(page.locator('.match').first()).toBeVisible();
+  await expect(page.locator('.match').first()).toContainText('understanding-css-grid');
   const clear = button(page, 'Clear page search');
   await clear.click();
   await expect(clear).toHaveCount(0);
   await expect(search).toBeFocused();
   await expect(search).toHaveValue('');
   await expect(page.locator('.suggestions')).toContainText('Recently viewed');
+  await expect(page.locator('.match').first()).toContainText('/about/');
   await search.press('Escape');
 
   const grid = page.getByPlaceholder('Search pages');
+  const about = page.locator('#page-tabpanel').getByText('/about/', { exact: true });
+  await expect(about).toBeVisible();
   await grid.fill('something-missing');
+  await expect(about).toHaveCount(0);
   const clearGrid = button(page, 'Clear pages search');
   await clearGrid.press('Enter');
   await expect(clearGrid).toHaveCount(0);
   await expect(grid).toBeFocused();
   await expect(grid).toHaveValue('');
+  await expect(about).toBeVisible();
 });
 
 test('page results distinguish different slugs for the same path', async ({ page }) => {

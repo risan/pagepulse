@@ -141,7 +141,7 @@ period of the same length; all time has no previous-period comparison. The **Sit
 add sites, open their installation examples, and choose **View stats**.
 
 Click the displayed dates or **Custom** to open the calendar. Select a start and end date,
-then **Apply dates**. Choose the same date twice for a single day. The range includes both
+then **Apply**. Choose the same date twice for a single day. The range includes both
 endpoints and can span up to 366 local dates.
 One date shows hourly traffic. Longer selections show daily traffic. Ongoing reports
 compare with the same local time in the preceding period, so today at 3 PM compares
