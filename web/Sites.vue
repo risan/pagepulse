@@ -20,8 +20,17 @@ const emit = defineEmits<{ added: [site: Site]; select: [siteId: string] }>();
 const activity = shallowRef(new Map<string, SiteActivity>());
 const activityError = ref('');
 const loadedAt = ref(Date.now());
-const editing = ref<Site>();
+const editingId = ref<string>();
+const editing = computed(() => props.sites.find((site) => site.id === editingId.value));
 const requests = createRequestSequence();
+
+// A removed site leaves the list before its dialog can close itself. Without this, adding the site
+// again would open the dialog.
+watch(editing, (site) => {
+  if (!site) {
+    editingId.value = undefined;
+  }
+});
 
 type SiteRow = Site & ReturnType<typeof siteViews>;
 const rows = computed<SiteRow[]>(() =>
@@ -161,7 +170,7 @@ function externalUrl(site: Site): string {
               class="site-icon-button"
               type="button"
               :aria-label="`Settings for ${row.name || row.domain}`"
-              @click="editing = row"
+              @click="editingId = row.id"
             >
               <SettingsIcon class="size-[17px]" aria-hidden="true" />
             </button>
@@ -170,7 +179,7 @@ function externalUrl(site: Site): string {
       </template>
     </AnalyticsGrid>
     <p v-if="activityError" class="site-activity-error" role="status">{{ activityError }}</p>
-    <SiteSettings v-if="editing" :site="editing" :on-changed="onChanged" @close="editing = undefined" />
+    <SiteSettings v-if="editing" :site="editing" :on-changed="onChanged" @close="editingId = undefined" />
   </section>
 </template>
 

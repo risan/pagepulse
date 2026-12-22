@@ -401,14 +401,15 @@ function addSite(site: Site) {
     left.domain.localeCompare(right.domain),
   );
   void router.replace({ path: '/dashboard/sites', query: patchQuery(route.query, { site: site.id, view: null }) });
-  void reloadSites();
+  // The new site is already in the list, so a failure here loses nothing.
+  void reloadSites().catch(() => {});
 }
 
 /** Reads the list again after each change, because the answers of two changes can arrive in any order. */
 async function reloadSites() {
   const request = siteRequests.begin();
-  const response = await api<SitesResponse>('/dashboard/api/sites').catch(() => null);
-  if (!response || !siteRequests.isCurrent(request)) {
+  const response = await api<SitesResponse>('/dashboard/api/sites');
+  if (!siteRequests.isCurrent(request)) {
     return;
   }
 
