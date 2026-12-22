@@ -4,7 +4,9 @@ import type { BreakdownFilters, Env, Period, Site } from './types';
 import {
   CORS_HEADERS,
   bucketBounds,
+  type PageParam,
   periodWindow,
+  type PeriodWindow,
   classifyReferrer,
   escapeHtml,
   hashVisitor,
@@ -579,6 +581,20 @@ function reportFilters(url: URL): BreakdownFilters | Response {
   };
 }
 
+/** A pasted path selects the slug it was last stored with: a page can set its own slug. */
+async function selectedPage(
+  env: Env,
+  site: string,
+  page: PageParam | null,
+  window: PeriodWindow,
+): Promise<string | null> {
+  if (!page?.path) {
+    return page?.slug ?? null;
+  }
+
+  return (await resolvePageSlug(env.DB, site, page.path, window)) ?? page.slug;
+}
+
 /** Kept out of the breakdown: that response is cached for up to 10 minutes. */
 async function handleLive(url: URL, env: Env): Promise<Response> {
   const filters = reportFilters(url);
@@ -591,7 +607,9 @@ async function handleLive(url: URL, env: Env): Promise<Response> {
     return adminJson({ error: 'Unknown site' }, 404);
   }
 
-  return adminJson({ live: await getLiveVisitors(env.DB, site.id, filters, parsePageParam(url.searchParams.get('page'))) });
+  const recent = periodWindow('30d', new Date(), 0);
+  const page = await selectedPage(env, site.id, parsePageParam(url.searchParams.get('page')), recent);
+  return adminJson({ live: await getLiveVisitors(env.DB, site.id, filters, page) });
 }
 
 async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -669,10 +687,7 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
     return adminJson({ error: 'This interval is outside the current report. Refresh the report and select a point again.' }, 400);
   }
 
-  let page = pageParam?.slug ?? null;
-  if (pageParam?.path) {
-    page = (await resolvePageSlug(env.DB, site.id, pageParam.path, window)) ?? pageParam.slug;
-  }
+  const page = await selectedPage(env, site.id, pageParam, window);
 
   if (quality) {
     return adminJson(await sourceQuality(env.DB, site.id, { from: window.from, end: window.currentLimit }, page, filters, quality));

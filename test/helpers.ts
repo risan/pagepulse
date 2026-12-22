@@ -32,9 +32,11 @@ export async function resetDb(sql: string = schemaSql): Promise<void> {
   await runSql(sql);
 }
 
-export function makeCtx(access?: CloudflareAccessContext): ExecutionContext {
+function makeCtx(background: Promise<unknown>[], access?: CloudflareAccessContext): ExecutionContext {
   return {
-    waitUntil() {},
+    waitUntil(promise: Promise<unknown>) {
+      background.push(promise);
+    },
     passThroughOnException() {},
     access,
   } as unknown as ExecutionContext;
@@ -52,5 +54,8 @@ export async function call(
   access?: CloudflareAccessContext,
   envOverrides: Partial<Env> = {}
 ): Promise<Response> {
-  return worker.fetch(request, { ...env, ...envOverrides }, makeCtx(access));
+  const background: Promise<unknown>[] = [];
+  const response = await worker.fetch(request, { ...env, ...envOverrides }, makeCtx(background, access));
+  await Promise.all(background);
+  return response;
 }

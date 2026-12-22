@@ -20,7 +20,6 @@ import {
   CHANNEL_LABELS,
   knownReferrerGroupMatchers,
   nextSecond,
-  type PageParam,
   periodWindow,
   type PeriodWindow,
   randomHex,
@@ -376,12 +375,16 @@ function correctedChannelSql(): string {
     .map(({ matcher }) => matches(matcher))
     .join(' OR ');
 
+  // Every label of a real host name has characters and does not start or end with a hyphen.
+  const dotted = "('.' || referrer || '.')";
+
   // Assistants tag links with their own host, and a tagged view without a referrer stores the tag as
   // its referrer. Such views were once campaigns. Their outbound clicks have no utm_source.
   return `CASE
     WHEN source_group IN ('other', 'search', 'social') THEN CASE ${channels} ELSE source_group END
     WHEN source_group = 'campaign' AND COALESCE(utm_source, referrer) = referrer
-      AND referrer NOT GLOB '*[^a-z0-9.-]*' AND (${assistants}) THEN 'ai'
+      AND referrer NOT GLOB '*[^a-z0-9.-]*' AND ${dotted} NOT LIKE '%..%' AND ${dotted} NOT LIKE '%.-%'
+      AND ${dotted} NOT LIKE '%-.%' AND (${assistants}) THEN 'ai'
     ELSE source_group
   END`;
 }
@@ -613,15 +616,6 @@ function toTotals(totals: TotalsRow, bounce: BounceRow): Totals {
   };
 }
 
-/** The same path with its trailing slash added or removed. */
-function otherSlashPath(path: string): string {
-  if (path === '/') {
-    return path;
-  }
-
-  return path.endsWith('/') ? path.slice(0, -1) : `${path}/`;
-}
-
 /**
  * Finds the stored slug for a pasted page path within the current and previous windows,
  * matching with or without a trailing slash.
@@ -632,6 +626,7 @@ export async function resolvePageSlug(
   path: string,
   window: PeriodWindow,
 ): Promise<string | null> {
+  const altPath = path === '/' ? '/' : path.endsWith('/') ? path.slice(0, -1) : `${path}/`;
   const row = await db
     .prepare(
       `SELECT slug FROM events
@@ -639,36 +634,33 @@ export async function resolvePageSlug(
         AND type = 'view' AND path IN (?6, ?7)
       ORDER BY created_at DESC LIMIT 1`,
     )
-    .bind(site, sqlDateTime(window.from), sqlDateTime(window.currentLimit), sqlDateTime(window.previousFrom), sqlDateTime(window.previousLimit), path, otherSlashPath(path))
+    .bind(site, sqlDateTime(window.from), sqlDateTime(window.currentLimit), sqlDateTime(window.previousFrom), sqlDateTime(window.previousLimit), path, altPath)
     .first<{ slug: string }>();
   return row?.slug ?? null;
 }
 
 /**
- * Visitors with a page view in the last five minutes, under the same filters as the report. A pasted
- * path matches the stored path, because a page can have its own slug.
+ * Visitors with a page view in the last five minutes, under the same filters as the report.
  */
 export async function getLiveVisitors(
   db: D1Database,
   site: string,
   filters: BreakdownFilters,
-  page: PageParam | null = null,
+  page: string | null = null,
   now: Date = new Date(),
 ): Promise<number> {
-  const filter = breakdownFilter(filters, 7);
+  const filter = breakdownFilter(filters, 5);
   const row = await db
     .prepare(
       `SELECT COUNT(DISTINCT visitor_hash) AS live FROM events
       WHERE site = ?1 AND created_at >= ?2 AND created_at < ?3 AND type = 'view'
-        AND (?4 IS NULL OR slug = ?4 OR path IN (?5, ?6))${filter.sql}`,
+        AND (?4 IS NULL OR slug = ?4)${filter.sql}`,
     )
     .bind(
       site,
       sqlDateTime(new Date(now.getTime() - LIVE_WINDOW_MS)),
       sqlDateTime(nextSecond(now)),
-      page?.slug ?? null,
-      page?.path ?? null,
-      page?.path ? otherSlashPath(page.path) : null,
+      page,
       ...filter.params,
     )
     .first<{ live: number }>();

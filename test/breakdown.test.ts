@@ -2040,7 +2040,6 @@ describe('breakdown cache', () => {
     const first = await call(new Request(url), devAccess());
     expect(first.headers.get('Cache-Control')).toBe('no-store');
     expect((await first.json<Breakdown>()).summary.views).toBe(1);
-    await new Promise((resolve) => setTimeout(resolve, 20));
 
     await seed([{ ago: HOUR, hash: 'b' }]);
     const second = await call(new Request(url), devAccess());
@@ -2059,7 +2058,6 @@ describe('breakdown cache', () => {
     const view = { at: '2024-05-01 12:34:00' };
     await seed([view]);
     expect((await breakdown(query)).summary.views).toBe(1);
-    await new Promise((resolve) => setTimeout(resolve, 20));
     expect((await details()).views).toBe(1);
 
     await seed([view]);
@@ -2078,7 +2076,6 @@ describe('breakdown cache', () => {
   it('checks Access before the cache', async () => {
     const url = `${BASE}/dashboard/api/breakdown?site=example.com&period=30d`;
     await call(new Request(url), devAccess());
-    await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect((await call(new Request(url))).status).toBe(403);
   });
@@ -2087,7 +2084,6 @@ describe('breakdown cache', () => {
     const url = `${BASE}/dashboard/api/breakdown?site=later.com&period=30d`;
     await purgeCachedBreakdown('site=later.com&period=30d');
     expect((await call(new Request(url), devAccess())).status).toBe(404);
-    await new Promise((resolve) => setTimeout(resolve, 20));
 
     await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('later.com', 'Later', 'later.com')").run();
     expect((await call(new Request(url), devAccess())).status).toBe(200);
@@ -2144,6 +2140,10 @@ describe('referrers recognized after their rows were stored', () => {
       campaign('www.perplexity.ai'),
       campaign('newsletter/chat.chatgpt.com'),
       campaign('promo@news.claude.ai'),
+      campaign('.chatgpt.com'),
+      campaign('promo..chatgpt.com'),
+      campaign('email-.chatgpt.com'),
+      campaign('promo.a--b.chatgpt.com'),
       campaign('newsletter'),
       campaign('reddit.com'),
       { ago: HOUR, type: 'outbound', hash: null, referrer: 'chatgpt.com', group: 'campaign' },
@@ -2151,9 +2151,9 @@ describe('referrers recognized after their rows were stored', () => {
 
     const assistants = await breakdown('site=example.com&period=7d&channel=ai');
     const campaigns = await breakdown('site=example.com&period=7d&channel=campaign');
-    expect(assistants.summary.views).toBe(2);
+    expect(assistants.summary.views).toBe(3);
     expect(assistants.outbound).toHaveLength(1);
-    expect(campaigns.summary.views).toBe(4);
+    expect(campaigns.summary.views).toBe(7);
     expect(campaigns.outbound).toEqual([]);
   });
 
@@ -2205,6 +2205,19 @@ describe('GET /dashboard/api/live', () => {
     expect(await count('site=example.com&page=%2Fblog%2Fpost')).toBe(1);
     expect(await count('site=example.com&page=other&country=ID')).toBe(1);
     expect(await count('site=example.com&page=nothing')).toBe(0);
+  });
+
+  it('selects the same page as the report for a pasted path', async () => {
+    await seed([
+      // Two addresses with one slug, and an address that had another slug before.
+      { ago: MINUTE, hash: 'a', slug: 'post', path: '/blog/post/' },
+      { ago: MINUTE, hash: 'b', slug: 'post', path: '/post/' },
+      { ago: 2 * MINUTE, hash: 'c', slug: 'blog/post', path: '/blog/post/' },
+    ]);
+    const query = 'site=example.com&page=%2Fblog%2Fpost%2F';
+
+    expect((await breakdown(query)).summary.visitors).toBe(2);
+    expect(await count(query)).toBe(2);
   });
 
   it('refuses unknown sites, bad filters and visitors without Access', async () => {

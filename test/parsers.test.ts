@@ -128,6 +128,11 @@ describe('classifyReferrer', () => {
       ['android-app://com.google.android.googlequicksearchbox/', 'Google', 'search'],
       ['android-app://com.google.android.gm/', 'Gmail', 'other'],
       ['android-app://com.linkedin.android/', 'LinkedIn', 'social'],
+      ['android-app://com.reddit.frontpage/', 'Reddit', 'social'],
+      ['android-app://com.twitter.android/', 'X', 'social'],
+      ['android-app://com.facebook.katana/', 'Facebook', 'social'],
+      ['android-app://com.instagram.android/', 'Instagram', 'social'],
+      ['android-app://com.google.android.youtube/', 'YouTube', 'social'],
       ['android-app://com.openai.chatgpt/', 'ChatGPT', 'ai'],
       ['https://www.threads.com/@someone', 'Threads', 'social'],
       ['https://l.threads.com/', 'Threads', 'social'],
@@ -154,6 +159,9 @@ describe('classifyReferrer', () => {
       'newsletter/chat.chatgpt.com',
       'promo@news.claude.ai',
       'my chatgpt.com',
+      '.chatgpt.com',
+      'promo..chatgpt.com',
+      'email-.chatgpt.com',
     ]) {
       expect(taggedSourceGroup(source), source).toBe('campaign');
     }
