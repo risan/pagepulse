@@ -9,7 +9,6 @@
     "preview": "wrangler deploy --dry-run",
     "deploy": "wrangler deploy",
     "db:init:local": "wrangler d1 execute cf-analytics --local --file=schema.sql",
-    "db:init:remote": "wrangler d1 execute cf-analytics --remote --file=schema.sql",
     "typecheck": "npm run build && tsc --noEmit && tsc --noEmit -p test && vue-tsc --noEmit -p tsconfig.web.json",
     "lint": "oxlint --vue-plugin web",
     "format": "oxfmt web",
@@ -27,6 +26,19 @@
   ],
   "author": "Risan Bagja",
   "license": "MIT",
+  "cloudflare": {
+    "bindings": {
+      "REPORT_FROM": {
+        "description": "Only for emails, which are off at first. The sender, on a domain in your Cloudflare account. [You can change it later](https://pagepulse.risanb.com/docs/setup/#emails)."
+      },
+      "REPORT_TIME_ZONE": {
+        "description": "Only for emails. Your time zone, such as `Europe/Berlin`."
+      },
+      "DASHBOARD_URL": {
+        "description": "Only for emails. The address of your dashboard, such as `https://stats.example.com`."
+      }
+    }
+  },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.0",
     "@cloudflare/workers-types": "^5.20261217.1",

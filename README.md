@@ -8,17 +8,17 @@ free plan for most personal sites. **[See what it looks like](https://pagepulse.
 - Show view counts, likes, and popular posts on your pages.
 - Get a weekly report by email, and a message when a site suddenly has much more traffic.
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/risan/pagepulse)
+
 ## Contents
 
 - [What you need](#what-you-need)
 - [Set it up](#set-it-up)
-  1. [Get the code](#1-get-the-code)
-  2. [Create the database](#2-create-the-database)
-  3. [Deploy](#3-deploy)
-  4. [Add your domain](#4-add-your-domain)
-  5. [Protect the dashboard](#5-protect-the-dashboard)
-  6. [Add your first site](#6-add-your-first-site)
-  7. [Turn on emails (optional)](#7-turn-on-emails-optional)
+  1. [Deploy](#1-deploy)
+  2. [Add your domain](#2-add-your-domain)
+  3. [Protect the dashboard](#3-protect-the-dashboard)
+  4. [Add your first site](#4-add-your-first-site)
+  5. [Turn on emails (optional)](#5-turn-on-emails-optional)
 - [If something does not work](#if-something-does-not-work)
 - [Guides](#guides)
 - [What it costs](#what-it-costs)
@@ -30,75 +30,52 @@ free plan for most personal sites. **[See what it looks like](https://pagepulse.
 
 - A [Cloudflare account](https://dash.cloudflare.com/sign-up). The free plan is enough.
 - A domain in that account. The dashboard needs an address on it, such as `stats.example.com`.
-- [Node.js](https://nodejs.org) 24 and Git on your computer.
+- A GitHub or GitLab account. Or Node.js and Git, to
+  [deploy from your own computer](./docs/setup.md#deploy-from-your-own-computer).
 
 ## Set it up
 
-### 1. Get the code
+### 1. Deploy
 
-```bash
-git clone https://github.com/risan/pagepulse.git
-cd pagepulse
-npm ci
-npx wrangler login
-```
+1. Open **[Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/risan/pagepulse)** and sign in.
+2. Connect your GitHub or GitLab account.
+3. Keep the suggested values and deploy.
 
-The last command opens your browser. Sign in there to connect your Cloudflare account.
+Cloudflare copies the code to your account, creates the database, and puts the Worker online. The three
+values that start with `REPORT_` and `DASHBOARD_` are only for emails. You can change them later.
 
-### 2. Create the database
+The dashboard answers "403" until you finish step 3.
 
-```bash
-npx wrangler d1 create cf-analytics
-```
-
-The command prints a `database_id`. Open `wrangler.jsonc` and replace the `database_id` under
-`d1_databases` with yours. If the command offers to edit the file for you, answer no.
-
-In the same file, replace the whole `previews` block at the end with `"previews": {}`. It holds the author's
-own test database.
-
-Then create the tables:
-
-```bash
-npm run db:init:remote
-```
-
-### 3. Deploy
-
-```bash
-npm run deploy
-```
-
-Your Worker is online now. The dashboard answers "403" until you finish step 5.
-
-### 4. Add your domain
+### 2. Add your domain
 
 1. Open the [Cloudflare dashboard](https://dash.cloudflare.com), then **Workers & Pages** → `pagepulse`.
 2. Open **Settings** → **Domains & Routes** → **Add** → **Custom domain**.
 3. Enter an address on your domain, such as `stats.example.com`.
 
-### 5. Protect the dashboard
+### 3. Protect the dashboard
 
-Cloudflare Access is the login page of your dashboard. It is free for up to 50 people.
+Cloudflare Access is the login page of your dashboard. It is free for up to 50 people. When you open **Zero
+Trust** for the first time, choose a team name and the **Free** plan. Cloudflare asks for payment details, but
+does not charge you for this plan.
 
 1. In the Cloudflare dashboard, open **Zero Trust** → **Access controls** → **Applications**.
 2. Choose **Create new application** → **Self-hosted and private** → **Add public hostname**.
-3. Enter the address from step 4, and `dashboard` as the path.
+3. Enter the address from step 2, and `dashboard` as the path.
 4. Add a policy with the action **Allow** that includes your email address. Save.
 
 The path matters. Protect only `dashboard`, so that `/script.js` and `/api` stay open. Otherwise nothing
 is counted.
 
-Now open `https://stats.example.com/dashboard` and sign in.
+Now open `https://stats.example.com/dashboard` and sign in. The first visit creates the tables in your
+database.
 
-**Recommended:** open the application again, copy its **Application Audience (AUD) Tag**, and store it.
-The dashboard then accepts only this application:
+**Recommended:** let the dashboard accept only this application:
 
-```bash
-npx wrangler secret put ACCESS_AUD
-```
+1. Open the application again and copy its **Application Audience (AUD) Tag**.
+2. In **Workers & Pages** → `pagepulse` → **Settings** → **Variables and Secrets**, add a **Secret** with the
+   name `ACCESS_AUD` and the tag as its value.
 
-### 6. Add your first site
+### 4. Add your first site
 
 1. In your new dashboard, open **Sites** → **Add site** and enter your website's domain.
 2. Copy the script tag into the `<head>` of every page of that website:
@@ -111,7 +88,7 @@ npx wrangler secret put ACCESS_AUD
 
 To leave out your own visits, open your site once with `?pagepulse=ignore` at the end of the address.
 
-### 7. Turn on emails (optional)
+### 5. Turn on emails (optional)
 
 You get a report every Monday, and a message when a site suddenly has much more traffic.
 [Follow the email steps](./docs/setup.md#emails).
@@ -120,7 +97,7 @@ You get a report every Monday, and a message when a site suddenly has much more 
 
 | What you see | What to do |
 | :--- | :--- |
-| The dashboard answers "403" | Access does not protect this address yet. Check the hostname and the path `dashboard` in step 5. |
+| The dashboard answers "403" | Access does not protect this address yet. Check the hostname and the path `dashboard` in step 3. |
 | "403" after signing in | `ACCESS_AUD` holds the tag of another application. Copy it again. |
 | `/script.js` asks you to sign in | Access protects the whole address. Set its path to `dashboard`. |
 | No visits arrive | `data-site` must be the domain that you added under **Sites**. Subdomains are separate sites. Visits from `localhost` are not counted. |

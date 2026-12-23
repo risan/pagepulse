@@ -1,4 +1,5 @@
 export const REPO = 'https://github.com/risan/pagepulse';
+export const DEPLOY = `https://deploy.workers.cloudflare.com/?url=${REPO}`;
 
 export interface Guide {
   id: string;

@@ -21,17 +21,17 @@ Run the files that your database does not have yet, in this order:
 See which columns, indexes, and tables you have. An empty answer means that a table does not exist:
 
 ```bash
-npx wrangler d1 execute cf-analytics --remote --command "PRAGMA table_info(events)"
-npx wrangler d1 execute cf-analytics --remote --command "PRAGMA index_list(events)"
-npx wrangler d1 execute cf-analytics --remote --command "PRAGMA table_info(salts)"
-npx wrangler d1 execute cf-analytics --remote --command "PRAGMA table_info(sites)"
-npx wrangler d1 execute cf-analytics --remote --command "PRAGMA table_info(notifications)"
+npx wrangler d1 execute DB --remote --command "PRAGMA table_info(events)"
+npx wrangler d1 execute DB --remote --command "PRAGMA index_list(events)"
+npx wrangler d1 execute DB --remote --command "PRAGMA table_info(salts)"
+npx wrangler d1 execute DB --remote --command "PRAGMA table_info(sites)"
+npx wrangler d1 execute DB --remote --command "PRAGMA table_info(notifications)"
 ```
 
 Run each missing file **once**:
 
 ```bash
-npx wrangler d1 execute cf-analytics --remote --file=migrations/0005_notifications.sql
+npx wrangler d1 execute DB --remote --file=migrations/0005_notifications.sql
 ```
 
 If a run fails with "duplicate column name", a part of that file is already there. Run the lines for the
