@@ -783,7 +783,7 @@ describe('top_page_share', () => {
     expect(insightOf('top_page_share', share(54, [30, 16]))).toEqual({
       kind: 'top_page_share',
       tone: 'neutral',
-      lead: 'One page brings most views.',
+      lead: 'One page brings a large share of views.',
       text: '/posts/x/ brought 54% of all views.',
       page: 'posts/x',
     });
