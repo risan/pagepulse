@@ -227,18 +227,26 @@ export interface ViewParams extends EventContext {
   utmCampaign: string | null;
 }
 
+/**
+ * Stores every view, but the public counter gets only the visitor's first one of the day: the hash
+ * changes every UTC day. The batch is one transaction, so of two views at the same moment only one
+ * is the first. The counter goes first: once the event is stored, the visitor was here.
+ */
 export async function recordViewEvent(
   db: D1Database,
   params: ViewParams,
 ): Promise<{ id: number; views: number; likes: number }> {
-  // The hash changes every day, so a match here means "already viewed this page today".
-  const seen = await db
-    .prepare("SELECT 1 FROM events WHERE visitor_hash = ?1 AND slug = ?2 AND type = 'view' LIMIT 1")
-    .bind(params.visitorHash, params.slug)
-    .first();
-  const increment = seen ? 0 : 1;
-
-  const [inserted, stats] = await db.batch([
+  const [stats, inserted] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO page_stats (site, slug, views, likes, updated_at)
+        VALUES (?1, ?2, NOT EXISTS (
+          SELECT 1 FROM events WHERE visitor_hash = ?3 AND slug = ?2 AND type = 'view'
+        ), 0, datetime('now'))
+        ON CONFLICT(site, slug) DO UPDATE SET views = views + excluded.views, updated_at = excluded.updated_at
+        RETURNING views, likes`,
+      )
+      .bind(params.site, params.slug, params.visitorHash),
     db
       .prepare(
         `INSERT INTO events (
@@ -263,14 +271,6 @@ export async function recordViewEvent(
         params.utmMedium,
         params.utmCampaign,
       ),
-    db
-      .prepare(
-        `INSERT INTO page_stats (site, slug, views, likes, updated_at)
-        VALUES (?1, ?2, ?3, 0, datetime('now'))
-        ON CONFLICT(site, slug) DO UPDATE SET views = views + ?3, updated_at = datetime('now')
-        RETURNING views, likes`,
-      )
-      .bind(params.site, params.slug, increment),
   ]);
 
   const { id } = inserted.results[0] as { id: number };

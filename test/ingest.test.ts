@@ -87,6 +87,38 @@ describe('POST /api/v1/views', () => {
     expect(row.visitor_hash).toMatch(/^[0-9a-f]{16}$/);
   });
 
+  it('adds one view per visitor to the counter when the views arrive together', async () => {
+    const view = (ip: string) => post('/api/v1/views', { site: 'example.com', path: '/post/' }, { ip });
+    const [first, second] = [freshIp(), freshIp()];
+    const responses = await Promise.all([first, second, first, second, first, first].map(view));
+    const bodies = await Promise.all(responses.map((response) => response.json<{ id: number; views: number }>()));
+
+    expect(responses.every(({ status }) => status === 200)).toBe(true);
+    expect(new Set(bodies.map(({ id }) => id)).size).toBe(6);
+    expect(bodies.every(({ views }) => views === 1 || views === 2)).toBe(true);
+    expect(await events()).toHaveLength(6);
+    expect(await pageStat('post')).toEqual({ views: 2, likes: 0 });
+  });
+
+  it('adds the same visitor to the counter again on another page and on the next UTC day', async () => {
+    const ip = freshIp();
+    const view = async (path: string) => {
+      const response = await post('/api/v1/views', { site: 'example.com', path }, { ip });
+      return (await response.json<{ views: number }>()).views;
+    };
+
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2030-01-01T12:00:00Z') });
+    try {
+      expect(await view('/post/')).toBe(1);
+      expect(await view('/post/')).toBe(1);
+      expect(await view('/other/')).toBe(1);
+      vi.setSystemTime(new Date('2030-01-02T00:00:01Z'));
+      expect(await view('/post/')).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('rejects invalid JSON, a missing site, an unknown site, and a missing path', async () => {
     expect((await post('/api/v1/views', null, { raw: '{oops' })).status).toBe(400);
     expect((await post('/api/v1/views', { path: '/a' })).status).toBe(400);
