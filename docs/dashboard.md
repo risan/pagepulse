@@ -7,28 +7,29 @@ in [Metrics and privacy](./metrics.md).
 
 - The tabs show the last 24 hours, 7, 30, or 90 days, 12 months, or all time. The arrows move one
   period back or forward.
-- Choose the dates, or **Custom**, to open the calendar. Choose the same date twice for one day. A range
-  can have up to 366 days.
-- One day shows hours. Longer periods show days, and all time shows months.
+- Choose the dates, or **Custom**, to open the calendar. Pick the first and the last day, then **Apply**.
+  Pick the same date twice for one day. A range can have up to 366 days.
+- One day shows hours. Longer periods show days. 12 months and all time show months.
 - Each period is compared with the one before it. A running period is compared up to the same local time.
-  All time has no comparison.
+  All time has no comparison and no arrows.
 
 ## Filter the report
 
 Choose a row in **Pages**, **Traffic sources**, **Top countries**, **Top cities**, **Devices**,
-**Browsers**, or **Operating systems**. Filters add up, and show as chips above the report. A row also has a
-button that leaves this value out.
+**Browsers**, or **Operating systems**. Filters of different lists add up, and show as chips above the report. Most
+rows also have a button that leaves this value out.
 
 The address of the page holds the site, period, and filters, so you can bookmark a report. **Copy report
 link** copies it for others. They still need access to your dashboard.
 
-**Saved filters** keeps named sets of filters in your browser, for each site and signed-in person.
+**Saved filters** keeps named sets of filters in your browser, for each site and signed-in person. Anyone who
+uses the same browser profile can see them.
 
 ## Find a page
 
 Press `/` to search all page views ever counted. Type words in any order, or skip letters: `fix bl`
 and `fxng` both find `/fixing-blurry-images/`. Use the arrow keys, then Enter. Your dates and other filters
-stay.
+stay. The search box inside **Pages** looks only at the rows of the current list.
 
 ## Look closer
 
@@ -41,7 +42,8 @@ stay.
   for each source.
 - **Campaigns** in **Traffic sources**: views by UTM tag. **UTM filters** matches any mix of source,
   medium, and campaign.
-- **Reading completion** → **Below average**: popular pages that people do not finish.
+- **Reading completion** → **Below average**: pages among the ten busiest, with at least 20 measured views,
+  that people finish less often than the average of the report.
 - **Missing pages**: addresses that showed your 404 page, and who links to them.
 - **Visitor map**: drag to turn the globe, and use **+** and **−** to zoom. Point at a country or city in
   the lists to fly there. City positions are approximate.
@@ -51,10 +53,15 @@ stay.
 Choose **View data** on a chart or list to see its rows, then **Download CSV**. The file has all matching
 rows in the order that you see. It holds totals only, never single visits.
 
+Lists hold the top 50 pages, the top 20 websites, and the top 10 campaigns. A search or export of a list
+covers only these.
+
 ## Good to know
 
 - Reports are cached for one minute (24 hours, 7 days, custom) or ten minutes (the other periods).
   **Refresh** within that time can show the same numbers.
 - The number of live visitors is never cached. It covers the last 5 minutes.
 - Saved filters, notes, and recent pages are stored in your browser. They are not in shared links.
-- City names come from [GeoNames](https://www.geonames.org/). They cover places with at least 15,000 people.
+- Cloudflare supplies the city names. Their positions on the map come from
+  [GeoNames](https://www.geonames.org/), for capitals and places with at least 15,000 people. Other cities show
+  at the center of their country.

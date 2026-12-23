@@ -6,7 +6,7 @@ free plan for most personal sites.
 - See your visitors, top pages, traffic sources, countries, and reading time in one dashboard.
 - Add one script tag of about 2 KB to each site. One install serves many sites.
 - Show view counts, likes, and popular posts on your pages.
-- Get a weekly report by email, and a message when a page takes off.
+- Get a weekly report by email, and a message when a site suddenly has much more traffic.
 
 ## Contents
 
@@ -54,7 +54,8 @@ npx wrangler d1 create cf-analytics
 The command prints a `database_id`. Open `wrangler.jsonc` and replace the `database_id` under
 `d1_databases` with yours. If the command offers to edit the file for you, answer no.
 
-In the same file, delete the whole `previews` block. It belongs to the author's own test builds.
+In the same file, replace the whole `previews` block at the end with `"previews": {}`. It holds the author's
+own test database.
 
 Then create the tables:
 
@@ -137,14 +138,17 @@ You get a report every Monday, and a message when a site suddenly has much more 
 
 ## What it costs
 
-Cloudflare's free plan covers about 14,000 page views a day, for all your sites together. The
-[limit is 100,000 written database rows a day](https://developers.cloudflare.com/d1/platform/pricing/),
-and one page view writes about 7. Above that you need the paid Workers plan.
+Nothing, for most personal sites. Cloudflare's free plan allows
+[100,000 written and 5 million read database rows a day](https://developers.cloudflare.com/d1/platform/pricing/).
+One page view writes about 7 rows, so the plan covers roughly 14,000 page views a day, for all your sites
+together. Reports read rows: large sites and long periods need more. Above the limits you need the paid
+Workers plan.
 
 ## Privacy
 
-Pagepulse sets no cookies and never stores an IP address. It counts visitors with a hash that changes
-every day, so a visit today cannot be linked to a visit tomorrow. All data stays in your own database.
+Pagepulse sets no cookies, and does not store the IP address of a visitor. It counts visitors with a hash
+that changes every day, so the hash of today does not match the hash of tomorrow. The data is in your own
+Cloudflare account.
 [Read what is stored](./docs/metrics.md#what-is-stored).
 
 ## Local development
@@ -166,12 +170,21 @@ npm run typecheck
 npm run lint
 npm run format:check
 npm test
+npm run preview         # builds a deployment without publishing it
 ```
 
 `npm run build` bundles the Vue dashboard into `dist/` and embeds it in one generated file. The Worker
-serves those files only after the Access check. Browser tests are in `scripts/reports.pw.mjs`: run
-`npm run dev -- --local --ip 127.0.0.1 --port 8896` with the made-up traffic, then
-`playwright test --config scripts/playwright.config.mjs`.
+serves those files only after the Access check.
+
+The optional browser tests need Playwright, which `npm ci` does not install. With the made-up traffic
+loaded, start the app in one shell, and run the tests in a second one:
+
+```bash
+npm run dev -- --local --ip 127.0.0.1 --port 8896
+
+npm install --no-save playwright && npx playwright install chromium
+npx playwright test --config scripts/playwright.config.mjs
+```
 
 ## License
 

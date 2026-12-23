@@ -10,7 +10,8 @@ Pagepulse can send two kinds of email to one address:
 - **Weekly report**: every Monday from 08:00. It has the views, visitors, and likes of the last full week
   for each site, compared with the week before, and the top pages and sources.
 - **Traffic spike**: when a site had at least 50 views in the last 24 hours, and at least three times its
-  usual day. You get at most one such email per site in 48 hours.
+  usual day. It looks at the whole site, not at single pages. After one such email, the site is quiet for
+  48 hours.
 
 Sending to your own verified address is free on every Workers plan. Nothing is sent until you finish
 these steps:
@@ -31,8 +32,9 @@ these steps:
    npx wrangler secret put REPORT_EMAIL
    ```
 
-The Worker checks once an hour, so the first weekly report arrives within an hour. When an email cannot
-be sent, the next hourly run tries again, and the Worker's logs show why. To stop all emails, run
+The Worker checks once an hour. If you have a site, the report of last week arrives with the next check. When
+an email cannot be sent, the next check tries again, and the Worker's logs show why. A traffic email is
+dropped when the traffic is back to normal by then. To stop all emails, run
 `npx wrangler secret delete REPORT_EMAIL`.
 
 ### When is a day a spike?
@@ -48,6 +50,8 @@ Instead of `npm run deploy`, Cloudflare can deploy each push to your repository:
 2. In the Cloudflare dashboard, open **Workers & Pages** → `pagepulse` → **Settings** → **Builds** and
    connect the repository.
 
+When a new version changes the database, [run its migration](./upgrading.md) before you push.
+
 ## Settings
 
 Add these with `npx wrangler secret put <name>`, or in the dashboard with the type **Secret**. A deploy
@@ -57,10 +61,10 @@ removes plain-text variables that are not in `wrangler.jsonc`.
 | :--- | :--- |
 | `ACCESS_AUD` | The dashboard accepts only the Access application with this tag. Without it, any Access application on the same hostname can open the dashboard. |
 | `REPORT_EMAIL` | The address that receives the emails. Without it, no email is sent. |
-| `DEFAULT_SITE` | Only for the old `/api/views`, `/api/likes`, and `/api/stats` routes, when a request names no site. |
+| `DEFAULT_SITE` | Only for the old `/api/views`, `/api/likes`, and `/api/stats` routes, when a request names no site. The default is `risanb.com`. |
 
 `wrangler.jsonc` holds everything else the Worker needs: the database, the hourly timer for the emails,
-and two limits per IP address (120 requests a minute, and 30 likes a minute). Logs keep errors only. Request
+and the [request limits](./api.md#limits). Logs keep errors only. Request
 logs are off on purpose, because they would store IP addresses.
 
 ## Keep Access on one path

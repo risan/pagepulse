@@ -10,12 +10,14 @@ Add it to the `<head>` of every page:
 <script defer src="https://stats.example.com/script.js" data-site="example.com"></script>
 ```
 
-It counts a page view when a page loads, and when a single-page app changes the page. It also measures
+It counts a page view when a page loads, and when a single-page app opens a new path with
+`history.pushState` or the back button. Changes of only the query or the `#hash`, and `replaceState`, are not
+counted: call `cfAnalytics.pageview()` for those. It also measures
 how long the page is visible and how far people scroll, and counts clicks on links to other websites.
 
 The script is at most 2 KB (compressed). It sets no cookies, and stores nothing in a normal reader's
 browser. A typical visit sends two small requests: one at the start and one at the end. It does nothing on
-`localhost`, on `*.local` addresses, and in automated browsers.
+`localhost`, `127.0.0.1`, and `*.local` addresses, and in automated browsers.
 
 | Attribute | What it does |
 | :--- | :--- |
@@ -66,7 +68,7 @@ https://example.com/hello/?utm_source=newsletter&utm_medium=email&utm_campaign=d
 The dashboard shows them under **Traffic sources** → **Campaigns**. Pagepulse reads `utm_source`,
 `utm_medium`, `utm_campaign`, and `ref`.
 
-A tagged visit without another referring website counts in the **Campaigns** channel. AI assistants such as
+A visit with `utm_source` or `ref`, and without another referring website, counts in the **Campaigns** channel. AI assistants such as
 `chatgpt.com` tag their links themselves, and count as **AI assistants**.
 
 ## Show views and likes
@@ -101,8 +103,11 @@ A tagged visit without another referring website counts in the **Campaigns** cha
 | `cfAnalytics.like(count, options)` | Adds 1 to 10 likes: `{ ok, views, likes }`. Options: `slug`, `keepalive` |
 | `cfAnalytics.stats(slug)` | Reads the counters of this page or another one: `{ site, slug, views, likes }` |
 
-These promises never fail. They give `null` when counting is off or a request does not work. One visitor
-can add up to 10 likes per page and day.
+These promises never fail. They give `null` when a request does not work, or where the script does nothing,
+such as on `localhost`. When you ignore your own visits, you get the current numbers with `id: null`. One
+visitor can add up to 10 likes per page and UTC day.
+
+The event `cf-analytics:pageview` fires after each page view. Its `detail` is `{ slug, views, likes }`, or `null`.
 
 ## Page IDs
 
