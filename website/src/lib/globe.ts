@@ -14,9 +14,9 @@ const shapes = new Map(
 const canvas = document.querySelector<HTMLCanvasElement>('#globe')!;
 const draw = canvas.getContext('2d')!;
 const place = document.querySelector<HTMLElement>('#place')!;
-const rows = [...document.querySelectorAll<HTMLElement>('#countries li')];
+const list = document.querySelector<HTMLElement>('#countries')!;
+const rows = [...list.querySelectorAll('button')];
 const places = rows.map((row) => ({
-  row,
   id: row.dataset.id!,
   at: row.dataset.at!.split(',').map(Number) as [number, number],
 }));
@@ -75,11 +75,10 @@ function turnTo(index: number) {
   const way = geoInterpolate(from, places[index].at);
   const start = performance.now();
   chosen = index;
-  rows.forEach((row, at) => row.classList.toggle('chosen', at === index));
-  place.replaceChildren(
-    Object.assign(document.createElement('b'), { textContent: rows[index].querySelector('span span')!.textContent }),
-  );
-  place.append(` · ${rows[index].querySelector('b')!.firstChild!.textContent!.trim()} views`);
+  rows.forEach((row, at) => row.setAttribute('aria-pressed', String(at === index)));
+  const { name, views } = rows[index].dataset;
+  place.replaceChildren(Object.assign(document.createElement('b'), { textContent: name }), ` · ${views} views`);
+  canvas.setAttribute('aria-label', `Globe, turned to ${name}`);
   const frame = (now: number) => {
     const part = moving() ? Math.min((now - start) / 1300, 1) : 1;
     center = way(part < 0.5 ? 4 * part ** 3 : 1 - (-2 * part + 2) ** 3 / 2);
@@ -99,11 +98,20 @@ export function startGlobe() {
   started = true;
   turnTo(0);
   new ResizeObserver(paint).observe(canvas);
-  rows.forEach((row, at) => row.addEventListener('pointerenter', () => turnTo(at)));
+  rows.forEach((row, at) => {
+    const choose = () => {
+      if (at !== chosen) {
+        turnTo(at);
+      }
+    };
+    row.addEventListener('pointerenter', choose);
+    row.addEventListener('click', choose);
+  });
   setInterval(() => {
     const view = canvas.closest('.view')!;
-    if (moving() && view.matches('.on') && view.closest('.seen') && !view.matches(':hover')) {
-      turnTo((chosen + 1) % 6);
+    if (moving() && view.matches('.on') && view.closest('.seen') && !view.matches(':hover, :focus-within')) {
+      // A phone shows only the first countries.
+      turnTo((chosen + 1) % rows.filter((row) => row.offsetParent).length);
     }
   }, 2300);
 }

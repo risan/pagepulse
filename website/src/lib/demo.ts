@@ -1,4 +1,7 @@
-/** The made-up blog in the demo. One of its posts reached Hacker News on December 14. */
+/**
+ * The made-up blog in the demo, from November 24 to December 23. One of its posts reached Hacker News on December 14.
+ * The totals, changes and emails are calculated from these days, so that they agree.
+ */
 export const days = [
   32, 29, 21, 30, 21, 33, 30, 38, 43, 36, 37, 33, 23, 24, 25, 40, 31, 27, 28, 28, 299, 252, 62, 28, 31, 30, 17, 27, 39,
   46,
@@ -8,47 +11,89 @@ export const before = [
   12,
 ];
 
-/** The height of a value as an SVG line, from 0 at the bottom to `top` at the top. */
-export function line(values: number[], width: number, height: number, top = Math.max(...values)): string {
-  return `M${values.map((value, at) => `${((at / (values.length - 1)) * width).toFixed(1)} ${(height - (value / top) * height).toFixed(1)}`).join('L')}`;
+const views = [
+  52, 49, 38, 55, 34, 58, 50, 66, 72, 60, 64, 58, 41, 47, 50, 74, 61, 56, 56, 58, 587, 471, 118, 62, 71, 66, 34, 48, 60,
+  66,
+];
+const likes = [1, 0, 2, 1, 1, 2, 0, 1, 1, 3, 1, 2, 1, 2, 1, 3, 2, 1, 2, 1, 14, 9, 3, 1, 2, 1, 1, 1, 1, 1];
+const bounce = [
+  58, 61, 55, 57, 64, 56, 60, 55, 58, 59, 54, 57, 62, 56, 53, 55, 57, 61, 58, 60, 61, 60, 57, 54, 56, 59, 63, 60, 58,
+  57,
+];
+const seconds = [
+  58, 55, 61, 64, 52, 66, 57, 60, 63, 54, 68, 59, 51, 57, 62, 66, 58, 55, 60, 61, 42, 50, 57, 63, 59, 61, 54, 60, 64,
+  58,
+];
+
+const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+const average = (values: number[], weights: number[]) =>
+  sum(values.map((value, day) => value * weights[day])) / sum(weights);
+const percent = (now: number, then: number) => Math.round((now / then - 1) * 100);
+const arrow = (change: number, unit: string) => `${change < 0 ? '↘' : '↗'} ${Math.abs(change)}${unit}`;
+const number = (value: number) => value.toLocaleString('en-US');
+
+/** A series as an SVG line, with `low` at the bottom and `top` at the top. */
+export function line(
+  values: number[],
+  width: number,
+  height: number,
+  low = Math.min(...values),
+  top = Math.max(...values),
+) {
+  return `M${values.map((value, at) => `${((at / (values.length - 1)) * width).toFixed(1)} ${(height - ((value - low) / (top - low)) * height).toFixed(1)}`).join('L')}`;
 }
 
+const now = {
+  visitors: sum(days),
+  views: sum(views),
+  likes: sum(likes),
+  bounce: average(bounce, days),
+  seconds: average(seconds, views),
+};
+const then = { visitors: sum(before), views: 1702, likes: 49, bounce: 61, seconds: 62 };
+
 export const metrics = [
-  { name: 'Visitors', value: '1,440', change: '↗ 56%', good: true, trend: days },
+  {
+    name: 'Visitors',
+    value: number(now.visitors),
+    change: arrow(percent(now.visitors, then.visitors), '%'),
+    good: true,
+    trend: days,
+  },
   {
     name: 'Page views',
-    value: '2,682',
-    change: '↗ 58%',
+    value: number(now.views),
+    change: arrow(percent(now.views, then.views), '%'),
     good: true,
-    trend: days.map((value, at) => value * 1.9 + (at % 3) * 6),
+    trend: views,
   },
   {
     name: 'Views per visitor',
-    value: '1.9',
-    change: '↗ 1%',
+    value: (now.views / now.visitors).toFixed(1),
+    change: arrow(percent(now.views / now.visitors, then.views / then.visitors), '%'),
     good: true,
-    trend: [2, 5, 9, 3, 4, 6, 4, 3, 5, 5, 3, 7, 5, 7, 5, 6, 3, 2, 5, 4, 6, 2, 3, 2, 5, 3, 4, 4, 5, 5],
+    trend: views.map((value, day) => value / days[day]),
   },
   {
     name: 'Bounce rate',
-    value: '59%',
-    change: '↘ 2 pts',
+    value: `${Math.round(now.bounce)}%`,
+    change: arrow(Math.round(now.bounce) - then.bounce, ' pts'),
     good: true,
-    trend: [9, 6, 2, 1, 8, 5, 3, 6, 7, 4, 7, 6, 5, 4, 5, 5, 6, 7, 8, 8, 5, 6, 6, 8, 9, 7, 7, 8, 7, 5],
+    trend: bounce,
   },
   {
     name: 'Time on page',
-    value: '54s',
-    change: '↘ 13%',
+    value: `${Math.round(now.seconds)}s`,
+    change: arrow(percent(Math.round(now.seconds), then.seconds), '%'),
     good: false,
-    trend: [5, 4, 3, 5, 5, 6, 7, 5, 5, 3, 6, 5, 4, 3, 4, 3, 5, 4, 5, 6, 3, 4, 4, 5, 5, 6, 1, 4, 8, 6],
+    trend: seconds,
   },
   {
     name: 'Likes',
-    value: '62',
-    change: '↗ 27%',
+    value: String(now.likes),
+    change: arrow(percent(now.likes, then.likes), '%'),
     good: true,
-    trend: [1, 0, 3, 2, 1, 2, 0, 1, 1, 3, 1, 2, 2, 5, 1, 2, 0, 0, 0, 1, 8, 5, 2, 0, 1, 0, 2, 0, 1, 1],
+    trend: likes,
   },
 ];
 
@@ -62,12 +107,13 @@ export const pages = [
   { path: '/about/', views: 97, visitors: 94, time: '22s', scroll: 90 },
 ];
 
+/** The busiest pages, as in the dashboard. */
 export const finished = [
-  { path: '/posts/laravel-queues-in-production/', rate: 58 },
+  { path: '/posts/sqlite-is-enough/', rate: 29 },
+  { path: '/', rate: 34 },
+  { path: '/posts/setup-macos-for-web-development/', rate: 37 },
   { path: '/posts/how-dns-works/', rate: 51 },
   { path: '/posts/a-tiny-http-cache/', rate: 44 },
-  { path: '/posts/setup-macos-for-web-development/', rate: 37 },
-  { path: '/posts/sqlite-is-enough/', rate: 29 },
 ];
 
 export const channels = [
@@ -100,15 +146,22 @@ export const countries = [
   { name: 'Japan', flag: 'JP', id: '392', at: [138, 37], views: 94, share: '4%' },
 ];
 
-export const week = [
-  ['Mon', 587],
-  ['Tue', 471],
-  ['Wed', 118],
-  ['Thu', 62],
-  ['Fri', 71],
-  ['Sat', 66],
-  ['Sun', 34],
-] as const;
+/** Monday, December 14 to Sunday, December 20, compared with the week before. */
+const compare = (values: number[]) => {
+  const total = sum(values.slice(20, 27));
+  return { total: number(total), change: `+${percent(total, sum(values.slice(13, 20)))}%` };
+};
+export const weekly = [
+  { name: 'Page views', ...compare(views) },
+  { name: 'Visitors', ...compare(days) },
+  { name: 'Likes', ...compare(likes) },
+];
+export const week = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, at) => ({
+  day,
+  views: views[20 + at],
+}));
 
 /** From Sunday 14:00 to Monday 14:00: the first check that finds three times a usual day. */
 export const hours = [4, 4, 3, 4, 5, 4, 4, 3, 2, 2, 3, 2, 4, 3, 2, 5, 4, 6, 5, 9, 14, 22, 31, 38];
+const typical = views.slice(0, 20).sort((a, b) => a - b);
+export const alert = { total: sum(hours), usual: (typical[9] + typical[10]) / 2, most: Math.max(...hours) };

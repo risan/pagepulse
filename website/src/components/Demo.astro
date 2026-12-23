@@ -36,12 +36,13 @@ const last = days.length - 1;
     <div class="bar">
       <img src="/favicon.svg" alt="" width="24" height="24" />
       <span class="site"><b>Field Notes</b> <span>example.com</span> <ChevronDownIcon size={14} aria-hidden="true" /></span>
+      <span class="unseen">Last 30 days</span>
       <span class="periods" aria-hidden="true"><span>24h</span><span>7d</span><b>30d</b><span>90d</span><span>12mo</span><span>All</span></span>
       <span class="live" id="live"><i></i><span><b>7</b> live</span></span>
     </div>
 
     <div class="views">
-      <section role="tabpanel" id="view-visitors" aria-labelledby="tab-visitors" class="view on">
+      <section role="tabpanel" tabindex="0" id="view-visitors" aria-labelledby="tab-visitors" class="view on">
         <ul class="metrics">
           {
             metrics.map(({ name, value, change, good, trend }, at) => {
@@ -64,9 +65,9 @@ const last = days.length - 1;
           <div class="plot">
             <div class="grid" aria-hidden="true"><span>300</span><span>200</span><span>100</span><span>0</span></div>
             <svg viewBox="0 0 1000 300" preserveAspectRatio="none" role="img" aria-label="Visitors per day. Most days have about 30, and December 14 has 299.">
-              <path class="fill" d={`${line(days, 1000, 300, 300)}V300H0Z`}></path>
-              <path class="old" d={line(before, 1000, 300, 300)} vector-effect="non-scaling-stroke"></path>
-              <path class="stroke" d={line(days, 1000, 300, 300)} pathLength="1" vector-effect="non-scaling-stroke"></path>
+              <path class="fill" d={`${line(days, 1000, 300, 0, 300)}V300H0Z`}></path>
+              <path class="old" d={line(before, 1000, 300, 0, 300)} vector-effect="non-scaling-stroke"></path>
+              <path class="stroke" d={line(days, 1000, 300, 0, 300)} pathLength="1" vector-effect="non-scaling-stroke"></path>
             </svg>
             <p class="mark" id="mark" data-days={days.join()} style={`left:${(peak / last) * 100}%;top:0.4%`} aria-hidden="true"><i></i><span>299 · Dec 14</span></p>
           </div>
@@ -83,7 +84,7 @@ const last = days.length - 1;
         </div>
       </section>
 
-      <section role="tabpanel" id="view-pages" aria-labelledby="tab-pages" class="view">
+      <section role="tabpanel" tabindex="0" id="view-pages" aria-labelledby="tab-pages" class="view">
         <div class="card wide">
           <h3><FilesIcon size={16} aria-hidden="true" /> Pages</h3>
           <table>
@@ -116,7 +117,7 @@ const last = days.length - 1;
         </div>
       </section>
 
-      <section role="tabpanel" id="view-sources" aria-labelledby="tab-sources" class="view">
+      <section role="tabpanel" tabindex="0" id="view-sources" aria-labelledby="tab-sources" class="view">
         <div class="card wide">
           <h3><WaypointsIcon size={16} aria-hidden="true" /> Traffic sources</h3>
           <table>
@@ -148,10 +149,10 @@ const last = days.length - 1;
         </div>
       </section>
 
-      <section role="tabpanel" id="view-places" aria-labelledby="tab-places" class="view">
+      <section role="tabpanel" tabindex="0" id="view-places" aria-labelledby="tab-places" class="view">
         <div class="card wide map">
           <h3><MapPinIcon size={16} aria-hidden="true" /> Visitor map</h3>
-          <div class="globe"><canvas id="globe" role="img" aria-label="A globe that turns to the countries in the list."></canvas></div>
+          <div class="globe"><canvas id="globe" role="img" aria-label="Globe, turned to United States"></canvas></div>
           <p id="place"><b>United States</b> · 984 views</p>
         </div>
         <div class="card side">
@@ -159,10 +160,12 @@ const last = days.length - 1;
           <ul class="rows flags" id="countries">
             {
               countries.map(({ name, flag, id, at, views, share }) => (
-                <li data-id={id} data-at={at.join()}>
-                  <span><img src={flags[`/node_modules/country-flag-emoji-json/dist/images/${flag}.svg`]} alt="" width="20" height="20" loading="lazy" /> <span>{name}</span></span>
-                  <b>{views} <small>{share}</small></b>
-                  <i class="meter" style={`--part:${views / countries[0].views}`} />
+                <li>
+                  <button type="button" aria-pressed="false" data-id={id} data-at={at.join()} data-name={name} data-views={views}>
+                    <span><img src={flags[`/node_modules/country-flag-emoji-json/dist/images/${flag}.svg`]} alt="" width="20" height="20" loading="lazy" /> <span>{name}</span></span>
+                    <b>{views} <small>{share}</small></b>
+                    <i class="meter" style={`--part:${views / countries[0].views}`} />
+                  </button>
                 </li>
               ))
             }
@@ -254,9 +257,10 @@ const last = days.length - 1;
       demo.classList.add('chosen');
       show(at);
     });
-    tab.addEventListener('keydown', ({ key }) => {
-      const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 }[key];
+    tab.addEventListener('keydown', (event) => {
+      const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 }[event.key];
       if (to !== undefined) {
+        event.preventDefault();
         const next = tabs[(to + tabs.length) % tabs.length];
         next.focus();
         next.click();

@@ -586,17 +586,32 @@ body:has(.hero) .top {
 }
 
 .flags li {
-  padding-inline: 0.5rem;
+  display: block;
+  padding: 0;
+}
+
+.flags button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 0.75rem;
+  width: calc(100% + 1rem);
+  padding: 0.5rem;
   margin-inline: -0.5rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
   border-radius: var(--radius-s);
   transition: background 0.3s;
 }
 
-.flags li.chosen {
+.flags button[aria-pressed='true'] {
   background: var(--mint);
 }
 
-.flags li > span {
+.flags button > span {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -1298,6 +1313,13 @@ body:has(.hero) .top {
   transition: none !important;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-play]) :is(*, *::before) {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
 @media (max-width: 75rem) {
   .tabs button {
     padding-inline: 0.75rem 0.75rem;
@@ -1382,14 +1404,10 @@ body:has(.hero) .top {
     text-align: left;
   }
 
-  .periods,
+  .periods span,
   .site > span,
   .wide :is(th, td):nth-child(3) {
     display: none;
-  }
-
-  .live {
-    margin-left: auto;
   }
 
   .view,
@@ -1437,5 +1455,16 @@ body:has(.hero) .top {
   .from {
     flex-direction: column;
     gap: 0;
+  }
+}
+
+@media (max-width: 22rem) {
+  .days li {
+    grid-template-columns: 5.5rem minmax(0, 1fr);
+    gap: 0 0.5rem;
+  }
+
+  .days small {
+    grid-column: 2;
   }
 }

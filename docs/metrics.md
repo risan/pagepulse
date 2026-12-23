@@ -81,8 +81,9 @@ Several open tabs or a shared network can mix up these estimates.
   14,000 page views. Likes, link clicks, and missing pages write rows too.
 - **Reads**: the free plan allows 5 million rows a day. A report reads the rows of its period and of the
   period before, several times. All time reads every event of the site, so it needs the most.
-  With emails on, a check every hour reads the last 28 days of each site with at least 50 views a day. This
-  alone reaches the limit at roughly 7,000 page views a day.
+  With emails on, a check every hour reads the 28 days before, for each site that had at least 50 views in the
+  last 24 hours, is at least 14 days old, and got no traffic email in the last 48 hours. With steady traffic,
+  this alone reaches the limit at roughly 7,000 page views a day.
 
 - **Data from version 1** has no visitor hash, reading time, or campaigns, and counts one like per request. The
   public counters kept their old totals.

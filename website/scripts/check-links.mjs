@@ -44,8 +44,8 @@ for (const page of ['/', '/docs/', ...guides.map((name) => `/docs/${name.replace
     bad.push(`${page} has a wrong canonical address`);
   }
 
-  if (!sitemap.includes(`<loc>${SITE}${page}</loc>`)) {
-    bad.push(`${page} is not in the sitemap`);
+  if (!sitemap.includes(`<loc>${SITE}${page}</loc><lastmod>`)) {
+    bad.push(`${page} is not in the sitemap with a date (this needs the full git history)`);
   }
 }
 

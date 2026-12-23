@@ -13,8 +13,11 @@ const datesKnown = git('rev-parse', '--is-shallow-repository') === 'false';
 /** Tells search engines when the text of a page last changed. */
 function addDate(item) {
   const path = new URL(item.url).pathname;
-  const source = GUIDES.find((guide) => guidePath(guide) === path)?.source ?? 'website/src/pages/index.astro';
-  const date = datesKnown && git('log', '-1', '--format=%cI', '--', source);
+  const guide = GUIDES.find((one) => guidePath(one) === path);
+  const sources = guide
+    ? [guide.source, 'website/src/lib/site.ts']
+    : ['website/src/pages/index.astro', 'website/src/components', 'website/src/lib'];
+  const date = datesKnown && git('log', '-1', '--format=%cI', '--', ...sources);
   return date ? { ...item, lastmod: date } : item;
 }
 
