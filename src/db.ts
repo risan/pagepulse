@@ -1,3 +1,4 @@
+import schema from '../schema.sql';
 import { DAY_MS, type ReportDates } from './report-dates';
 import type {
   Breakdown,
@@ -30,6 +31,23 @@ import {
 } from './utils';
 
 const SITE_COLUMNS = 'id, name, domain, created_at, popular';
+
+/**
+ * Creates the tables of a new install. A database that already has events is left alone: if one of its
+ * tables is missing, something is wrong. Every statement skips what exists, so two requests at the same
+ * time do no harm.
+ */
+export async function createTablesIfNew(db: D1Database): Promise<void> {
+  if (await db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'events'").first()) {
+    return;
+  }
+
+  const statements = schema
+    .replace(/^\s*--.*$/gm, '')
+    .split(';')
+    .filter((statement) => statement.trim() !== '');
+  await db.batch(statements.map((statement) => db.prepare(statement)));
+}
 
 export async function getRegisteredSites(db: D1Database): Promise<Site[]> {
   const { results } = await db

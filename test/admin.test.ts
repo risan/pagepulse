@@ -25,6 +25,48 @@ function addSite(body: unknown, origin: string | null = BASE): Request {
   return new Request(`${BASE}/dashboard/api/sites`, { method: 'POST', headers, body: JSON.stringify(body) });
 }
 
+describe('A new install with an empty database', () => {
+  beforeEach(async () => {
+    await resetDb('SELECT 1;');
+  });
+
+  const objects = async () => {
+    const { results } = await env.DB.prepare(
+      "SELECT name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name",
+    ).all();
+    return results.map(({ name, sql }) => [name, String(sql).replace(/\s+/g, ' ')]);
+  };
+
+  it('gets its tables when the owner opens the dashboard, also in two tabs at once', async () => {
+    const responses = await Promise.all([1, 2].map(() => call(get('/dashboard/api/sites'), devAccess())));
+    for (const response of responses) {
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ sites: [] });
+    }
+
+    const created = await objects();
+    await resetDb();
+    expect(created).toEqual(await objects());
+    expect(created).toHaveLength(8);
+  });
+
+  it('can add a site right after that', async () => {
+    await call(get('/dashboard/api/sites'), devAccess());
+    expect((await call(addSite({ domain: 'example.com' }), devAccess())).status).toBe(201);
+  });
+
+  it('does not change the database for anyone without Access', async () => {
+    expect((await call(get('/dashboard/api/sites'))).status).toBe(403);
+    expect(await objects()).toEqual([]);
+  });
+
+  it('leaves a damaged database alone', async () => {
+    await env.DB.prepare('CREATE TABLE events (id INTEGER)').run();
+    expect((await call(get('/dashboard/api/sites'), devAccess())).status).toBe(500);
+    expect(await objects()).toHaveLength(1);
+  });
+});
+
 describe('Cloudflare Access gate (AC1)', () => {
   beforeEach(async () => {
     await resetDb();
