@@ -9,7 +9,7 @@ export default defineConfig({
   integrations: [sitemap()],
   markdown: {
     processor: unified({ remarkPlugins: [repoDocs] }),
-    shikiConfig: { theme: 'github-light' },
+    shikiConfig: { theme: 'github-light-high-contrast' },
   },
   fonts: [
     {

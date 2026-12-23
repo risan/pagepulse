@@ -1,7 +1,7 @@
 # Pagepulse
 
 Web analytics for your own websites. It runs in your Cloudflare account, uses no cookies, and fits the
-free plan for most personal sites.
+free plan for most personal sites. **[See what it looks like](https://pagepulse.risanb.com)**.
 
 - See your visitors, top pages, traffic sources, countries, and reading time in one dashboard.
 - Add one script tag of about 2 KB to each site. One install serves many sites.
