@@ -216,6 +216,33 @@ describe('weekly email', () => {
     expect(sent[0].html).toContain('@other&zwnj;.&zwnj;example/page');
   });
 
+  it('shows every site in full while they fit', async () => {
+    const at = '2026-12-15T10:00:00Z';
+    for (let i = 0; i < 10; i += 1) {
+      const site = `s${i}.com`;
+      await env.DB.prepare('INSERT INTO sites (id, name, domain) VALUES (?1, ?1, ?1)').bind(site).run();
+      await insert(
+        ['a', 'b', 'c', 'd', 'e'].map((slug) => ({ at, site, slug, referrer: `${slug}.com`, group: 'other' })),
+      );
+    }
+
+    const { fake, sent } = mailEnv();
+    await sendDueEmails(fake, MONDAY);
+    expect(sent[0].html.match(/Page views per day/g)).toHaveLength(10);
+    expect(sent[0].html).not.toContain('More sites');
+  });
+
+  it('keeps the end of long names, which tells them apart', async () => {
+    const at = '2026-12-15T10:00:00Z';
+    await insert([
+      { at, slug: 'a'.repeat(120) + '/first' },
+      { at, slug: 'a'.repeat(120) + '/second' },
+    ]);
+    const { fake, sent } = mailEnv();
+    await sendDueEmails(fake, MONDAY);
+    expect(sent[0].text).toMatch(/- \/a+…a+\/first\/: 1\n- \/a+…a+\/second\/: 1/);
+  });
+
   it('stays small enough for Gmail with many sites and long names', async () => {
     const at = '2026-12-15T10:00:00Z';
     for (let i = 0; i < 40; i += 1) {

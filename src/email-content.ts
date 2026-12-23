@@ -163,9 +163,12 @@ function oneLine(value: string): string {
   return value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ');
 }
 
+/** Cuts the middle, because the end often tells two long names apart. */
 function shorten(value: string): string {
   const characters = [...oneLine(value.slice(0, 1000))];
-  return characters.length > 100 ? `${characters.slice(0, 99).join('')}…` : characters.join('');
+  return characters.length > 100
+    ? `${characters.slice(0, 50).join('')}…${characters.slice(-49).join('')}`
+    : characters.join('');
 }
 
 const COLORS = {
@@ -233,7 +236,7 @@ function renderButton(link: string): string {
   return `<table role="presentation" cellpadding="0" cellspacing="0" align="right"><tr><td bgcolor="${COLORS.accent}" style="border-radius:4px;background:${COLORS.accent}"><a href="${escapeHtml(link)}" style="display:inline-block;padding:4px 10px;color:#ffffff;font-size:12px;font-weight:600;line-height:16px;text-decoration:none;white-space:nowrap">Open dashboard</a></td></tr></table>`;
 }
 
-const PANEL = `margin:0 0 8px;padding:12px 14px;border:1px solid ${COLORS.line};border-radius:4px;background:#ffffff`;
+const PANEL = `margin:0 0 8px;padding:12px 14px;border:1px solid ${COLORS.line};border-radius:4px;background:#ffffff;word-break:break-word`;
 
 function renderSection({ title, domain, link, stats, intro, chart, lists }: Section): string {
   return `<div style="${PANEL}">
@@ -249,8 +252,9 @@ ${[
 </div>`;
 }
 
-/** Gmail cuts an email at about 102 KB. Sites past this size get one line each. */
-const PANEL_BYTES = 60_000;
+/** Gmail cuts an email at about 102 KB. Sites that do not fit get one line each. */
+const MAX_BYTES = 94_000;
+const SUMMARY_BYTES = 600;
 
 function siteName({ title, link }: Section): string {
   return link
@@ -301,13 +305,20 @@ function render(subject: string, heading: string, rawSections: Section[], note: 
 
   const active = sections.filter(({ stats, intro }) => stats.length > 0 || intro);
   const quiet = sections.filter((section) => !active.includes(section));
-  let bytes = 0;
-  const panels = active.map((section) => {
+  const encoder = new TextEncoder();
+  const panels: string[] = [];
+  let room = MAX_BYTES - sections.length * SUMMARY_BYTES;
+  for (const section of active) {
     const panel = renderSection(section);
-    bytes += new TextEncoder().encode(panel).length;
-    return bytes <= PANEL_BYTES ? panel : null;
-  });
-  const short = active.filter((_, index) => panels[index] === null);
+    room -= encoder.encode(panel).length;
+    if (room < 0) {
+      break;
+    }
+
+    panels.push(panel);
+  }
+
+  const short = active.slice(panels.length);
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -320,11 +331,7 @@ function render(subject: string, heading: string, rawSections: Section[], note: 
 <body style="margin:0;padding:10px;background:#f3f5f8;color:${COLORS.ink};font:14px/20px -apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
 <div style="max-width:590px;margin:0 auto">
 <div style="margin:0 2px 8px"><b>Pagepulse</b> <span style="color:${COLORS.muted}">${escapeHtml(heading)}</span></div>
-${[
-  ...panels.filter((panel) => panel !== null),
-  short.length > 0 ? renderShort(short) : '',
-  quiet.length > 0 ? renderQuiet(quiet) : '',
-]
+${[...panels, short.length > 0 ? renderShort(short) : '', quiet.length > 0 ? renderQuiet(quiet) : '']
   .filter(Boolean)
   .join('\n')}
 <div style="margin:0 2px;color:${COLORS.muted};font-size:12px;line-height:16px">${escapeHtml(note)}</div>

@@ -33,7 +33,7 @@ function zoneOffset(at: Date, timeZone: string): number {
 
 /**
  * The first moment the clock in the zone shows this time, given as if it were UTC.
- * When the clock skips this time, it is the moment of the change.
+ * When the clock skips midnight, it is the moment of the change.
  */
 function fromLocal(local: number, timeZone: string): Date {
   const before = new Date(local - zoneOffset(new Date(local - DAY_MS), timeZone));
