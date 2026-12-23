@@ -198,11 +198,10 @@ function renderStats(stats: Stat[]): string {
 /** Bars made of table cells: unlike an image, they show when a mail program blocks images. */
 function renderChart({ title, bars, axis }: Chart): string {
   const most = Math.max(...bars.map(({ views }) => views), 1);
-  // Many narrow bars have no room for a number each, so only the highest gets one.
-  const peak = bars.findIndex(({ views }) => views === most);
-  const cells = bars.map(({ name, views }, index) => {
+  const cells = bars.map(({ name, views }) => {
     const height = views === 0 ? 1 : Math.max(2, Math.round((views / most) * CHART_HEIGHT));
-    const label = bars.length <= 7 || index === peak ? number.format(views) : '';
+    // Many narrow bars have no room for numbers.
+    const label = bars.length <= 7 ? number.format(views) : '';
     const color = views === 0 ? COLORS.line : COLORS.bar;
     return `<td valign="bottom" title="${escapeHtml(name)}: ${number.format(views)}" style="width:${(100 / bars.length).toFixed(2)}%;padding:0 ${bars.length <= 7 ? 3 : 1}px;text-align:center;font-size:11px;line-height:15px">${label}<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td height="${height}" bgcolor="${color}" style="height:${height}px;background:${color};font-size:0;line-height:0">&nbsp;</td></tr></table></td>`;
   });
@@ -310,7 +309,7 @@ function render(subject: string, heading: string, rawSections: Section[], note: 
   let room = MAX_BYTES - sections.length * SUMMARY_BYTES;
   for (const section of active) {
     const panel = renderSection(section);
-    room -= encoder.encode(panel).length;
+    room += SUMMARY_BYTES - encoder.encode(panel).length;
     if (room < 0) {
       break;
     }
