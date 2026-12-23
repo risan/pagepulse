@@ -35,7 +35,7 @@ npx wrangler d1 execute cf-analytics --remote --file=migrations/0005_notificatio
 ```
 
 If a run fails with "duplicate column name", a part of that file is already there. Run the lines for the
-missing columns one by one, then all lines that start with `CREATE` or `DROP`. Those are safe to repeat.
+missing columns one by one, then all `CREATE` and `DROP` statements, each up to its `;`. Those are safe to repeat.
 
 After you remove a site in the dashboard, do not go back to a version without `0004_sites.sql`. It would
 start counting that site again.
