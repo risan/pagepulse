@@ -54,8 +54,8 @@ Find broken links: use this tag on your 404 page, in place of the normal one:
 <script defer src="https://stats.example.com/script.js" data-site="example.com" data-auto="false" data-missing></script>
 ```
 
-The dashboard then lists each missing address, with the page or website that links to it. These visits
-do not count as page views.
+The dashboard then lists the most used broken links: the missing address, and the page or website that
+people came from, if the browser tells. These visits do not count as page views.
 
 ## Campaigns
 

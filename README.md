@@ -1,7 +1,7 @@
 # Pagepulse
 
 Web analytics for your own websites. It runs in your Cloudflare account, uses no cookies, and fits the
-free plan for most personal sites.
+free plan for most personal sites. **[See what it looks like](https://pagepulse.risanb.com)**.
 
 - See your visitors, top pages, traffic sources, countries, and reading time in one dashboard.
 - Add one script tag of about 2 KB to each site. One install serves many sites.
@@ -140,9 +140,8 @@ You get a report every Monday, and a message when a site suddenly has much more 
 
 Nothing, for most personal sites. Cloudflare's free plan allows
 [100,000 written and 5 million read database rows a day](https://developers.cloudflare.com/d1/platform/pricing/).
-One page view writes about 7 rows, so the plan covers roughly 14,000 page views a day, for all your sites
-together. Reports read rows: large sites and long periods need more. Above the limits you need the paid
-Workers plan.
+How many page views fit depends on how often you open reports, and on emails:
+[see the limits](./docs/metrics.md#limits). Above them you need the paid Workers plan.
 
 ## Privacy
 

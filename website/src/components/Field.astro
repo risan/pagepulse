@@ -1,0 +1,106 @@
+---
+/** A quiet field of ticks. When a visit pulses through it, the ticks rise like the bars of a chart. */
+---
+
+<canvas class="field" aria-hidden="true"></canvas>
+
+<script>
+  import { moving, onMotion, onView } from '../lib/motion';
+
+  const GAP = 24;
+  const SPEED = 190;
+  const LIFE = 4.2;
+  const COLORS = ['#8f82f5', '#f28bae', '#58c096', '#e9b93c', '#62aee8'];
+
+  document.querySelectorAll<HTMLCanvasElement>('.field').forEach((canvas) => {
+    const draw = canvas.getContext('2d')!;
+    const pulses: { x: number; y: number; start: number; color: string; strength: number }[] = [];
+    let width = 0;
+    let height = 0;
+    let visible = false;
+    let frame = 0;
+    let count = 0;
+
+    function paint(now: number) {
+      draw.clearRect(0, 0, width, height);
+      for (let x = GAP / 2; x < width; x += GAP) {
+        for (let y = GAP / 2; y < height; y += GAP) {
+          let rise = 0;
+          let color = '';
+          for (const pulse of pulses) {
+            const age = (now - pulse.start) / 1000;
+            const off = Math.hypot(x - pulse.x, y - pulse.y) - age * SPEED;
+            const here = Math.abs(off) < 90 ? Math.cos((off / 90) * (Math.PI / 2)) ** 2 * (1 - age / LIFE) * pulse.strength : 0;
+            if (here > rise) {
+              rise = here;
+              color = pulse.color;
+            }
+          }
+
+          const tall = 2.5 + rise * 13;
+          draw.globalAlpha = 0.17 + rise * 0.5;
+          draw.fillStyle = rise > 0.02 ? color : '#5b4bc4';
+          draw.beginPath();
+          draw.roundRect(x - 1.25, y + 4 - tall, 2.5, tall, 1.25);
+          draw.fill();
+        }
+      }
+    }
+
+    function loop(now: number) {
+      while (pulses.length && now - pulses[0].start > LIFE * 1000) {
+        pulses.shift();
+      }
+
+      paint(now);
+      frame = visible && moving() && pulses.length ? requestAnimationFrame(loop) : 0;
+    }
+
+    function pulse(x: number, y: number, strength = 1) {
+      if (!visible || !moving() || pulses.length > 5) {
+        return;
+      }
+
+      count += 1;
+      pulses.push({ x, y, start: performance.now(), color: COLORS[count % COLORS.length], strength });
+      frame ||= requestAnimationFrame(loop);
+    }
+
+    new ResizeObserver(() => {
+      const scale = Math.min(devicePixelRatio, 2);
+      ({ clientWidth: width, clientHeight: height } = canvas);
+      canvas.width = width * scale;
+      canvas.height = height * scale;
+      draw.setTransform(scale, 0, 0, scale, 0, 0);
+      paint(performance.now());
+    }).observe(canvas);
+
+    onView(
+      canvas,
+      (now) => {
+        visible = now;
+      },
+      0,
+    );
+    onMotion((on) => {
+      if (!on) {
+        pulses.length = 0;
+        paint(0);
+      }
+    });
+    setInterval(() => pulse(Math.random() * width, Math.random() * height), 3400);
+
+    // A new visitor in the demo, or a click on the background.
+    canvas.parentElement!.addEventListener('visit', (event) => {
+      const from = (event.target as Element).getBoundingClientRect();
+      const box = canvas.getBoundingClientRect();
+      pulse(from.left - box.left, from.top - box.top);
+    });
+    canvas.parentElement!.addEventListener('click', (event) => {
+      if (!(event.target as Element).closest('a, button, .window')) {
+        const box = canvas.getBoundingClientRect();
+        pulse(event.clientX - box.left, event.clientY - box.top, 1.2);
+      }
+    });
+  });
+</script>

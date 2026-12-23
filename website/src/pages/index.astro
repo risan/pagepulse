@@ -1,0 +1,364 @@
+---
+import { Code } from 'astro:components';
+import { BellRingIcon, BookOpenIcon, CalendarDaysIcon, ChartNoAxesColumnIcon, EyeIcon, HeartIcon, LockKeyholeIcon, ServerIcon } from '@lucide/astro';
+import '../styles/home.css';
+import Copy from '../components/Copy.astro';
+import Days from '../components/Days.astro';
+import Demo from '../components/Demo.astro';
+import Field from '../components/Field.astro';
+import Reader from '../components/Reader.astro';
+import Page from '../layouts/Page.astro';
+import { alert, hours, week, weekly } from '../lib/demo';
+import { REPO } from '../lib/site';
+
+const title = 'Pagepulse: free, cookieless web analytics on Cloudflare';
+const description =
+  'See how many people visit your website, what they read, and where they come from. Open source, no cookies, and a database in your own Cloudflare account.';
+
+const everything = [
+  {
+    name: 'Reports',
+    icon: ChartNoAxesColumnIcon,
+    color: 'lavender',
+    items: [
+      ['Live visitors', 'how many people came in the last 5 minutes'],
+      ['Periods', '24 hours to 12 months, all time, or your own dates'],
+      ['Filters', 'by page, source, country, city, device, browser, and system'],
+      ['Insights', 'short sentences about what changed'],
+      ['Chart notes', 'to mark a release or a newsletter'],
+      ['Export', 'charts and most lists as CSV'],
+    ],
+  },
+  {
+    name: 'Reading',
+    icon: BookOpenIcon,
+    color: 'pink',
+    items: [
+      ['Time on page', 'only while the page is visible'],
+      ['Scroll depth', 'how far people get'],
+      ['Reading completion', 'which pages people finish'],
+      ['Page transitions', 'which page they open next'],
+      ['Exit pages', 'where visits end'],
+      ['Outbound links', 'which websites they go to'],
+    ],
+  },
+  {
+    name: 'On your pages',
+    icon: HeartIcon,
+    color: 'butter',
+    items: [
+      ['View counts', 'one per visitor, page, and day (UTC)'],
+      ['Likes', 'a like button without accounts'],
+      ['Popular posts', 'a public list, if you switch it on'],
+      ['Campaigns', 'visits from links with UTM tags'],
+      ['Missing pages', 'broken links, once you mark your 404 page'],
+      ['Single-page apps', 'pages count without a reload, too'],
+    ],
+  },
+  {
+    name: 'Running it',
+    icon: ServerIcon,
+    color: 'mint',
+    items: [
+      ['Many sites', 'in one install and one dashboard'],
+      ['Emails', 'every Monday, and when traffic jumps'],
+      ['Your own login', 'with Cloudflare Access'],
+      ['Your own visits', 'left out in each browser where you open a special link'],
+      ['Bots', 'known ones do not count as page views'],
+      ['Request limits', 'they slow down fake views and likes'],
+    ],
+  },
+];
+
+const create = `git clone https://github.com/risan/pagepulse.git
+cd pagepulse
+npm ci
+npx wrangler login
+npx wrangler d1 create cf-analytics`;
+
+const deploy = `npm run db:init:remote
+npm run deploy`;
+
+const tag = `<script
+  defer
+  src="https://stats.example.com/script.js"
+  data-site="example.com"
+></script>`;
+
+const data = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    { '@type': 'WebSite', name: 'Pagepulse', url: Astro.site, description, inLanguage: 'en' },
+    {
+      '@type': 'SoftwareApplication',
+      name: 'Pagepulse',
+      description,
+      url: Astro.site,
+      image: new URL('/og.png', Astro.site),
+      applicationCategory: 'BusinessApplication',
+      operatingSystem: 'Cloudflare Workers',
+      license: 'https://opensource.org/license/mit',
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      author: { '@type': 'Person', name: 'Risan Bagja', url: 'https://risanb.com' },
+    },
+  ],
+};
+---
+
+<Page title={title} description={description} data={data}>
+  <section class="hero">
+    <Field />
+    <div class="wrap">
+      <div class="words">
+        <h1>Simple analytics for your website</h1>
+        <div>
+          <p>
+            See how many people visit, what they read, and where they come from. Pagepulse is free and open source. It runs in your
+            own Cloudflare account, without cookies.
+          </p>
+          <p class="actions">
+            <a class="button" href="#setup">Set it up</a>
+            <a class="button quiet" href={REPO}>View the code</a>
+          </p>
+        </div>
+      </div>
+      <Demo />
+    </div>
+  </section>
+
+  <section class="band" id="features">
+    <div class="wrap">
+      <div class="head">
+        <h2>See how people read</h2>
+        <p>A page view is only the start. See what people do after the page opens.</p>
+      </div>
+      <Reader />
+    </div>
+  </section>
+
+  <section class="band butter">
+    <div class="wrap">
+      <div class="head">
+        <h2>Close the dashboard. It writes to you.</h2>
+        <p>Switch on two short emails, and you do not have to look every day.</p>
+      </div>
+      <div class="mails" data-nosnippet>
+        <article>
+          <h3><CalendarDaysIcon size={22} fill="var(--butter-2)" aria-hidden="true" /> Every Monday, your week</h3>
+          <div class="mail">
+            <p class="from"><b>Weekly report: {weekly[0].total} views, Dec 14 – Dec 20</b><span>Mon 08:00</span></p>
+            <dl>
+              {weekly.map(({ name, total, change }) => <div><dt>{name}</dt><dd>{total} <small class="good">{change}</small></dd></div>)}
+            </dl>
+            <ul class="bars" aria-label="Page views per day">
+              {week.map(({ day, views }, at) => <li style={`--part:${views / Math.max(...week.map((one) => one.views))};--at:${at}`}><b>{views}</b><i /><span>{day}</span></li>)}
+            </ul>
+          </div>
+        </article>
+        <article>
+          <h3><BellRingIcon size={22} fill="var(--pink-2)" aria-hidden="true" /> Any day, when a crowd arrives</h3>
+          <div class="mail alert">
+            <p class="from"><b>example.com: {alert.total} views in 24 hours</b><span>Mon 14:00</span></p>
+            <p>{alert.total} page views in 24 hours. A usual day has {alert.usual}. The busiest hour started at 13:00, with {alert.most} page views.</p>
+            <ul class="bars many" aria-label="Page views per hour, with the most at 13:00">
+              {hours.map((views, at) => <li style={`--part:${views / alert.most};--at:${at}`}><i /></li>)}
+            </ul>
+            <p class="axis" aria-hidden="true"><span>14:00</span><span>20:00</span><span>02:00</span><span>08:00</span></p>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap two">
+      <div>
+        <h2>Let your readers see it too</h2>
+        <p>
+          The same small script can show a view counter and a like button on your pages. Your readers need no account.
+        </p>
+        <p>You can also show a list of your most popular posts.</p>
+        <p><a href="/docs/tracking/#show-views-and-likes">See the code for views and likes</a></p>
+      </div>
+      <div class="post" data-nosnippet>
+        <p class="address" aria-hidden="true">example.com/posts/sqlite-is-enough/</p>
+        <div>
+          <p class="title">SQLite is enough</p>
+          <p class="lines" aria-hidden="true"><i></i><i></i><i></i></p>
+          <p class="counters">
+            <span><EyeIcon size={20} aria-hidden="true" /> <b>1,204</b> views</span>
+            <button type="button" id="like" disabled><HeartIcon size={20} aria-hidden="true" /> <b id="likes">38</b> likes</button>
+            <small id="like-note">Try the button. This demo sends nothing.</small>
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band mint" id="privacy">
+    <div class="wrap">
+      <div class="two">
+        <div>
+          <h2><span>It counts people.</span> <span>It does not follow them.</span></h2>
+          <p>
+            Each visitor gets a new code every day. The first visit of the next day deletes the key that made the old codes. So
+            you see how many people came each day, but not who came back.
+          </p>
+          <p><a href="/docs/metrics/">Read how each number is counted</a></p>
+        </div>
+        <Days />
+      </div>
+      <div class="ledger">
+        <div>
+          <h3>Stored in your own database</h3>
+          <ul>
+            <li>The page, the time, and where the visitor came from</li>
+            <li>Country, city, browser, system, and type of device</li>
+            <li>Time on the page, scroll depth, likes, and clicks to other websites</li>
+            <li>The visitor’s code for that day</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Not stored</h3>
+          <ul class="not">
+            <li>Cookies, or a visitor ID in the browser</li>
+            <li>The visitor’s IP address and full browser name</li>
+            <li>The part of an address after “?”, except campaign tags</li>
+            <li>A profile that follows someone from day to day</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap">
+      <h2>All features</h2>
+      <div class="columns">
+        {
+          everything.map(({ name, icon: Icon, color, items }) => (
+            <div style={`--tint:var(--${color});--strong:var(--${color}-2)`}>
+              <h3>
+                <Icon size={20} fill="var(--strong)" aria-hidden="true" /> {name}
+              </h3>
+              <ul>
+                {items.map(([item, detail]) => (
+                  <li>
+                    <b>{item}</b> {detail}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <section class="band sky" id="setup">
+    <Field />
+    <div class="wrap">
+      <div class="head">
+        <h2>Set it up in four steps</h2>
+        <p>You need Node.js, Git, and a free Cloudflare account with a domain. <a href="/docs/">The full guide</a> explains every step.</p>
+      </div>
+      <ol class="steps">
+        <li>
+          <h3>Create the database</h3>
+          <p>Get the code, sign in to Cloudflare, and create a database.</p>
+          <div class="codes"><Code code={create} lang="bash" theme="github-light-high-contrast" /></div>
+        </li>
+        <li>
+          <h3>Deploy</h3>
+          <p>
+            In <code>wrangler.jsonc</code>, put the printed <code>database_id</code> under <code>d1_databases</code>, and replace
+            the <code>previews</code> block with <code>"previews": {'{}'}</code>. Then run:
+          </p>
+          <div class="codes"><Code code={deploy} lang="bash" theme="github-light-high-contrast" /></div>
+        </li>
+        <li>
+          <h3>Give it an address and a login</h3>
+          <p>
+            In Cloudflare, give Pagepulse an address, such as <code>stats.example.com</code>. Then put a Cloudflare Access login on
+            the path <code>dashboard</code> only, and allow only your email address. This login is free for up to 50 people.
+          </p>
+          <p class="lock"><LockKeyholeIcon size={18} fill="var(--sky-2)" aria-hidden="true" /> <span>stats.example.com/dashboard</span> <small>Only you can open it</small></p>
+        </li>
+        <li>
+          <h3>Add your website</h3>
+          <p>Add your site in the dashboard, and copy its script tag into the <code>&lt;head&gt;</code> of your pages.</p>
+          <div class="codes"><Code code={tag} lang="html" theme="github-light-high-contrast" /></div>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap questions">
+      <h2>Questions</h2>
+      <div>
+        <details>
+          <summary>What does it cost?</summary>
+          <p>
+            Pagepulse is free, and Cloudflare’s free plan is enough for most personal websites. Large websites need the paid
+            Workers plan of Cloudflare. <a href="/docs/metrics/#limits">See the limits</a>.
+          </p>
+        </details>
+        <details>
+          <summary>Does my website have to run on Cloudflare?</summary>
+          <p>
+            No. Only Pagepulse runs there, and it needs a domain in your Cloudflare account. The websites that you measure can be
+            anywhere.
+          </p>
+        </details>
+        <details>
+          <summary>Do I need a cookie banner?</summary>
+          <p>
+            That depends on your country, so check your rules. Pagepulse sets no cookies and saves no visitor ID in the browser.
+            The guide lists <a href="/docs/metrics/#what-is-stored">what is stored for each view</a>.
+          </p>
+        </details>
+        <details>
+          <summary>Will it slow down my site?</summary>
+          <p>
+            The script is about 2 KB, and the browser loads it in the background. A normal visit sends two small requests: one at the
+            start and one at the end.
+          </p>
+        </details>
+        <details>
+          <summary>What can’t Pagepulse do?</summary>
+          <p>
+            Pagepulse does not recognize people who come back on another day. It has no funnels, no ad reports, and no import from
+            other tools. If you need those, choose a larger product.
+          </p>
+        </details>
+      </div>
+    </div>
+  </section>
+</Page>
+
+<Copy />
+
+<script>
+  import { onView } from '../lib/motion';
+
+  document.querySelectorAll('.mail').forEach((mail) => onView(mail, (now) => now && mail.classList.add('seen'), 0.5));
+
+  const button = document.querySelector<HTMLButtonElement>('#like')!;
+  const count = document.querySelector('#likes')!;
+  const note = document.querySelector('#like-note')!;
+  let likes = 0;
+
+  button.disabled = false;
+  button.addEventListener('click', () => {
+    // The real counter accepts 10 likes a day from each visitor, too.
+    likes = Math.min(likes + 1, 10);
+    button.classList.remove('beat');
+    void button.offsetWidth;
+    button.classList.add('liked', 'beat');
+    count.textContent = String(38 + likes);
+    if (likes === 10) {
+      note.textContent = 'Thank you! One reader can give 10 likes a day.';
+    }
+  });
+</script>

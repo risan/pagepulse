@@ -1,0 +1,76 @@
+---
+import { Font } from 'astro:assets';
+import '../styles/site.css';
+import { REPO } from '../lib/site';
+
+interface Props {
+  title: string;
+  description: string;
+  data?: object;
+  hidden?: boolean;
+}
+
+const { title, description, data, hidden = false } = Astro.props;
+const url = new URL(Astro.url.pathname, Astro.site).href;
+const image = new URL('/og.png', Astro.site).href;
+const inDocs = Astro.url.pathname.startsWith('/docs/');
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="robots" content={hidden ? 'noindex' : 'max-image-preview:large'} />
+    {!hidden && <link rel="canonical" href={url} />}
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="sitemap" href="/sitemap-index.xml" />
+    <meta name="theme-color" content="#e7e3ff" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:site_name" content="Pagepulse" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={url} />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Pagepulse: simple analytics for your website, above a small dashboard." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <Font cssVariable="--font-title" preload />
+    <Font cssVariable="--font-text" preload />
+    <Font cssVariable="--font-code" />
+    {data && <script is:inline type="application/ld+json" set:html={JSON.stringify(data).replace(/</g, '\\u003c')} />}
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28" />Pagepulse</a>
+        <nav aria-label="Main">
+          <a href="/#features">Features</a>
+          <a href="/#privacy">Privacy</a>
+          <a href="/#setup">Setup</a>
+          <a href="/docs/" aria-current={inDocs ? 'true' : undefined}>Docs</a>
+          <a href={REPO}>GitHub</a>
+        </nav>
+      </div>
+    </header>
+    <main id="main" tabindex="-1"><slot /></main>
+    <footer class="bottom">
+      <div class="wrap">
+        <p>Pagepulse is open source under the MIT license. Made by <a href="https://risanb.com">Risan Bagja</a>.</p>
+        <p class="credits">
+          The demo shows made-up data. Map: <a href="https://www.naturalearthdata.com">Natural Earth</a>. Flags:{' '}
+          <a href="https://openmoji.org">OpenMoji</a>, CC BY-SA 4.0.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

@@ -1,7 +1,7 @@
 # Upgrading
 
-1. Get the new code, and keep your own values in `wrangler.jsonc`: the Worker's `name`, the `database_id`, and
-   `vars`.
+1. Get the new code, and keep your own values in `wrangler.jsonc`: the Worker's `name`, the `database_id`,
+   `previews`, and `vars`.
 2. Run `npm ci`.
 3. Change the database, if the new version needs it. Do this **before** you deploy, and before you push if
    Cloudflare deploys your pushes.

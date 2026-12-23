@@ -45,13 +45,13 @@ stay, but a page that you left out before is no longer left out. The search box 
   medium, and campaign.
 - **Reading completion** → **Below average**: pages among the ten busiest, with at least 20 measured views,
   that people finish less often than the average of the report.
-- **Missing pages**: addresses that showed your 404 page, and who links to them.
+- **Missing pages**: the most used links to your 404 page, by address and where people came from, if known.
 - **Visitor map**: drag to turn the globe, and use **+** and **−** to zoom. Point at a country or city in
   the lists to fly there. City positions are approximate.
 
 ## Export
 
-Choose **View data** on a chart or list to see its rows, then **Download CSV**. The file has all matching
+Where a chart or list has **View data**, choose it to see the rows, then **Download CSV**. The file has all matching
 rows in the order that you see. It holds totals only, never single visits.
 
 Lists hold at most 50 pages, 20 websites, and 10 campaigns. A search or export of a list
