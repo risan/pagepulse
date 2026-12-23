@@ -1,5 +1,12 @@
 import { EFFECTIVE_SOURCE_GROUP_SQL, rankedSources } from './db';
-import { spikeEmail, weeklyEmail, type EmailContent, type SiteWeek, type Spike, type WeekTotals } from './email-content';
+import {
+  spikeEmail,
+  weeklyEmail,
+  type EmailContent,
+  type SiteWeek,
+  type Spike,
+  type WeekTotals,
+} from './email-content';
 import { daysBefore, dueWeek, type ReportWeek } from './email-dates';
 import { DAY_MS, HOUR_MS } from './report-dates';
 import type { Env, SourceGroup, TopPage } from './types';
@@ -133,7 +140,9 @@ async function sendOnce(
     if (!sent) {
       // When this fails too, the claim ends by itself after 30 minutes.
       await job.db
-        .prepare('UPDATE notifications SET claim = NULL, claimed_at = NULL WHERE site = ?1 AND kind = ?2 AND claim = ?3')
+        .prepare(
+          'UPDATE notifications SET claim = NULL, claimed_at = NULL WHERE site = ?1 AND kind = ?2 AND claim = ?3',
+        )
         .bind(notification.site, notification.kind, claim)
         .run()
         .catch(() => {});

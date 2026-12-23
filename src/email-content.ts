@@ -133,18 +133,27 @@ function visitorStat(current: WeekTotals, previous: WeekTotals): Stat {
     : { label, value: number.format(current.visitors) };
 }
 
+/** Old rows can hold any text as a path, such as "@other.example", which would change the website of the link. */
+function pageLink(domain: string, path: string): string | undefined {
+  return path.startsWith('/') && path.length <= 256 ? `https://${domain}${path}` : undefined;
+}
+
 function topLists(domain: string, pages: TopPage[], topSources: TopSource[]): Section['lists'] {
   // "Reddit" can be a link on Reddit and also the name of a campaign.
   const sources = topSources.map(({ name, channel, views }) => ({
-    name: topSources.filter((source) => source.name === name).length > 1 ? `${name} (${CHANNEL_LABELS[channel]})` : name,
+    name:
+      topSources.filter((source) => source.name === name).length > 1 ? `${name} (${CHANNEL_LABELS[channel]})` : name,
     views,
   }));
   return [
-    { title: 'Top pages', rows: pages.map(({ path, views }) => ({
+    {
+      title: 'Top pages',
+      rows: pages.map(({ path, views }) => ({
         name: path === '/' ? 'Home page' : path,
         views,
-        href: `https://${domain}${path}`,
-      })) },
+        href: pageLink(domain, path),
+      })),
+    },
     { title: 'Top sources', rows: sources },
   ].filter((list) => list.rows.length > 0);
 }
@@ -154,7 +163,20 @@ function oneLine(value: string): string {
   return value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ');
 }
 
-const COLORS = { ink: '#132238', muted: '#56657a', line: '#dce2eb', accent: '#5856aa', bar: '#7f9fcc', up: '#08734d', down: '#b42828' };
+function shorten(value: string): string {
+  const characters = [...oneLine(value.slice(0, 1000))];
+  return characters.length > 100 ? `${characters.slice(0, 99).join('')}…` : characters.join('');
+}
+
+const COLORS = {
+  ink: '#132238',
+  muted: '#56657a',
+  line: '#dce2eb',
+  accent: '#5856aa',
+  bar: '#7f9fcc',
+  up: '#08734d',
+  down: '#b42828',
+};
 const CHART_HEIGHT = 44;
 
 /** Mail programs turn names such as "news.example.com" into links. The invisible character stops that. */
@@ -165,7 +187,7 @@ function plainName(name: string): string {
 function renderStats(stats: Stat[]): string {
   const cells = stats.map(({ label, value, note, tone }) => {
     const color = tone ? COLORS[tone] : COLORS.muted;
-    return `<td style="padding:0 20px 0 0;white-space:nowrap"><span style="color:${COLORS.muted};font-size:12px">${escapeHtml(label)}</span><br><b style="font-size:19px;line-height:24px">${escapeHtml(value)}</b>${note ? ` <span style="color:${color};font-size:12px">${escapeHtml(note)}</span>` : ''}</td>`;
+    return `<td valign="top" style="padding:0 16px 0 0"><span style="color:${COLORS.muted};font-size:12px">${escapeHtml(label)}</span><br><b style="font-size:19px;line-height:24px;white-space:nowrap">${escapeHtml(value)}</b>${note ? ` <span style="color:${color};font-size:12px;white-space:nowrap">${escapeHtml(note)}</span>` : ''}</td>`;
   });
   return `<table role="presentation" cellpadding="0" cellspacing="0"><tr>${cells.join('')}</tr></table>`;
 }
@@ -215,7 +237,7 @@ const PANEL = `margin:0 0 8px;padding:12px 14px;border:1px solid ${COLORS.line};
 
 function renderSection({ title, domain, link, stats, intro, chart, lists }: Section): string {
   return `<div style="${PANEL}">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 8px"><tr><td><b style="font-size:15px">${escapeHtml(title)}</b>${title.includes(domain) ? '' : ` <span style="color:${COLORS.muted};font-size:12px">${plainName(domain)}</span>`}</td>${link ? `<td valign="top" style="padding:0 0 0 12px">${renderButton(link)}</td>` : ''}</tr></table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 8px"><tr><td style="word-break:break-word"><b style="font-size:15px">${escapeHtml(title)}</b>${title.includes(domain) ? '' : ` <span style="color:${COLORS.muted};font-size:12px">${plainName(domain)}</span>`}</td>${link ? `<td valign="top" style="padding:0 0 0 12px">${renderButton(link)}</td>` : ''}</tr></table>
 ${[
   intro ? `<div>${escapeHtml(intro)}</div>` : '',
   stats.length > 0 ? renderStats(stats) : '',
@@ -227,23 +249,32 @@ ${[
 </div>`;
 }
 
+/** Gmail cuts an email at about 102 KB. Sites past this size get one line each. */
+const PANEL_BYTES = 60_000;
+
+function siteName({ title, link }: Section): string {
+  return link
+    ? `<a href="${escapeHtml(link)}" style="color:${COLORS.accent};text-decoration:none">${escapeHtml(title)}</a>`
+    : escapeHtml(title);
+}
+
+function renderShort(sections: Section[]): string {
+  const rows = sections.map((section) => `<div>${siteName(section)}: ${escapeHtml(section.lines.join(', '))}</div>`);
+  return `<div style="${PANEL};font-size:13px"><b>More sites</b>${rows.join('\n')}</div>`;
+}
+
 /** Sites without traffic need no panel each. */
 function renderQuiet(sections: Section[]): string {
-  const names = sections.map(({ title, link }) =>
-    link
-      ? `<a href="${escapeHtml(link)}" style="color:${COLORS.accent};text-decoration:none">${escapeHtml(title)}</a>`
-      : escapeHtml(title),
-  );
-  return `<div style="${PANEL};font-size:13px"><b>No views or likes, as in the week before:</b> ${names.join(', ')}</div>`;
+  return `<div style="${PANEL};font-size:13px"><b>No views or likes, as in the week before:</b> ${sections.map(siteName).join(', ')}</div>`;
 }
 
 function render(subject: string, heading: string, rawSections: Section[], note: string): EmailContent {
   const sections = rawSections.map((section) => ({
     ...section,
-    title: oneLine(section.title),
+    title: shorten(section.title),
     lists: section.lists.map((list) => ({
       ...list,
-      rows: list.rows.map((row) => ({ ...row, name: oneLine(row.name) })),
+      rows: list.rows.map((row) => ({ ...row, name: shorten(row.name) })),
     })),
   }));
   const text = [
@@ -252,7 +283,10 @@ function render(subject: string, heading: string, rawSections: Section[], note: 
         section.title,
         ...section.lines,
         ...(section.chart && section.chart.bars.length <= 7
-          ? ['', `${section.chart.title}: ${section.chart.bars.map(({ name, views }) => `${name} ${number.format(views)}`).join(', ')}`]
+          ? [
+              '',
+              `${section.chart.title}: ${section.chart.bars.map(({ name, views }) => `${name} ${number.format(views)}`).join(', ')}`,
+            ]
           : []),
         ...section.lists.flatMap((list) => [
           '',
@@ -267,6 +301,13 @@ function render(subject: string, heading: string, rawSections: Section[], note: 
 
   const active = sections.filter(({ stats, intro }) => stats.length > 0 || intro);
   const quiet = sections.filter((section) => !active.includes(section));
+  let bytes = 0;
+  const panels = active.map((section) => {
+    const panel = renderSection(section);
+    bytes += new TextEncoder().encode(panel).length;
+    return bytes <= PANEL_BYTES ? panel : null;
+  });
+  const short = active.filter((_, index) => panels[index] === null);
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -279,7 +320,13 @@ function render(subject: string, heading: string, rawSections: Section[], note: 
 <body style="margin:0;padding:10px;background:#f3f5f8;color:${COLORS.ink};font:14px/20px -apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
 <div style="max-width:590px;margin:0 auto">
 <div style="margin:0 2px 8px"><b>Pagepulse</b> <span style="color:${COLORS.muted}">${escapeHtml(heading)}</span></div>
-${[...active.map(renderSection), ...(quiet.length > 0 ? [renderQuiet(quiet)] : [])].join('\n')}
+${[
+  ...panels.filter((panel) => panel !== null),
+  short.length > 0 ? renderShort(short) : '',
+  quiet.length > 0 ? renderQuiet(quiet) : '',
+]
+  .filter(Boolean)
+  .join('\n')}
 <div style="margin:0 2px;color:${COLORS.muted};font-size:12px;line-height:16px">${escapeHtml(note)}</div>
 </div>
 </body>
@@ -296,7 +343,9 @@ export function weeklyEmail(week: ReportWeek, sites: SiteWeek[], timeZone: strin
   const sections = sites.map(({ current, previous, days, ...site }): Section => {
     const quiet = [current, previous].every(({ views, likes }) => views === 0 && likes === 0);
     return {
-      title: sites.some(({ id, name }) => id !== site.id && name === site.name) ? `${site.name} (${site.domain})` : site.name || site.domain,
+      title: sites.some(({ id, name }) => id !== site.id && name === site.name)
+        ? `${site.name} (${site.domain})`
+        : site.name || site.domain,
       domain: site.domain,
       link: reportLink(dashboard, { site: site.id, period: 'custom', from: week.first, to: week.last }),
       lines: quiet
@@ -315,7 +364,11 @@ export function weeklyEmail(week: ReportWeek, sites: SiteWeek[], timeZone: strin
           ],
       chart:
         current.views > 0
-          ? { title: 'Page views per day', bars: days.map((views, day) => ({ name: WEEKDAYS[day], views })), axis: WEEKDAYS }
+          ? {
+              title: 'Page views per day',
+              bars: days.map((views, day) => ({ name: WEEKDAYS[day], views })),
+              axis: WEEKDAYS,
+            }
           : undefined,
       lists: topLists(site.domain, site.pages, site.sources),
     };
@@ -331,8 +384,16 @@ export function weeklyEmail(week: ReportWeek, sites: SiteWeek[], timeZone: strin
 
 export function spikeEmail(spike: Spike, end: Date, timeZone: string, dashboard?: string): EmailContent {
   const usual = Number.isInteger(spike.usual) ? number.format(spike.usual) : spike.usual.toFixed(1);
-  const summary = `${count(spike.views, 'page view')} in 24 hours. A usual day has ${usual}.`;
   const start = end.getTime() - DAY_MS;
+  const hours = spike.hours.map((views, hour) => ({
+    name: localClock(new Date(start + hour * HOUR_MS), timeZone),
+    views,
+  }));
+  const busiest = hours.reduce((most, hour) => (hour.views > most.views ? hour : most));
+  const lines = [
+    `${count(spike.views, 'page view')} in 24 hours. A usual day has ${usual}.`,
+    `The busiest hour started at ${busiest.name}, with ${count(busiest.views, 'page view')}.`,
+  ];
   return render(
     `${spike.domain}: ${count(spike.views, 'view')} in 24 hours`,
     'Much more traffic than usual',
@@ -341,13 +402,13 @@ export function spikeEmail(spike: Spike, end: Date, timeZone: string, dashboard?
         title: spike.name || spike.domain,
         domain: spike.domain,
         link: reportLink(dashboard, { site: spike.id, period: '24h' }),
-        lines: [summary],
-        intro: summary,
+        lines,
+        intro: lines.join(' '),
         stats: [],
         chart: {
           title: 'Page views per hour',
-          bars: spike.hours.map((views, hour) => ({ name: localClock(new Date(start + hour * HOUR_MS), timeZone), views })),
-          axis: [0, 6, 12, 18].map((hour) => localClock(new Date(start + hour * HOUR_MS), timeZone)),
+          bars: hours,
+          axis: [0, 6, 12, 18].map((hour) => hours[hour].name),
         },
         lists: topLists(spike.domain, spike.pages, spike.sources),
       },

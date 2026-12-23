@@ -2,11 +2,23 @@ import { DAY_MS, HOUR_MS } from './report-dates';
 
 const SEND_HOUR = 8;
 
+const formats = new Map<string, Intl.DateTimeFormat>();
+
+/** Building a format takes far longer than using it, and one run needs hundreds of times. */
+function dateFormat(timeZone: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = timeZone + Object.keys(options).join();
+  let format = formats.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', ...options });
+    formats.set(key, format);
+  }
+
+  return format;
+}
+
 /** How far the zone's clock is ahead of UTC at that moment. */
 function zoneOffset(at: Date, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hourCycle: 'h23',
+  const parts = dateFormat(timeZone, {
     year: 'numeric',
     month: 'numeric',
     day: 'numeric',
@@ -19,11 +31,15 @@ function zoneOffset(at: Date, timeZone: string): number {
   return local - Math.floor(at.getTime() / 1000) * 1000;
 }
 
-/** The moment the clock in the zone shows this time, given as if it were UTC. */
+/**
+ * The first moment the clock in the zone shows this time, given as if it were UTC.
+ * When the clock skips this time, it is the moment of the change.
+ */
 function fromLocal(local: number, timeZone: string): Date {
-  const guess = new Date(local - zoneOffset(new Date(local), timeZone));
-  // The first guess can use the offset from the other side of a clock change.
-  return new Date(local - zoneOffset(guess, timeZone));
+  const before = new Date(local - zoneOffset(new Date(local - DAY_MS), timeZone));
+  const after = new Date(local - zoneOffset(new Date(local + DAY_MS), timeZone));
+  const shows = (at: Date) => at.getTime() + zoneOffset(at, timeZone) === local;
+  return shows(before) || !shows(after) ? before : after;
 }
 
 /** The starts of the days before `end`, newest first. Each day starts at the local time of `end`. */
@@ -32,19 +48,14 @@ export function daysBefore(end: Date, count: number, timeZone: string): Date[] {
   return Array.from({ length: count }, (_, index) => fromLocal(local - (index + 1) * DAY_MS, timeZone));
 }
 
+const CLOCK = { hour: '2-digit', minute: '2-digit' } as const;
+
 export function localTimeLabel(at: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).format(at);
+  return dateFormat(timeZone, { month: 'short', day: 'numeric', ...CLOCK }).format(at);
 }
 
 export function localClock(at: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-US', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
+  return dateFormat(timeZone, CLOCK).format(at);
 }
 
 export interface ReportWeek {
