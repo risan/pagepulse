@@ -84,7 +84,7 @@ const last = days.length - 1;
         </div>
       </section>
 
-      <section role="tabpanel" tabindex="0" id="view-pages" aria-labelledby="tab-pages" class="view">
+      <section role="tabpanel" tabindex="0" id="view-pages" aria-labelledby="tab-pages" class="view" inert>
         <div class="card wide">
           <h3><FilesIcon size={16} aria-hidden="true" /> Pages</h3>
           <table>
@@ -117,7 +117,7 @@ const last = days.length - 1;
         </div>
       </section>
 
-      <section role="tabpanel" tabindex="0" id="view-sources" aria-labelledby="tab-sources" class="view">
+      <section role="tabpanel" tabindex="0" id="view-sources" aria-labelledby="tab-sources" class="view" inert>
         <div class="card wide">
           <h3><WaypointsIcon size={16} aria-hidden="true" /> Traffic sources</h3>
           <table>
@@ -149,7 +149,7 @@ const last = days.length - 1;
         </div>
       </section>
 
-      <section role="tabpanel" tabindex="0" id="view-places" aria-labelledby="tab-places" class="view">
+      <section role="tabpanel" tabindex="0" id="view-places" aria-labelledby="tab-places" class="view" inert>
         <div class="card wide map">
           <h3><MapPinIcon size={16} aria-hidden="true" /> Visitor map</h3>
           <div class="globe"><canvas id="globe" role="img" aria-label="Globe, turned to United States"></canvas></div>
@@ -161,7 +161,7 @@ const last = days.length - 1;
             {
               countries.map(({ name, flag, id, at, views, share }) => (
                 <li>
-                  <button type="button" aria-pressed="false" data-id={id} data-at={at.join()} data-name={name} data-views={views}>
+                  <button type="button" disabled aria-pressed="false" data-id={id} data-at={at.join()} data-name={name} data-views={views}>
                     <span><img src={flags[`/node_modules/country-flag-emoji-json/dist/images/${flag}.svg`]} alt="" width="20" height="20" loading="lazy" /> <span>{name}</span></span>
                     <b>{views} <small>{share}</small></b>
                     <i class="meter" style={`--part:${views / countries[0].views}`} />
@@ -240,7 +240,10 @@ const last = days.length - 1;
       tab.setAttribute('aria-selected', String(at === index));
       tab.tabIndex = at === index ? 0 : -1;
     });
-    views.forEach((view, at) => view.classList.toggle('on', at === index));
+    views.forEach((view, at) => {
+      view.classList.toggle('on', at === index);
+      view.inert = at !== index;
+    });
     if (index === 0) {
       follow();
     }

@@ -16,9 +16,10 @@ const views = [
   66,
 ];
 const likes = [1, 0, 2, 1, 1, 2, 0, 1, 1, 3, 1, 2, 1, 2, 1, 3, 2, 1, 2, 1, 14, 9, 3, 1, 2, 1, 1, 1, 1, 1];
-const bounce = [
-  58, 61, 55, 57, 64, 56, 60, 55, 58, 59, 54, 57, 62, 56, 53, 55, 57, 61, 58, 60, 61, 60, 57, 54, 56, 59, 63, 60, 58,
-  57,
+/** Visitors with only one page view. */
+const bounced = [
+  19, 18, 12, 17, 13, 18, 18, 21, 25, 21, 20, 19, 14, 13, 13, 22, 18, 16, 16, 17, 182, 151, 35, 15, 17, 18, 11, 16, 23,
+  26,
 ];
 const seconds = [
   58, 55, 61, 64, 52, 66, 57, 60, 63, 54, 68, 59, 51, 57, 62, 66, 58, 55, 60, 61, 42, 50, 57, 63, 59, 61, 54, 60, 64,
@@ -47,7 +48,7 @@ const now = {
   visitors: sum(days),
   views: sum(views),
   likes: sum(likes),
-  bounce: average(bounce, days),
+  bounce: (sum(bounced) / sum(days)) * 100,
   seconds: average(seconds, views),
 };
 const then = { visitors: sum(before), views: 1702, likes: 49, bounce: 61, seconds: 62 };
@@ -79,7 +80,7 @@ export const metrics = [
     value: `${Math.round(now.bounce)}%`,
     change: arrow(Math.round(now.bounce) - then.bounce, ' pts'),
     good: true,
-    trend: bounce,
+    trend: bounced.map((value, day) => value / days[day]),
   },
   {
     name: 'Time on page',
@@ -163,5 +164,4 @@ export const week = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, 
 
 /** From Sunday 14:00 to Monday 14:00: the first check that finds three times a usual day. */
 export const hours = [4, 4, 3, 4, 5, 4, 4, 3, 2, 2, 3, 2, 4, 3, 2, 5, 4, 6, 5, 9, 14, 22, 31, 38];
-const typical = views.slice(0, 20).sort((a, b) => a - b);
-export const alert = { total: sum(hours), usual: (typical[9] + typical[10]) / 2, most: Math.max(...hours) };
+export const alert = { total: sum(hours), usual: 56, most: Math.max(...hours) };

@@ -99,6 +99,7 @@ export function startGlobe() {
   turnTo(0);
   new ResizeObserver(paint).observe(canvas);
   rows.forEach((row, at) => {
+    row.disabled = false;
     const choose = () => {
       if (at !== chosen) {
         turnTo(at);
