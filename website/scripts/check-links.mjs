@@ -12,12 +12,11 @@ for (const name of globSync('**/*.html', { cwd: dist })) {
   const html = readFileSync(path.join(dist, name), 'utf8');
   const page = `/${name.replaceAll(path.sep, '/').replace(/index\.html$/, '')}`;
   for (const [, value] of html.matchAll(/\s(?:href|src|poster|property="og:(?:url|image)" content)="([^"]*)"/g)) {
-    const isAddress = /^(\/|#|https:\/\/pagepulse\.risanb\.com)/.test(value);
-    if (!isAddress) {
+    const url = new URL(value.replaceAll('&amp;', '&'), SITE + page);
+    if (url.origin !== SITE) {
       continue;
     }
 
-    const url = new URL(value.replaceAll('&amp;', '&'), SITE + page);
     const target = fileOf(decodeURIComponent(url.pathname));
     const id = decodeURIComponent(url.hash.slice(1));
     checked += 1;
