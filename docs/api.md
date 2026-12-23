@@ -90,8 +90,7 @@ Some requests get a normal answer, but change nothing:
 
 `engaged_ms` and `scroll_depth` are totals for the view, not additions. The highest value counts.
 
-To test on your computer, load the made-up traffic with `npm run db:seed:local`, or add `example.com` in your
-local dashboard. Then send the headers of a browser:
+To test on your computer, add `example.com` in your local dashboard. Then send the headers of a browser:
 
 ```bash
 curl http://localhost:8787/api/v1/views \
@@ -139,7 +138,7 @@ dashboard, and can change between versions.
 | `GET /dashboard/api/breakdown` | The full report |
 | `GET /dashboard/api/live` | Visitors in the last 5 minutes, with the same filters |
 | `GET /dashboard/api/pages?site=example.com&q=hello` | Searches all pages, 10 at a time. `more` tells if there are others; `offset=10` gets them. `q` is needed, up to 256 characters |
-| `GET`, `POST`, `PATCH`, `DELETE /dashboard/api/sites` | Lists, adds, changes, and removes sites. Changes work only from the dashboard's own address, with a JSON body: `domain` and optional `name` to add, `id` with `name` or `popular` to change, `id` and `domain` to remove |
+| `GET`, `POST`, `PATCH`, `DELETE /dashboard/api/sites` | Lists, adds, changes, and removes sites. Changes work only from the dashboard's own address, with a JSON body: `domain` and optional `name` to add, `id` with `name` or `popular` (`true` or `false`) to change, `id` and `domain` to remove |
 | `GET /dashboard/api/sites/activity` | Last view and views in 24 hours, for each site |
 | `GET /dashboard/api/me` | The signed-in person |
 

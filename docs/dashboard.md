@@ -16,7 +16,8 @@ in [Metrics and privacy](./metrics.md).
 ## Filter the report
 
 Choose a row in **Pages**, **Traffic sources**, **Top countries**, **Top cities**, **Devices**,
-**Browsers**, or **Operating systems**. Filters of different lists add up, and show as chips above the report. Most
+**Browsers**, or **Operating systems**. Filters of different lists add up, and show as chips above the report. A new choice replaces a filter that it
+contradicts. Most
 rows also have a button that leaves this value out.
 
 The address of the page holds the site, period, and filters, so you can bookmark a report. **Copy report
