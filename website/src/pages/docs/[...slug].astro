@@ -1,0 +1,92 @@
+---
+import { getEntry, render } from 'astro:content';
+import Page from '../../layouts/Page.astro';
+import { GUIDES, REPO, guidePath, type Guide } from '../../lib/site';
+
+export function getStaticPaths() {
+  return GUIDES.map((guide) => ({ params: { slug: guide.slug }, props: { guide } }));
+}
+
+const { guide } = Astro.props as { guide: Guide };
+const entry = await getEntry('docs', guide.id);
+if (!entry) {
+  throw new Error(`${guide.source} does not exist`);
+}
+
+const { Content, headings } = await render(entry);
+const parts = headings.filter(({ depth }) => depth === 2);
+const index = GUIDES.indexOf(guide);
+const next = GUIDES[index + 1];
+const data = {
+  '@context': 'https://schema.org',
+  '@type': 'BreadcrumbList',
+  itemListElement: [
+    { '@type': 'ListItem', position: 1, name: 'Pagepulse', item: Astro.site },
+    { '@type': 'ListItem', position: 2, name: 'Docs', item: new URL('/docs/', Astro.site) },
+    ...(guide.slug ? [{ '@type': 'ListItem', position: 3, name: guide.name, item: new URL(guidePath(guide), Astro.site) }] : []),
+  ],
+};
+---
+
+<Page title={guide.title.includes('Pagepulse') ? guide.title : `${guide.title} | Pagepulse docs`} description={guide.description} data={data}>
+  <div class="wrap docs">
+    <nav class="guides" aria-label="Guides">
+      <ul>
+        {
+          GUIDES.map((other) => (
+            <li>
+              <a href={guidePath(other)} aria-current={other === guide ? 'page' : undefined}>
+                {other.name}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+    <article class="prose">
+      <h1>{guide.title}</h1>
+      <p class="lead">{guide.description}</p>
+      <Content />
+      <p class="after">
+        {next && <a href={guidePath(next)}>Next: {next.name}</a>}
+        <a href={`${REPO}/edit/main/${guide.source}`}>Improve this page on GitHub</a>
+      </p>
+    </article>
+    <nav class="parts" aria-label="On this page">
+      <p>On this page</p>
+      <ul>
+        {
+          parts.map(({ slug, text }) => (
+            <li>
+              <a href={`#${slug}`}>{text}</a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+  </div>
+</Page>
+
+<script>
+  document.querySelectorAll<HTMLPreElement>('.prose pre').forEach((pre) => {
+    const box = document.createElement('div');
+    const button = document.createElement('button');
+    box.className = 'copyable';
+    button.type = 'button';
+    button.textContent = 'Copy';
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(pre.innerText);
+        button.textContent = 'Copied';
+      } catch {
+        button.textContent = 'Not allowed';
+      }
+
+      setTimeout(() => {
+        button.textContent = 'Copy';
+      }, 1500);
+    });
+    pre.replaceWith(box);
+    box.append(pre, button);
+  });
+</script>

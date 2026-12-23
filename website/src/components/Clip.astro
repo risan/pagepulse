@@ -1,0 +1,77 @@
+---
+import { getImage } from 'astro:assets';
+
+interface Props {
+  video: string;
+  poster: ImageMetadata;
+  label: string;
+  /** The first clip on the page loads its picture at once. */
+  first?: boolean;
+}
+
+const { video, poster, label, first = false } = Astro.props;
+const picture = await getImage({ src: poster, width: 1920, format: 'webp', quality: 82 });
+---
+
+<div class="clip">
+  <video
+    src={video}
+    poster={picture.src}
+    width={poster.width}
+    height={poster.height}
+    aria-label={label}
+    preload={first ? 'metadata' : 'none'}
+    muted
+    loop
+    playsinline
+    controls></video>
+  <button type="button" hidden>Pause</button>
+</div>
+
+<script>
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  document.querySelectorAll('.clip').forEach((clip) => {
+    const video = clip.querySelector('video')!;
+    const button = clip.querySelector('button')!;
+    let wanted = !calm;
+    let visible = false;
+
+    const show = () => {
+      button.textContent = wanted ? 'Pause' : 'Play';
+      button.setAttribute('aria-label', `${button.textContent} recording`);
+    };
+
+    const update = () => {
+      show();
+      if (!wanted || !visible) {
+        video.pause();
+        return;
+      }
+
+      video.play().catch((error) => {
+        // The browser can refuse to start by itself, for example to save power.
+        if (error.name === 'NotAllowedError') {
+          wanted = false;
+          show();
+        }
+      });
+    };
+
+    video.controls = false;
+    button.hidden = false;
+    show();
+    button.addEventListener('click', () => {
+      wanted = !wanted;
+      visible = true;
+      update();
+    });
+    new IntersectionObserver(
+      ([entry]) => {
+        visible = entry.intersectionRatio >= 0.3;
+        update();
+      },
+      { threshold: 0.3 },
+    ).observe(video);
+  });
+</script>
