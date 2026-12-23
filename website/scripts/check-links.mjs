@@ -1,8 +1,10 @@
-// Checks the built website: links to our own pages, files and headings, and that no guide is missing.
+// Checks the built website: links to our own pages, files and headings, the Pagepulse script tag, and that no guide
+// is missing.
 import { existsSync, globSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 const SITE = 'https://pagepulse.risanb.com';
+const TRACKER = '<script defer src="https://stats.risanb.com/script.js" data-site="pagepulse.risanb.com"';
 const dist = path.resolve(import.meta.dirname, '../dist');
 const fileOf = (pathname) => path.join(dist, pathname.endsWith('/') ? `${pathname}index.html` : pathname);
 const bad = [];
@@ -11,9 +13,10 @@ let checked = 0;
 for (const name of globSync('**/*.html', { cwd: dist })) {
   const html = readFileSync(path.join(dist, name), 'utf8');
   const page = `/${name.replaceAll(path.sep, '/').replace(/index\.html$/, '')}`;
-  // `data-missing` counts the page as a broken link, whatever its value is.
-  if (/<script[^>]* data-missing/.test(html) !== (page === '/404.html')) {
-    bad.push(`${page} has the wrong Pagepulse script tag`);
+  const tracker = page === '/404.html' ? `${TRACKER} data-auto="false" data-missing>` : `${TRACKER}>`;
+  const scripts = html.match(/<script[^>]*(?:script\.js|data-site|data-missing)[^>]*>/g) ?? [];
+  if (scripts.length !== 1 || scripts[0] !== tracker) {
+    bad.push(`${page} needs exactly this script tag: ${tracker}`);
   }
 
   for (const [, value] of html.matchAll(/\s(?:href|src|poster|property="og:(?:url|image)" content)="([^"]*)"/g)) {
@@ -52,6 +55,10 @@ for (const page of ['/', '/docs/', ...guides.map((name) => `/docs/${name.replace
   if (!sitemap.includes(`<loc>${SITE}${page}</loc><lastmod>`)) {
     bad.push(`${page} is not in the sitemap with a date (this needs the full git history)`);
   }
+}
+
+if (!existsSync(fileOf('/404.html'))) {
+  bad.push('/404.html is missing');
 }
 
 if (bad.length > 0 || checked === 0) {
