@@ -32,7 +32,7 @@ these steps:
    npx wrangler secret put REPORT_EMAIL
    ```
 
-The Worker checks once an hour. If you have a site, the report of last week arrives with the next check. When
+The Worker checks once an hour. If you have a site, the latest report that was not sent yet arrives with the next check. When
 an email cannot be sent, the next check tries again, and the Worker's logs show why. A traffic email is
 dropped when the traffic is back to normal by then. To stop all emails, run
 `npx wrangler secret delete REPORT_EMAIL`.

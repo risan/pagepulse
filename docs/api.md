@@ -82,14 +82,16 @@ await fetch('https://stats.example.com/api/v1/likes', {
 
 Some requests get a normal answer, but change nothing:
 
-- Requests from bots, which include `curl`, `wget`, and `python-requests`. A view then answers with `id: null`.
+- `views` and `missing` from bots, which include `curl`, `wget`, and `python-requests`. A view then answers with
+  `id: null`. Likes from such programs do count.
 - `engagement` and `outbound` from another visitor than the view, or on another UTC day. They must come from
   the same IP address and browser as the view with this `id`.
 - Likes above 10 per visitor, page, and UTC day.
 
 `engaged_ms` and `scroll_depth` are totals for the view, not additions. The highest value counts.
 
-To test on your computer, send the headers of a browser:
+To test on your computer, load the made-up traffic with `npm run db:seed:local`, or add `example.com` in your
+local dashboard. Then send the headers of a browser:
 
 ```bash
 curl http://localhost:8787/api/v1/views \
@@ -136,8 +138,8 @@ dashboard, and can change between versions.
 | :--- | :--- |
 | `GET /dashboard/api/breakdown` | The full report |
 | `GET /dashboard/api/live` | Visitors in the last 5 minutes, with the same filters |
-| `GET /dashboard/api/pages?site=example.com&q=hello` | Searches all pages, 10 at a time. `more` tells if there are others; `offset=10` gets them |
-| `GET`, `POST`, `PATCH`, `DELETE /dashboard/api/sites` | Lists, adds, changes, and removes sites. Changes work only from the dashboard's own address |
+| `GET /dashboard/api/pages?site=example.com&q=hello` | Searches all pages, 10 at a time. `more` tells if there are others; `offset=10` gets them. `q` is needed, up to 256 characters |
+| `GET`, `POST`, `PATCH`, `DELETE /dashboard/api/sites` | Lists, adds, changes, and removes sites. Changes work only from the dashboard's own address, with a JSON body: `domain` and optional `name` to add, `id` with `name` or `popular` to change, `id` and `domain` to remove |
 | `GET /dashboard/api/sites/activity` | Last view and views in 24 hours, for each site |
 | `GET /dashboard/api/me` | The signed-in person |
 
@@ -147,12 +149,12 @@ dashboard, and can change between versions.
 | :--- | :--- |
 | `site` | The site's domain |
 | `period` | `24h`, `7d`, `30d`, `90d`, `12mo`, `custom`, or `all` |
-| `from`, `to` | Dates for `custom`, as `YYYY-MM-DD`. Both days are included, up to 366 days |
+| `from`, `to` | Dates for `custom`, as `YYYY-MM-DD`. Both days are included, up to 366 days, and not after today |
 | `back` | Steps back in time: `1` is the period before. Not for `custom` and `all` |
 | `tz` | Minutes ahead of UTC, from `-720` to `840`, such as `420` for Jakarta. The default is `0` |
 | `bucket` | A label from the chart. Returns only the views, top pages, and top sources of that hour, day, or month |
 | `quality` | `channels`, `referrers`, or `campaigns`. Returns the quality table. Not together with `bucket` |
-| `asOf` | The `generated_at` of a report, so that `bucket` and `quality` match it |
+| `asOf` | The `generated_at` of a report, so that `bucket` and `quality` match it. Only with one of these |
 
 ### Report filters
 
@@ -164,7 +166,7 @@ dashboard, and can change between versions.
 | `device`, `browser`, `os` | The name shown in the list | `excludeDevice`, `excludeBrowser`, `excludeOs` |
 | `country` | Two-letter code in capitals, `T1` for the Tor network, or `Unknown` | `excludeCountry` |
 | `city` | `<country code>:<city name>` | `excludeCity` |
-| `utm_source`, `utm_medium`, `utm_campaign` | The exact tag, in lowercase | – |
+| `utm_source`, `utm_medium`, `utm_campaign` | The exact tag, in lowercase, up to 64 characters | – |
 
 Filters can be combined. Likes have no source, so they are hidden with a `channel`, `referrer`, or UTM
 filter. Link clicks have no campaign tags, so they are hidden with a UTM filter. Missing pages are hidden with

@@ -146,7 +146,7 @@ Workers plan.
 
 ## Privacy
 
-Pagepulse sets no cookies, and does not store the IP address of a visitor. It counts visitors with a hash
+Pagepulse sets no cookies, and has no field for the IP address of a visitor. It counts visitors with a hash
 that changes every day, so the hash of today does not match the hash of tomorrow. The data is in your own
 Cloudflare account.
 [Read what is stored](./docs/metrics.md#what-is-stored).
@@ -161,7 +161,7 @@ npm run dev             # then open http://localhost:8787/dashboard
 ```
 
 You are signed in as `dev@localhost`; only local runs do this. The script does not count `localhost`, so
-use the made-up traffic or call the [HTTP API](./docs/api.md).
+use the made-up traffic or [send a view yourself](./docs/api.md#when-nothing-is-counted).
 
 Before you open a pull request:
 

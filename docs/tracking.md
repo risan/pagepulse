@@ -17,7 +17,7 @@ how long the page is visible and how far people scroll, and counts clicks on lin
 
 The script is at most 2 KB (compressed). It sets no cookies, and stores nothing in a normal reader's
 browser. A typical visit sends two small requests: one at the start and one at the end. It does nothing on
-`localhost`, `127.0.0.1`, and `*.local` addresses, and in automated browsers.
+`localhost`, `127.0.0.1`, `[::1]`, and `*.local` addresses, and in automated browsers.
 
 | Attribute | What it does |
 | :--- | :--- |
@@ -68,7 +68,8 @@ https://example.com/hello/?utm_source=newsletter&utm_medium=email&utm_campaign=d
 The dashboard shows them under **Traffic sources** → **Campaigns**. Pagepulse reads `utm_source`,
 `utm_medium`, `utm_campaign`, and `ref`.
 
-A visit with `utm_source` or `ref`, and without another referring website, counts in the **Campaigns** channel. AI assistants such as
+A visit with `utm_source` or `ref` counts in the **Campaigns** channel when the browser names no page that it came
+from. AI assistants such as
 `chatgpt.com` tag their links themselves, and count as **AI assistants**.
 
 ## Show views and likes
