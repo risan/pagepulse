@@ -140,9 +140,8 @@ You get a report every Monday, and a message when a site suddenly has much more 
 
 Nothing, for most personal sites. Cloudflare's free plan allows
 [100,000 written and 5 million read database rows a day](https://developers.cloudflare.com/d1/platform/pricing/).
-That is enough for roughly 5,000 page views a day, for all your sites together. Reports and emails read many
-rows, so long periods need more. [See the limits](./docs/metrics.md#limits). Above them you need the paid
-Workers plan.
+How many page views fit depends on how often you open reports, and on emails:
+[see the limits](./docs/metrics.md#limits). Above them you need the paid Workers plan.
 
 ## Privacy
 

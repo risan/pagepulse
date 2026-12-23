@@ -59,7 +59,7 @@ const everything = [
       ['Popular posts', 'a public list, if you switch it on'],
       ['Campaigns', 'by UTM tag'],
       ['Missing pages', 'broken links, once you mark your 404 page'],
-      ['Single-page apps', 'each new path is counted'],
+      ['Single-page apps', 'new addresses are counted, with most routers'],
     ],
   },
   {
@@ -211,11 +211,11 @@ const data = {
           You get a short report every Monday, and an email when a site suddenly has much more traffic. So you can close
           the dashboard.
         </p>
-        <p>Broken links do not hide either: you see which missing pages people open, and where the link was.</p>
+        <p>Broken links do not hide either: you see which missing pages people open most, and where they came from, if the browser tells.</p>
       </div>
       <div class="pair">
         <Image src={email} alt="Weekly email with page views, visitors, and likes, a small chart of views per day, top pages, and top sources." widths={[420, 840, 1240]} sizes="(max-width: 620px) 90vw, 440px" />
-        <Image src={missing} alt="Missing pages: four addresses that do not exist, how often people opened them, and where the links were." widths={[420, 840, 1200]} sizes="(max-width: 620px) 90vw, 300px" />
+        <Image src={missing} alt="Missing pages: four addresses that do not exist, how often people opened them, and the website or page they came from. One source is unknown." widths={[420, 840, 1200]} sizes="(max-width: 620px) 90vw, 300px" />
       </div>
     </article>
   </section>
@@ -323,8 +323,8 @@ const data = {
       <details>
         <summary>What does it cost?</summary>
         <p>
-          Pagepulse is free. Cloudflare’s free plan is enough for roughly 5,000 page views a day, for all your sites
-          together. Larger sites need Cloudflare’s paid Workers plan.
+          Pagepulse is free. Cloudflare’s free plan is enough for most personal websites. Large
+          sites need Cloudflare’s paid Workers plan. <a href="/docs/metrics/#limits">See the limits</a>.
         </p>
       </details>
       <details>

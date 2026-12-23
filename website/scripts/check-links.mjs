@@ -1,4 +1,4 @@
-// Checks the built website: every link to our own pages, files and headings must exist.
+// Checks the built website: links to our own pages, files and headings, and that no guide is missing.
 import { existsSync, globSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -32,8 +32,26 @@ for (const name of globSync('**/*.html', { cwd: dist })) {
   }
 }
 
+// Every guide needs a page, and every page must name its own address to search engines.
+const sitemap = readFileSync(path.join(dist, 'sitemap-0.xml'), 'utf8');
+const guides = globSync('*.md', { cwd: path.resolve(import.meta.dirname, '../../docs') });
+for (const page of ['/', '/docs/', ...guides.map((name) => `/docs/${name.replace('.md', '')}/`)]) {
+  if (!existsSync(fileOf(page))) {
+    bad.push(`${page} has no page: add the guide to src/lib/site.ts`);
+    continue;
+  }
+
+  if (!readFileSync(fileOf(page), 'utf8').includes(`<link rel="canonical" href="${SITE}${page}"`)) {
+    bad.push(`${page} has a wrong canonical address`);
+  }
+
+  if (!sitemap.includes(`<loc>${SITE}${page}</loc>`)) {
+    bad.push(`${page} is not in the sitemap`);
+  }
+}
+
 if (bad.length > 0 || checked === 0) {
-  console.error(`Broken links:\n${bad.join('\n')}`);
+  console.error(`Problems in the built website:\n${bad.join('\n')}`);
   process.exit(1);
 }
 
