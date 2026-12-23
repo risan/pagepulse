@@ -11,6 +11,11 @@ let checked = 0;
 for (const name of globSync('**/*.html', { cwd: dist })) {
   const html = readFileSync(path.join(dist, name), 'utf8');
   const page = `/${name.replaceAll(path.sep, '/').replace(/index\.html$/, '')}`;
+  // `data-missing` counts the page as a broken link, whatever its value is.
+  if (/<script[^>]* data-missing/.test(html) !== (page === '/404.html')) {
+    bad.push(`${page} has the wrong Pagepulse script tag`);
+  }
+
   for (const [, value] of html.matchAll(/\s(?:href|src|poster|property="og:(?:url|image)" content)="([^"]*)"/g)) {
     const url = new URL(value.replaceAll('&amp;', '&'), SITE + page);
     if (url.origin !== SITE) {
