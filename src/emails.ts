@@ -1,8 +1,15 @@
 import { EFFECTIVE_SOURCE_GROUP_SQL, rankedSources } from './db';
-import { spikeEmail, weeklyEmail, type EmailContent, type SiteWeek, type Spike, type WeekTotals } from './email-content';
+import {
+  spikeEmail,
+  weeklyEmail,
+  type EmailContent,
+  type SiteWeek,
+  type Spike,
+  type WeekTotals,
+} from './email-content';
 import { daysBefore, dueWeek, type ReportWeek } from './email-dates';
-import { DAY_MS } from './report-dates';
-import type { Env, SourceGroup, TopPage, TopSource } from './types';
+import { DAY_MS, HOUR_MS } from './report-dates';
+import type { Env, SourceGroup, TopPage } from './types';
 import { randomHex, sqlDateTime } from './utils';
 
 const CLAIM_MS = 30 * 60 * 1000;
@@ -12,7 +19,7 @@ const SPIKE_FACTOR = 3;
 const SPIKE_BASELINE_DAYS = 28;
 const SPIKE_MIN_AGE_DAYS = 14;
 const SAVE_ATTEMPTS = 3;
-// A free Worker may run 50 queries at a time. The weekly email needs up to 8, the search for spikes 4,
+// A free Worker may run 50 queries at a time. The weekly email needs up to 9, the search for spikes 5,
 // and each spike email up to 4 (one claim and three attempts to save). The rest follow an hour later.
 const MAX_SPIKES_PER_RUN = 9;
 const LIST_LENGTH = 5;
@@ -133,7 +140,9 @@ async function sendOnce(
     if (!sent) {
       // When this fails too, the claim ends by itself after 30 minutes.
       await job.db
-        .prepare('UPDATE notifications SET claim = NULL, claimed_at = NULL WHERE site = ?1 AND kind = ?2 AND claim = ?3')
+        .prepare(
+          'UPDATE notifications SET claim = NULL, claimed_at = NULL WHERE site = ?1 AND kind = ?2 AND claim = ?3',
+        )
         .bind(notification.site, notification.kind, claim)
         .run()
         .catch(() => {});
@@ -156,8 +165,15 @@ interface SourceRow {
   views: number;
 }
 
-/** The most viewed pages and the sources with the most views, for each active site. */
-function topListQueries(db: D1Database, from: Date, end: Date): [D1PreparedStatement, D1PreparedStatement] {
+interface SlotRow {
+  site: string;
+  slot: number;
+  views: number;
+}
+
+/** For each active site: the most viewed pages, the sources with the most views, and the views between each two times. */
+function detailQueries(db: D1Database, times: Date[]): D1PreparedStatement[] {
+  const [from, end] = [times[0], times[times.length - 1]];
   const views = `FROM events WHERE site IN (${ACTIVE_SITES}) AND created_at >= ?1 AND created_at < ?2 AND type = 'view'`;
   const bounds = [sqlDateTime(from), sqlDateTime(end)];
   return [
@@ -179,21 +195,30 @@ function topListQueries(db: D1Database, from: Date, end: Date): [D1PreparedState
         ) WHERE position <= ${SOURCE_ROWS}`,
       )
       .bind(...bounds),
+    db
+      .prepare(
+        `SELECT site, (SELECT MAX(key) FROM json_each(?3) WHERE value <= created_at) AS slot, COUNT(*) AS views
+        ${views} GROUP BY 1, 2`,
+      )
+      .bind(...bounds, JSON.stringify(times.map(sqlDateTime))),
   ];
 }
 
-function siteLists(id: string, pages: PageRow[], sources: SourceRow[]): { pages: TopPage[]; sources: TopSource[] } {
+function siteDetails(id: string, slots: number, [pages, sources, views]: D1Result<unknown>[]) {
+  const counted = (views.results as SlotRow[]).filter(({ site }) => site === id);
   return {
-    pages: pages.filter(({ site }) => site === id),
-    sources: rankedSources(sources.filter(({ site }) => site === id)).slice(0, LIST_LENGTH),
+    pages: (pages.results as PageRow[]).filter(({ site }) => site === id),
+    sources: rankedSources((sources.results as SourceRow[]).filter(({ site }) => site === id)).slice(0, LIST_LENGTH),
+    views: Array.from({ length: slots }, (_, slot) => counted.find((row) => row.slot === slot)?.views ?? 0),
   };
 }
 
 const NO_TOTALS: WeekTotals = { views: 0, visitors: 0, likes: 0, hashed_views: 0 };
 
 /** One batch reads one state of the database, so a site removed meanwhile is fully in or fully out. */
-async function weekReport(db: D1Database, week: ReportWeek): Promise<SiteWeek[]> {
-  const [siteResult, totalResult, pageResult, sourceResult] = await db.batch<unknown>([
+async function weekReport(db: D1Database, week: ReportWeek, timeZone: string): Promise<SiteWeek[]> {
+  const days = [...daysBefore(week.to, 7, timeZone).reverse(), week.to];
+  const [siteResult, totalResult, ...details] = await db.batch<unknown>([
     db.prepare('SELECT id, name, domain FROM sites WHERE removed_at IS NULL'),
     db
       .prepare(
@@ -207,26 +232,24 @@ async function weekReport(db: D1Database, week: ReportWeek): Promise<SiteWeek[]>
         GROUP BY site, is_current`,
       )
       .bind(sqlDateTime(week.previousFrom), sqlDateTime(week.from), sqlDateTime(week.to)),
-    ...topListQueries(db, week.from, week.to),
+    ...detailQueries(db, days),
   ]);
   const sites = siteResult.results as { id: string; name: string; domain: string }[];
   const totals = totalResult.results as (WeekTotals & { site: string; is_current: number })[];
   const find = (id: string, current: number) =>
     totals.find((row) => row.site === id && row.is_current === current) ?? NO_TOTALS;
   return sites
-    .map((site) => ({
-      ...site,
-      ...siteLists(site.id, pageResult.results as PageRow[], sourceResult.results as SourceRow[]),
-      current: find(site.id, 1),
-      previous: find(site.id, 0),
-    }))
+    .map((site) => {
+      const { views, ...lists } = siteDetails(site.id, 7, details);
+      return { ...site, ...lists, days: views, current: find(site.id, 1), previous: find(site.id, 0) };
+    })
     .sort((a, b) => b.current.views - a.current.views || a.domain.localeCompare(b.domain));
 }
 
 async function sendWeekly(job: Job): Promise<void> {
   const week = dueWeek(job.clock(), job.timeZone);
   await sendOnce(job, { site: '', kind: 'weekly', period: week.first }, async () => {
-    const sites = await weekReport(job.db, week);
+    const sites = await weekReport(job.db, week, job.timeZone);
     return sites.length > 0 ? weeklyEmail(week, sites, job.timeZone, job.dashboard) : null;
   });
 }
@@ -288,11 +311,12 @@ async function findSpikes({ db, clock, timeZone }: Job, end: Date): Promise<Spik
     return [];
   }
 
-  const [pages, sources] = await db.batch<unknown>(topListQueries(db, from, end));
-  return spikes.map((site) => ({
-    ...site,
-    ...siteLists(site.id, pages.results as PageRow[], sources.results as SourceRow[]),
-  }));
+  const hours = Array.from({ length: 25 }, (_, hour) => new Date(from.getTime() + hour * HOUR_MS));
+  const details = await db.batch<unknown>(detailQueries(db, hours));
+  return spikes.map((site) => {
+    const { views, ...lists } = siteDetails(site.id, 24, details);
+    return { ...site, ...lists, hours: views };
+  });
 }
 
 async function sendSpikes(job: Job): Promise<void> {
