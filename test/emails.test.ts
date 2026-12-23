@@ -222,13 +222,7 @@ describe('weekly email', () => {
       const site = `s${i}.com`;
       await env.DB.prepare('INSERT INTO sites (id, name, domain) VALUES (?1, ?1, ?1)').bind(site).run();
       await insert(
-        ['a', 'b', 'c', 'd', 'e'].map((slug) => ({
-          at,
-          site,
-          slug: `blog/2026/12/guide-to-building-a-web-app-part-${slug}`,
-          referrer: `${slug}.com`,
-          group: 'other',
-        })),
+        ['a', 'b', 'c', 'd', 'e'].map((slug) => ({ at, site, slug, referrer: `${slug}.com`, group: 'other' })),
       );
     }
 
