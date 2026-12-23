@@ -4,8 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev",
-    "build": "astro check && astro build",
-    "preview": "astro build && wrangler dev",
+    "build": "astro check && astro build --force && node scripts/check-links.mjs",
+    "preview": "astro build --force && wrangler dev",
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {

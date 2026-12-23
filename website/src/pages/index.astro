@@ -33,11 +33,11 @@ const everything = [
     name: 'Reports',
     items: [
       ['Live visitors', 'who is on your site in the last 5 minutes'],
-      ['Any period', 'from 24 hours to all time, compared with the one before'],
+      ['Any period', 'from 24 hours to all time'],
       ['Filters', 'by page, source, country, city, device, browser, and system'],
       ['Insights', 'short sentences about what changed'],
       ['Chart notes', 'to mark a release or a newsletter'],
-      ['Export', 'every list as CSV'],
+      ['Export', 'charts and most lists as CSV'],
     ],
   },
   {
@@ -58,8 +58,8 @@ const everything = [
       ['Likes', 'a like button without accounts'],
       ['Popular posts', 'a public list, if you switch it on'],
       ['Campaigns', 'by UTM tag'],
-      ['Missing pages', 'broken links, and who has them'],
-      ['Single-page apps', 'counted without extra code'],
+      ['Missing pages', 'broken links, once you mark your 404 page'],
+      ['Single-page apps', 'each new path is counted'],
     ],
   },
   {
@@ -69,7 +69,7 @@ const everything = [
       ['Emails', 'every Monday, and when traffic jumps'],
       ['Your own login', 'with Cloudflare Access'],
       ['Your own visits', 'left out with one link'],
-      ['Bots', 'recognized and not counted'],
+      ['Bots', 'known ones do not count as page views'],
       ['Request limits', 'against made-up views and likes'],
     ],
   },
@@ -126,7 +126,7 @@ const data = {
       <h1>See what people read on your website</h1>
       <p class="lead">
         Pagepulse is web analytics that you run yourself, in your own Cloudflare account. Add one small script to your site.
-        No cookies, no monthly bill for a small site, and nobody else has your data.
+        No cookies, no monthly bill for a small site, and the data stays in your account.
       </p>
       <p class="actions">
         <a class="button" href="/docs/">Set it up</a>
@@ -138,7 +138,7 @@ const data = {
         <path class="ground" d={`${line}V300H0Z`}></path>
         <path class="line" d={line} vector-effect="non-scaling-stroke"></path>
       </svg>
-      <p style={`right:${((1 - peak) * 100).toFixed(1)}%`}><b>299 visitors</b> from Hacker&nbsp;News</p>
+      <p style={`right:${((1 - peak) * 100).toFixed(1)}%`}><b>299 visitors</b> the day Hacker&nbsp;News linked</p>
     </div>
   </section>
 
@@ -211,11 +211,11 @@ const data = {
           You get a short report every Monday, and an email when a site suddenly has much more traffic. So you can close
           the dashboard.
         </p>
-        <p>Broken links do not hide either: you see every missing page, and who links to it.</p>
+        <p>Broken links do not hide either: you see which missing pages people open, and where the link was.</p>
       </div>
       <div class="pair">
         <Image src={email} alt="Weekly email with page views, visitors, and likes, a small chart of views per day, top pages, and top sources." widths={[420, 840, 1240]} sizes="(max-width: 620px) 90vw, 440px" />
-        <Image src={missing} alt="Missing pages: four addresses that do not exist, with the website or page that links to each of them." widths={[420, 840, 1200]} sizes="(max-width: 620px) 90vw, 300px" />
+        <Image src={missing} alt="Missing pages: four addresses that do not exist, how often people opened them, and where the links were." widths={[420, 840, 1200]} sizes="(max-width: 620px) 90vw, 300px" />
       </div>
     </article>
   </section>
@@ -254,7 +254,7 @@ const data = {
       </p>
       <p class="demo">
         <span>1,204 views</span>
-        <button type="button" id="demo-like" aria-pressed="false">
+        <button type="button" id="demo-like" disabled>
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 13.7 2.6 8.4a3.3 3.3 0 0 1 4.7-4.7L8 4.4l.7-.7a3.3 3.3 0 0 1 4.7 4.7Z"></path></svg>
           <span><span id="demo-count">38</span> likes</span>
         </button>
@@ -283,7 +283,7 @@ const data = {
       <div>
         <h3>Not stored</h3>
         <ul>
-          <li>Cookies, or anything else in a reader’s browser</li>
+          <li>Cookies, or a visitor ID in the browser</li>
           <li>The visitor’s IP address and full browser name</li>
           <li>The text after “?” in an address, except campaign tags</li>
           <li>A profile that follows someone from day to day</li>
@@ -308,7 +308,8 @@ const data = {
       <div class="codes">
         <p>Get the code and create the database:</p>
         <Code code={create} lang="bash" theme="github-light-high-contrast" />
-        <p>Put the printed <code>database_id</code> into <code>wrangler.jsonc</code>. Then create the tables and deploy:</p>
+        <p>In <code>wrangler.jsonc</code>, put the printed <code>database_id</code> under <code>d1_databases</code>, and replace the
+          <code>previews</code> block with <code>"previews": {'{}'}</code>. Then create the tables and deploy:</p>
         <Code code={deploy} lang="bash" theme="github-light-high-contrast" />
         <p>After steps 2 and 3, the dashboard gives you this tag for your site:</p>
         <Code code={tag} lang="html" theme="github-light-high-contrast" />
@@ -322,8 +323,8 @@ const data = {
       <details>
         <summary>What does it cost?</summary>
         <p>
-          Pagepulse is free. Cloudflare’s free plan covers roughly 14,000 page views a day, for all your sites together. Larger
-          sites need Cloudflare’s paid Workers plan.
+          Pagepulse is free. Cloudflare’s free plan is enough for roughly 5,000 page views a day, for all your sites
+          together. Larger sites need Cloudflare’s paid Workers plan.
         </p>
       </details>
       <details>
@@ -336,7 +337,7 @@ const data = {
       <details>
         <summary>Do I need a cookie banner?</summary>
         <p>
-          Pagepulse sets no cookies, and stores nothing in a reader’s browser. The rules are different in each country, so check
+          Pagepulse sets no cookies, and gives the browser no ID. Only the choice to leave out your own visits is saved there. The rules are different in each country, so check
           yours. The guide lists <a href="/docs/metrics/#what-is-stored">everything that is stored</a>.
         </p>
       </details>
@@ -364,9 +365,13 @@ const data = {
   const button = document.querySelector<HTMLButtonElement>('#demo-like')!;
   const count = document.querySelector('#demo-count')!;
 
+  let likes = 0;
+
+  button.disabled = false;
   button.addEventListener('click', () => {
-    const liked = button.getAttribute('aria-pressed') !== 'true';
-    button.setAttribute('aria-pressed', String(liked));
-    count.textContent = liked ? '39' : '38';
+    // The real counter accepts 10 likes a day from each visitor, too.
+    likes = Math.min(likes + 1, 10);
+    button.classList.add('liked');
+    count.textContent = String(38 + likes);
   });
 </script>

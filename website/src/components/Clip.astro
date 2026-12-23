@@ -29,41 +29,44 @@ const picture = await getImage({ src: poster, width: poster.width, format: 'webp
 </div>
 
 <script>
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
   document.querySelectorAll('.clip').forEach((clip) => {
     const video = clip.querySelector('video')!;
     const button = clip.querySelector('button')!;
-    let wanted = !calm;
+    let wanted = !calm.matches;
     let visible = false;
 
     const show = () => {
-      button.textContent = wanted ? 'Pause' : 'Play';
+      button.textContent = video.paused ? 'Play' : 'Pause';
       button.setAttribute('aria-label', `${button.textContent} recording`);
     };
 
     const update = () => {
-      show();
-      if (!wanted || !visible) {
+      if (wanted && visible) {
+        // The browser can refuse to start by itself, for example to save power. The button then says "Play".
+        video.play().catch(show);
+      } else {
         video.pause();
-        return;
       }
-
-      video.play().catch((error) => {
-        // The browser can refuse to start by itself, for example to save power.
-        if (error.name === 'NotAllowedError') {
-          wanted = false;
-          show();
-        }
-      });
     };
 
     video.controls = false;
     button.hidden = false;
     show();
+    video.addEventListener('play', show);
+    video.addEventListener('pause', show);
+    video.addEventListener('error', () => {
+      video.controls = true;
+      button.hidden = true;
+    });
     button.addEventListener('click', () => {
-      wanted = !wanted;
+      wanted = video.paused;
       visible = true;
+      update();
+    });
+    calm.addEventListener('change', () => {
+      wanted = !calm.matches;
       update();
     });
     new IntersectionObserver(

@@ -15,7 +15,7 @@ function websiteLink(url, file) {
   }
 
   const [target, hash] = url.split('#');
-  const name = path.relative(root, path.resolve(path.dirname(file), target));
+  const name = path.relative(root, path.resolve(path.dirname(file), target)).replaceAll(path.sep, '/');
   const guide = name.match(/^docs\/([a-z-]+)\.md$/);
   const page = name === 'README.md' ? '/docs/' : guide ? `/docs/${guide[1]}/` : `${REPO}/blob/main/${name}`;
   return hash ? `${page}#${hash}` : page;
@@ -27,6 +27,23 @@ function rewriteLinks(node, file) {
   }
 
   (node.children ?? []).forEach((child) => rewriteLinks(child, file));
+}
+
+/** Wide tables scroll sideways on a phone. The focus lets people scroll them with the keyboard. */
+function wrapTables(tree) {
+  let part = '';
+  tree.children = tree.children.map((node) => {
+    if (node.type === 'heading') {
+      part = text(node);
+    }
+
+    if (node.type !== 'table') {
+      return node;
+    }
+
+    const hProperties = { className: ['scroll'], role: 'region', ariaLabel: `Table: ${part}`, tabIndex: 0 };
+    return { type: 'tableScroll', data: { hName: 'div', hProperties }, children: [node] };
+  });
 }
 
 /** The first guide is the setup part of the README. */
@@ -51,5 +68,6 @@ export function repoDocs() {
     // The page shows its own title.
     tree.children = tree.children.filter((node) => !(node.type === 'heading' && node.depth === 1));
     rewriteLinks(tree, file.path);
+    wrapTables(tree);
   };
 }

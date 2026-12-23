@@ -534,7 +534,7 @@ main > .wrap:not(.tour, .docs, .missing) {
   stroke-width: 1.5;
 }
 
-.demo [aria-pressed='true'] path {
+.demo .liked path {
   fill: var(--accent);
 }
 
@@ -682,7 +682,7 @@ main > .wrap:not(.tour, .docs, .missing) {
   margin-top: 1.5rem;
 }
 
-.prose :is(p, ul, ol, table, .copyable) {
+.prose :is(p, ul, ol, .scroll, .copyable) {
   margin-top: 0.75rem;
 }
 
@@ -703,6 +703,14 @@ main > .wrap:not(.tour, .docs, .missing) {
   border-radius: 3px;
   background: #e9edf4;
   overflow-wrap: anywhere;
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+.prose td:first-child code {
+  white-space: nowrap;
 }
 
 .prose table {
@@ -803,13 +811,12 @@ main > .wrap:not(.tour, .docs, .missing) {
     border-color: var(--accent);
   }
 
-  .prose table {
-    display: block;
-    overflow-x: auto;
-  }
-
   .prose td:first-child {
     min-width: 8rem;
+  }
+
+  .prose td:nth-child(2):not(:last-child) {
+    min-width: 13rem;
   }
 }
 

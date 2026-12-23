@@ -51,7 +51,7 @@ stay, but a page that you left out before is no longer left out. The search box 
 
 ## Export
 
-Choose **View data** on a chart or list to see its rows, then **Download CSV**. The file has all matching
+Where a chart or list has **View data**, choose it to see the rows, then **Download CSV**. The file has all matching
 rows in the order that you see. It holds totals only, never single visits.
 
 Lists hold at most 50 pages, 20 websites, and 10 campaigns. A search or export of a list

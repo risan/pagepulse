@@ -6,7 +6,7 @@ site on its own Cloudflare Worker, separate from the app in the main folder.
 ```bash
 npm ci
 npm run dev      # http://localhost:4321
-npm run build    # checks the types and builds into dist/
+npm run build    # checks types and links, and builds into dist/
 npm run deploy
 ```
 
