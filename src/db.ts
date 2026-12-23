@@ -33,12 +33,15 @@ import {
 const SITE_COLUMNS = 'id, name, domain, created_at, popular';
 
 /**
- * Creates the tables of a new install. A database that already has events is left alone: if one of its
- * tables is missing, something is wrong. Every statement skips what exists, so two requests at the same
- * time do no harm.
+ * Creates the tables of a new install. A database that already holds a table is left alone: it belongs to
+ * something else, or it is damaged. Every statement skips what exists, so two requests at the same time
+ * do no harm.
  */
 export async function createTablesIfNew(db: D1Database): Promise<void> {
-  if (await db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'events'").first()) {
+  const used = await db
+    .prepare("SELECT 1 FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' LIMIT 1")
+    .first();
+  if (used) {
     return;
   }
 

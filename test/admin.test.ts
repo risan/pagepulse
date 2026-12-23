@@ -60,10 +60,15 @@ describe('A new install with an empty database', () => {
     expect(await objects()).toEqual([]);
   });
 
-  it('leaves a damaged database alone', async () => {
-    await env.DB.prepare('CREATE TABLE events (id INTEGER)').run();
+  it.each([
+    ['of another app', 'CREATE TABLE customers (id INTEGER)'],
+    ['without its sites table', 'CREATE TABLE page_stats (site TEXT, slug TEXT)'],
+    ['of an older version', 'CREATE TABLE sites (id TEXT, name TEXT, domain TEXT)'],
+  ])('leaves a database %s alone', async (_, sql) => {
+    await env.DB.prepare(sql).run();
+    const before = await objects();
     expect((await call(get('/dashboard/api/sites'), devAccess())).status).toBe(500);
-    expect(await objects()).toHaveLength(1);
+    expect(await objects()).toEqual(before);
   });
 });
 

@@ -16,7 +16,8 @@ Pagepulse can send two kinds of email to one address:
 Sending to your own verified address is free on every Workers plan. Nothing is sent until you finish
 these steps:
 
-1. In `wrangler.jsonc`, change the three values under `vars`, then push the change, or run `npm run deploy`:
+1. In `wrangler.jsonc`, change the three values under `vars`. If you used the deploy button, change the file in
+   your copy on GitHub or GitLab, and Cloudflare deploys it. On your own computer, run `npm run deploy`.
    - `REPORT_FROM`: the sender, on a domain in your Cloudflare account, such as `pagepulse@example.com`.
    - `REPORT_TIME_ZONE`: your time zone, such as `Europe/Berlin`.
    - `DASHBOARD_URL`: the address of your dashboard, such as `https://stats.example.com`.
@@ -52,9 +53,14 @@ You need [Node.js](https://nodejs.org) 24 and Git.
    npx wrangler login
    ```
 
+   The last command opens your browser. Choose the Cloudflare account that has your domain.
+
 2. Open `wrangler.jsonc`. Under the first `d1_databases`, delete the line with `database_id`. It is the author's
    database.
-3. Deploy. The command creates your own database, and writes its ID into `wrangler.jsonc`:
+3. Does your account already have a Worker with the name `pagepulse`, or a database with the name `cf-analytics`?
+   Then change `name` or `database_name` in the same file. Otherwise the next step uses the existing one.
+4. Deploy. The command creates your own database, and writes its ID into `wrangler.jsonc`. In a new account it
+   also asks for a `workers.dev` name: say yes and choose one.
 
    ```bash
    npm run deploy
@@ -71,8 +77,10 @@ same after a deploy from your own computer:
 2. In the Cloudflare dashboard, open **Workers & Pages** → `pagepulse` → **Settings** → **Builds** and
    connect the repository.
 
-Do you want a preview for other branches? They need their own test database: create one, and replace the
-`database_id` under `previews`. It is the author's too. Without previews, use `"previews": {}`.
+In both cases, open **Settings** → **Builds** → **Branch control** and turn off **Enable Preview Builds**. The
+`previews` part of `wrangler.jsonc` points to the author's test database, so previews of other branches do not
+work for you. If you want them, create a second database, put its ID under `previews`, and keep the command
+`npx wrangler preview`.
 
 When a new version changes the database, [run its migration](./upgrading.md) before you push.
 

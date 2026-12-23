@@ -16,8 +16,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "cf-analytics",
-      "database_id": "df1d6fbe-4a9a-4679-97c2-cd67abf40012"
+      "database_id": "df1d6fbe-4a9a-4679-97c2-cd67abf40012",
+      "database_name": "cf-analytics"
     }
   ],
   // Every hour: sends the weekly email and traffic spike emails when they are due (src/emails.ts).

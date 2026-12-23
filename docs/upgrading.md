@@ -1,11 +1,14 @@
 # Upgrading
 
+You need [Node.js](https://nodejs.org) 24 and Git on your computer. If you used the deploy button, first clone
+your copy from GitHub or GitLab, and run `npx wrangler login` in its folder.
+
 1. Get the new code, and keep your own values in `wrangler.jsonc`: the Worker's `name`, the `database_id`,
    `previews`, and `vars`.
 2. Run `npm ci`.
 3. Change the database, if the new version needs it. Do this **before** you deploy, and before you push if
    Cloudflare deploys your pushes.
-4. Run `npm run deploy`.
+4. Push the change if Cloudflare deploys your pushes. Otherwise run `npm run deploy`.
 
 ## Change the database
 
