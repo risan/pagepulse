@@ -7,10 +7,11 @@ interface Props {
   title: string;
   description: string;
   data?: object;
-  hidden?: boolean;
+  /** The 404 page: not for search engines, and counted as a missing page. */
+  missing?: boolean;
 }
 
-const { title, description, data, hidden = false } = Astro.props;
+const { title, description, data, missing = false } = Astro.props;
 const url = new URL(Astro.url.pathname, Astro.site).href;
 const image = new URL('/og.png', Astro.site).href;
 const inDocs = Astro.url.pathname.startsWith('/docs/');
@@ -23,8 +24,8 @@ const inDocs = Astro.url.pathname.startsWith('/docs/');
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <meta name="robots" content={hidden ? 'noindex' : 'max-image-preview:large'} />
-    {!hidden && <link rel="canonical" href={url} />}
+    <meta name="robots" content={missing ? 'noindex' : 'max-image-preview:large'} />
+    {!missing && <link rel="canonical" href={url} />}
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -46,6 +47,18 @@ const inDocs = Astro.url.pathname.startsWith('/docs/');
     <Font cssVariable="--font-title" preload />
     <Font cssVariable="--font-text" preload />
     <Font cssVariable="--font-code" />
+    {
+      import.meta.env.PROD && (
+        <script
+          is:inline
+          defer
+          src="https://stats.risanb.com/script.js"
+          data-site="pagepulse.risanb.com"
+          data-auto={missing ? 'false' : undefined}
+          data-missing={missing ? '' : undefined}
+        />
+      )
+    }
     {data && <script is:inline type="application/ld+json" set:html={JSON.stringify(data).replace(/</g, '\\u003c')} />}
   </head>
   <body>
