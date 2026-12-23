@@ -5,22 +5,22 @@ interface Props {
   video: string;
   poster: ImageMetadata;
   label: string;
-  /** The first clip on the page loads its picture at once. */
-  first?: boolean;
+  /** Shows the clip only on wide or only on narrow screens. */
+  size?: 'wide' | 'narrow';
 }
 
-const { video, poster, label, first = false } = Astro.props;
-const picture = await getImage({ src: poster, width: 1920, format: 'webp', quality: 82 });
+const { video, poster, label, size } = Astro.props;
+const picture = await getImage({ src: poster, width: poster.width, format: 'webp', quality: 82 });
 ---
 
-<div class="clip">
+<div class:list={['clip', size]}>
   <video
     src={video}
     poster={picture.src}
     width={poster.width}
     height={poster.height}
     aria-label={label}
-    preload={first ? 'metadata' : 'none'}
+    preload="none"
     muted
     loop
     playsinline

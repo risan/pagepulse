@@ -3,9 +3,12 @@ import { Code } from 'astro:components';
 import { Image } from 'astro:assets';
 import Page from '../layouts/Page.astro';
 import Clip from '../components/Clip.astro';
+import Copy from '../components/Copy.astro';
 import { REPO } from '../lib/site';
 import overviewVideo from '../assets/overview.mp4?url';
 import overview from '../assets/overview.png';
+import phoneVideo from '../assets/phone.mp4?url';
+import phone from '../assets/phone.png';
 import searchVideo from '../assets/search.mp4?url';
 import search from '../assets/search.png';
 import mapVideo from '../assets/map.mp4?url';
@@ -85,13 +88,19 @@ npm run deploy`;
 const tag = `<script defer src="https://stats.example.com/script.js"
   data-site="example.com"></script>`;
 
-const counter = `document.addEventListener('cf-analytics:pageview', (event) => {
-  views.textContent = event.detail?.views;
-  likes.textContent = event.detail?.likes;
+const counter = `// After each page view
+document.addEventListener('cf-analytics:pageview', ({ detail }) => {
+  if (detail) {
+    viewCount.textContent = detail.views;
+  }
 });
 
-button.addEventListener('click', () => {
-  window.cfAnalytics?.like();
+// When a reader presses your like button
+likeButton.addEventListener('click', async () => {
+  const result = await window.cfAnalytics?.like();
+  if (result) {
+    likeCount.textContent = result.likes;
+  }
 });`;
 
 const data = {
@@ -135,10 +144,16 @@ const data = {
     <Clip
       video={overviewVideo}
       poster={overview}
-      first
+      size="wide"
       label="Recording of the dashboard: the pointer moves over a chart of visitors with one large peak, then switches to page views, time on page, and 90 days."
     />
-    <p class="caption">A made-up blog, one day after a post reached Hacker News. This is the real dashboard.</p>
+    <Clip
+      video={phoneVideo}
+      poster={phone}
+      size="narrow"
+      label="Recording of the dashboard on a phone: scrolling past the main numbers, the visitor chart, insights, pages, traffic sources, and the map."
+    />
+    <p class="caption">The real dashboard, with the data of a made-up blog. One of its posts reached Hacker News.</p>
   </section>
 
   <section class="wrap answers" id="features">
@@ -248,10 +263,10 @@ const data = {
   </section>
 
   <section class="wrap" id="privacy">
-    <h2>Counts visits, not people</h2>
+    <h2>Private for your readers</h2>
     <p class="measure">
-      A visitor gets a random-looking code that changes every day. After a day, the key behind it is deleted. You see how many
-      people came today, but the code of today does not match the code of tomorrow.
+      A visitor gets a code that changes every day, and the key behind it is then deleted. So you see how many people came
+      today, but the code of today does not match the code of tomorrow.
     </p>
     <div class="ledger">
       <div>
@@ -267,7 +282,7 @@ const data = {
         <h3>Not stored</h3>
         <ul>
           <li>Cookies, or anything else in a reader’s browser</li>
-          <li>The visitor’s IP address</li>
+          <li>The visitor’s IP address and full browser name</li>
           <li>The text after “?” in an address, except campaign tags</li>
           <li>A profile that follows someone from day to day</li>
         </ul>
@@ -336,6 +351,8 @@ const data = {
     </div>
   </section>
 </Page>
+
+<Copy />
 
 <script>
   const button = document.querySelector<HTMLButtonElement>('#demo-like')!;

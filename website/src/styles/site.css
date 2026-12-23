@@ -100,7 +100,8 @@ kbd {
 pre {
   margin: 0;
   padding: 0.8rem 1rem;
-  overflow-x: auto;
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--panel) !important;
@@ -381,6 +382,14 @@ pre code {
 
 .tour {
   margin-top: 0.5rem;
+}
+
+.narrow {
+  display: none;
+}
+
+li::marker {
+  font-variant-numeric: normal;
 }
 
 .caption {
@@ -706,6 +715,10 @@ main > .wrap:not(.tour, .docs, .missing) {
   position: relative;
 }
 
+.copyable pre {
+  padding-right: 5rem;
+}
+
 .copyable button {
   position: absolute;
   top: 0.4rem;
@@ -790,6 +803,14 @@ main > .wrap:not(.tour, .docs, .missing) {
 @media (max-width: 38rem) {
   .pair {
     flex-direction: column;
+  }
+
+  .wide {
+    display: none;
+  }
+
+  .narrow {
+    display: block;
   }
 
   .top nav {
