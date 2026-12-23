@@ -24,7 +24,7 @@
   "triggers": { "crons": ["0 * * * *"] },
   // Never add "remote": true here: local runs and tests would then send real email.
   "send_email": [{ "name": "EMAIL" }],
-  // Emails stay off until the secret REPORT_EMAIL holds the recipient (see README.md).
+  // Emails stay off until the secret REPORT_EMAIL holds the recipient (see docs/setup.md).
   "vars": {
     "REPORT_FROM": "pagepulse@risanb.com",
     "REPORT_TIME_ZONE": "Asia/Jakarta",

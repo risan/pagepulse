@@ -1,0 +1,90 @@
+# Setup
+
+The [README](../README.md#set-it-up) has the steps for a new install. This guide covers the rest: emails,
+automatic deploys, and every setting.
+
+## Emails
+
+Pagepulse can send two kinds of email to one address:
+
+- **Weekly report**: every Monday from 08:00. It has the views, visitors, and likes of the last full week
+  for each site, compared with the week before, and the top pages and sources.
+- **Traffic spike**: when a site had at least 50 views in the last 24 hours, and at least three times its
+  usual day. It looks at the whole site, not at single pages. After one such email, the site is quiet for
+  48 hours.
+
+Sending to your own verified address is free on every Workers plan. Nothing is sent until you finish
+these steps:
+
+1. In `wrangler.jsonc`, change the three values under `vars`, then run `npm run deploy`:
+   - `REPORT_FROM`: the sender, on a domain in your Cloudflare account, such as `pagepulse@example.com`.
+   - `REPORT_TIME_ZONE`: your time zone, such as `Europe/Berlin`.
+   - `DASHBOARD_URL`: the address of your dashboard, such as `https://stats.example.com`.
+2. Add the sender's domain under **Compute** → **Email Service** → **Email Sending** → **Onboard Domain**.
+   Cloudflare adds the DNS records that prove the email is really from you. Without them, the emails can
+   land in the spam folder.
+3. Add your own address as a
+   [destination address](https://developers.cloudflare.com/email-service/configuration/destination-addresses/)
+   and open the link that Cloudflare sends you.
+4. Store your address as a secret, so that it stays out of the code:
+
+   ```bash
+   npx wrangler secret put REPORT_EMAIL
+   ```
+
+The Worker checks once an hour. If you have a site, the latest report that was not sent yet arrives with the next check. When
+an email cannot be sent, the next check tries again, and the Worker's logs show why. A traffic email is
+dropped when the traffic is back to normal by then. To stop all emails, run
+`npx wrangler secret delete REPORT_EMAIL`.
+
+### When is a day a spike?
+
+The usual day is the median of the 28 days before, or of the days since the first view when the site is
+younger. Days without views count as 0. A site needs 14 days of history first.
+
+## Automatic deploys
+
+Instead of `npm run deploy`, Cloudflare can deploy each push to your repository:
+
+1. Push the code, with your own `wrangler.jsonc`, to a repository of yours.
+2. In the Cloudflare dashboard, open **Workers & Pages** → `pagepulse` → **Settings** → **Builds** and
+   connect the repository.
+
+When a new version changes the database, [run its migration](./upgrading.md) before you push.
+
+## Settings
+
+Add these with `npx wrangler secret put <name>`, or in the dashboard with the type **Secret**. A deploy
+removes plain-text variables that are not in `wrangler.jsonc`.
+
+| Name | What it does |
+| :--- | :--- |
+| `ACCESS_AUD` | The dashboard accepts only the Access application with this tag. Without it, any Access application on the same hostname can open the dashboard. |
+| `REPORT_EMAIL` | The address that receives the emails. Without it, no email is sent. |
+| `DEFAULT_SITE` | Only for the old `/api/views`, `/api/likes`, and `/api/stats` routes, when a request names no site. The default is `risanb.com`. |
+
+`wrangler.jsonc` holds everything else the Worker needs: the database, the hourly timer for the emails,
+and the [request limits](./api.md#limits). Logs keep errors only. Request
+logs are off on purpose, because they would store IP addresses.
+
+## Keep Access on one path
+
+Do not turn on **Enable Cloudflare Access** for the whole Worker. It puts `/script.js` and `/api` behind
+the login, and counting stops. Use an application for the path `dashboard`, as in the README.
+
+The Worker also has a `*.workers.dev` address. If you do not use it, add `"workers_dev": false` and
+`"preview_urls": false` to `wrangler.jsonc`.
+
+## Manage sites
+
+**Sites** in the dashboard shows each site's last page view and its views in the last 24 hours. It marks a
+site that had no views for more than 48 hours. The gear icon opens the settings of a site:
+
+- **Name**: the name shown in the dashboard and in emails.
+- **Public list of popular pages**: off by default. It opens
+  [`GET /api/v1/popular`](./api.md#popular-pages) for this site.
+- **Remove site**: stops counting and hides the reports. The data stays in the database. Add the domain
+  again to bring everything back.
+
+The Worker accepts page views only from pages on the site's own domain, with or without `www.`.
+Subdomains are separate sites.
