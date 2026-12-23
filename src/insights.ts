@@ -463,7 +463,7 @@ function topPageShare(data: InsightData): Insight | null {
   return {
     kind: 'top_page_share',
     tone: 'neutral',
-    lead: 'One page brings most views.',
+    lead: 'One page brings a large share of views.',
     text: `${top.path} brought ${percent(share)} of all views.`,
     page: top.slug,
   };
