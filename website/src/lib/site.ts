@@ -15,7 +15,8 @@ export const GUIDES: Guide[] = [
     id: 'start',
     name: 'Get started',
     title: 'Get started with Pagepulse',
-    description: 'Install Pagepulse in your own Cloudflare account: create the database, deploy, protect the dashboard, and add your first site.',
+    description:
+      'Install Pagepulse in your own Cloudflare account: create the database, deploy, protect the dashboard, and add your first site.',
     source: 'README.md',
   },
   {
@@ -23,7 +24,8 @@ export const GUIDES: Guide[] = [
     slug: 'setup',
     name: 'Emails and settings',
     title: 'Emails and settings',
-    description: 'Turn on the weekly report and the traffic emails, deploy each push automatically, and see every Pagepulse setting.',
+    description:
+      'Turn on the weekly report and the traffic emails, deploy each push automatically, and see every Pagepulse setting.',
     source: 'docs/setup.md',
   },
   {
@@ -31,7 +33,8 @@ export const GUIDES: Guide[] = [
     slug: 'tracking',
     name: 'Tracking',
     title: 'Tracking: script, campaigns, and likes',
-    description: 'Every option of the Pagepulse script: ignore your own visits, find missing pages, tag campaigns, and show views and likes.',
+    description:
+      'Every option of the Pagepulse script: ignore your own visits, find missing pages, tag campaigns, and show views and likes.',
     source: 'docs/tracking.md',
   },
   {
@@ -47,7 +50,8 @@ export const GUIDES: Guide[] = [
     slug: 'metrics',
     name: 'Metrics and privacy',
     title: 'Metrics and privacy',
-    description: 'What Pagepulse stores, what it does not store, and how visitors, bounce rate, reading time, and exits are counted.',
+    description:
+      'What Pagepulse stores, what it does not store, and how visitors, bounce rate, reading time, and exits are counted.',
     source: 'docs/metrics.md',
   },
   {
@@ -55,7 +59,8 @@ export const GUIDES: Guide[] = [
     slug: 'api',
     name: 'HTTP API',
     title: 'HTTP API',
-    description: 'Read view counts and popular pages, or send views and likes from your own code. All routes, limits, and errors.',
+    description:
+      'Read view counts and popular pages, or send views and likes from your own code. All routes, limits, and errors.',
     source: 'docs/api.md',
   },
   {
