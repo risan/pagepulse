@@ -1,0 +1,200 @@
+---
+import { ExternalLinkIcon, FileQuestionMarkIcon, MouseIcon, RouteIcon, TimerIcon } from '@lucide/astro';
+
+const cards = [
+  {
+    icon: TimerIcon,
+    color: 'lavender',
+    title: 'How long they stay',
+    text: 'The clock runs only while the page is visible. A forgotten tab does not count.',
+    card: 'Time on page',
+    note: '25% lasted at least a minute.',
+    rows: [
+      ['Under 10s', 512],
+      ['10–30s', 398],
+      ['30s–1m', 301],
+      ['1–3m', 289],
+      ['3–10m', 96],
+    ],
+  },
+  {
+    icon: MouseIcon,
+    color: 'pink',
+    title: 'Where they stop',
+    text: 'Scroll depth shows how far people get, and which posts they finish.',
+    card: 'Scroll depth',
+    note: '42% reached 75% depth.',
+    rows: [
+      ['Under 25%', 322],
+      ['25–50%', 274],
+      ['50–75%', 339],
+      ['75–100%', 675],
+    ],
+  },
+  {
+    icon: RouteIcon,
+    color: 'mint',
+    title: 'What they open next',
+    text: 'See the way from page to page, and the page where visits end.',
+    card: 'Page transitions',
+    rows: [
+      ['/posts/sqlite-is-enough/ → /posts/a-tiny-http-cache/', 31],
+      ['/ → /about/', 24],
+      ['/ → /posts/how-dns-works/', 18],
+    ],
+  },
+  {
+    icon: ExternalLinkIcon,
+    color: 'sky',
+    title: 'Which links they follow',
+    text: 'Clicks to other websites, with the page that they came from.',
+    card: 'Outbound links',
+    rows: [
+      ['sqlite.org', 64],
+      ['github.com', 41],
+      ['developer.mozilla.org', 22],
+    ],
+  },
+  {
+    icon: FileQuestionMarkIcon,
+    color: 'butter',
+    title: 'Which links are broken',
+    text: 'Mark your 404 page once. Then you see the missing addresses that people open most.',
+    card: 'Missing pages',
+    rows: [
+      ['/posts/sqlite-enough/', 21],
+      ['/feed.xml', 12],
+      ['/posts/css-grid/', 8],
+    ],
+  },
+] as const;
+---
+
+<div class="reader" id="reader">
+  <ul class="points">
+    {
+      cards.map(({ icon: Icon, color, title, text }, at) => (
+        <li style={`--at:${at};--tint:var(--${color});--strong:var(--${color}-2)`}>
+          <button type="button" aria-pressed={at === 0 ? 'true' : 'false'}>
+            <Icon size={24} fill="var(--strong)" aria-hidden="true" />
+            <span>
+              <b>{title}</b>
+              {text}
+            </span>
+          </button>
+        </li>
+      ))
+    }
+  </ul>
+  <div class="report">
+    {
+      cards.map(({ icon: Icon, color, card, rows, ...rest }, at) => (
+        <div class:list={['card', { on: at === 0 }]} style={`--at:${at};--tint:var(--${color});--strong:var(--${color}-2)`}>
+          <h3>
+            <Icon size={16} aria-hidden="true" /> {card}
+          </h3>
+          {'note' in rest && <p>{rest.note}</p>}
+          <ul class="rows">
+            {rows.map(([name, count]) => (
+              <li>
+                <span>{name}</span>
+                <b>{count}</b>
+                <i class="meter" style={`--part:${count / Math.max(...rows.map((row) => row[1]))}`} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))
+    }
+  </div>
+  <svg class="wire" aria-hidden="true"><path></path><circle r="5"></circle><circle r="5"></circle></svg>
+</div>
+
+<script>
+  import { moving, onView } from '../lib/motion';
+
+  const reader = document.querySelector<HTMLElement>('#reader')!;
+  const points = [...reader.querySelectorAll<HTMLElement>('.points li')];
+  const cards = [...reader.querySelectorAll<HTMLElement>('.card')];
+  const path = reader.querySelector<SVGPathElement>('.wire path')!;
+  const ends = reader.querySelectorAll('.wire circle');
+  const wide = matchMedia('(min-width: 62rem)');
+  let current = 0;
+  let visible = false;
+  let chosen = false;
+
+  /** A line with straight parts and round corners. */
+  function wire(stops: [number, number][]): string {
+    return stops
+      .map(([x, y], at) => {
+        const before = stops[at - 1];
+        const after = stops[at + 1];
+        if (!before || !after) {
+          return `${before ? 'L' : 'M'}${x} ${y}`;
+        }
+
+        const near = ([toX, toY]: [number, number]) => {
+          const length = Math.hypot(toX - x, toY - y);
+          const part = length ? Math.min(10, length / 2) / length : 0;
+          return `${x + (toX - x) * part} ${y + (toY - y) * part}`;
+        };
+        return `L${near(before)}Q${x} ${y} ${near(after)}`;
+      })
+      .join('');
+  }
+
+  function connect(animate: boolean) {
+    const box = reader.getBoundingClientRect();
+    const from = points[current].getBoundingClientRect();
+    const to = cards[current].getBoundingClientRect();
+    const report = cards[0].getBoundingClientRect();
+    const start: [number, number] = [from.right - box.left, from.top + from.height / 2 - box.top];
+    const middle = (start[0] + report.left - box.left) / 2;
+    const inFirstColumn = to.left - report.left < 5;
+    // A card in the second column is reached through the gap above it, so the line crosses no other card.
+    const above = to.top - box.top - 7;
+    const stops: [number, number][] = inFirstColumn
+      ? [start, [middle, start[1]], [middle, to.top + 24 - box.top], [to.left - box.left, to.top + 24 - box.top]]
+      : [start, [middle, start[1]], [middle, above], [to.left + 28 - box.left, above], [to.left + 28 - box.left, to.top - box.top]];
+    path.setAttribute('d', wire(stops));
+    [stops[0], stops[stops.length - 1]].forEach(([x, y], at) => ends[at].setAttribute('transform', `translate(${x} ${y})`));
+    if (animate && moving()) {
+      const length = path.getTotalLength();
+      path.animate([{ strokeDasharray: `0 ${length}` }, { strokeDasharray: `${length} 0` }], { duration: 450, easing: 'ease-out' });
+      ends[1].animate([{ opacity: 0 }, { opacity: 0, offset: 0.7 }, { opacity: 1 }], 450);
+    }
+  }
+
+  function show(index: number) {
+    current = index;
+    points.forEach((point, at) => point.querySelector('button')!.setAttribute('aria-pressed', String(at === index)));
+    cards.forEach((card, at) => card.classList.toggle('on', at === index));
+    connect(true);
+  }
+
+  points.forEach((point, at) => {
+    const choose = () => {
+      chosen = true;
+      if (at !== current) {
+        show(at);
+      }
+    };
+    point.addEventListener('pointerenter', choose);
+    point.addEventListener('click', choose);
+    point.addEventListener('focusin', choose);
+  });
+  reader.addEventListener('pointerleave', () => {
+    chosen = false;
+  });
+
+  new ResizeObserver(() => connect(false)).observe(reader);
+  onView(reader, (now) => {
+    visible = now;
+    reader.classList.toggle('seen', now);
+  });
+  setInterval(() => {
+    if (visible && !chosen && moving() && wide.matches && !reader.contains(document.activeElement)) {
+      show((current + 1) % points.length);
+    }
+  }, 4200);
+</script>

@@ -1,0 +1,70 @@
+---
+import { KeyRoundIcon, UserRoundIcon } from '@lucide/astro';
+
+const days = [
+  ['Monday', '8f3ac1'],
+  ['Tuesday', 'c41d7e'],
+  ['Wednesday', '07be52'],
+  ['Thursday', 'e96a30'],
+];
+---
+
+<div class="days" id="days">
+  <p class="who"><UserRoundIcon size={20} fill="var(--mint-2)" aria-hidden="true" /> The same person, on four days</p>
+  <ol>
+    {
+      days.map(([day, code], at) => (
+        <li class:list={{ now: at === days.length - 1 }}>
+          <span>{day}</span>
+          <b data-code={code}>{code}</b>
+          <small>
+            <KeyRoundIcon size={14} aria-hidden="true" /> <span class="gone">Key deleted</span><span class="used">Key in use</span>
+          </small>
+        </li>
+      ))
+    }
+  </ol>
+</div>
+
+<script>
+  import { moving, onView } from '../lib/motion';
+
+  const box = document.querySelector<HTMLElement>('#days')!;
+  const HIDDEN = '······';
+  const days = [...box.querySelectorAll('li')];
+  let current = days.length - 1;
+  let visible = false;
+
+  function show(index: number) {
+    current = index;
+    days.forEach((day, at) => {
+      day.classList.toggle('now', at === index);
+      day.classList.toggle('later', at > index);
+      day.querySelector('b')!.textContent = at > index ? HIDDEN : day.querySelector('b')!.dataset.code!;
+    });
+    const code = days[index].querySelector<HTMLElement>('b')!;
+    const text = code.dataset.code!;
+    let step = 0;
+    const timer = setInterval(() => {
+      step += 1;
+      const known = moving() ? Math.floor(step / 3) : text.length;
+      code.textContent = [...text].map((letter, at) => (at < known ? letter : Math.floor(Math.random() * 16).toString(16))).join('');
+      if (known >= text.length) {
+        clearInterval(timer);
+      }
+    }, 45);
+  }
+
+  onView(
+    box,
+    (now) => {
+      visible = now;
+    },
+    0.6,
+  );
+  setInterval(() => {
+    if (visible && moving()) {
+      show((current + 1) % days.length);
+    }
+  }, 2600);
+</script>

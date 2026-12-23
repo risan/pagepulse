@@ -1,0 +1,291 @@
+---
+import { AppWindowIcon, BookOpenCheckIcon, ChartLineIcon, ChevronDownIcon, EyeIcon, FilesIcon, GlobeIcon, HeartIcon, LayersIcon, LightbulbIcon, MapPinIcon, PauseIcon, PlayIcon, TimerIcon, TrendingUpIcon, UndoIcon, UsersIcon, WaypointsIcon } from '@lucide/astro';
+import { before, channels, countries, days, finished, line, metrics, pages, websites } from '../lib/demo';
+
+const flags = import.meta.glob<string>('/node_modules/country-flag-emoji-json/dist/images/{US,ID,IN,DE,GB,BR,FR,JP}.svg', {
+  eager: true,
+  query: '?url&no-inline',
+  import: 'default',
+});
+const icons = [UsersIcon, EyeIcon, LayersIcon, UndoIcon, TimerIcon, HeartIcon];
+const tabs = [
+  { id: 'visitors', icon: ChartLineIcon, title: 'How many people came?', color: 'lavender' },
+  { id: 'pages', icon: FilesIcon, title: 'What did they read?', color: 'pink' },
+  { id: 'sources', icon: WaypointsIcon, title: 'Where did they come from?', color: 'butter' },
+  { id: 'places', icon: GlobeIcon, title: 'Where are they?', color: 'mint' },
+];
+const peak = days.indexOf(299);
+const last = days.length - 1;
+---
+
+<div class="demo" id="demo">
+  <h2 class="unseen">The dashboard</h2>
+  <div class="tabs" role="tablist" aria-label="Questions that the dashboard answers">
+      {
+        tabs.map(({ id, icon: Icon, title, color }, at) => (
+          <button type="button" role="tab" id={`tab-${id}`} aria-controls={`view-${id}`} aria-selected={at === 0 ? 'true' : 'false'} tabindex={at === 0 ? 0 : -1} style={`--tint:var(--${color});--strong:var(--${color}-2)`}>
+            <Icon size={20} fill="var(--tint)" aria-hidden="true" />
+            <span>{title}</span>
+            <i />
+          </button>
+        ))
+      }
+  </div>
+
+  <div class="window">
+    <div class="bar">
+      <img src="/favicon.svg" alt="" width="24" height="24" />
+      <span class="site"><b>Field Notes</b> <span>example.com</span> <ChevronDownIcon size={14} aria-hidden="true" /></span>
+      <span class="periods" aria-hidden="true"><span>24h</span><span>7d</span><b>30d</b><span>90d</span><span>12mo</span><span>All</span></span>
+      <span class="live" id="live"><i></i><span><b>7</b> live</span></span>
+    </div>
+
+    <div class="views">
+      <section role="tabpanel" id="view-visitors" aria-labelledby="tab-visitors" class="view on">
+        <ul class="metrics">
+          {
+            metrics.map(({ name, value, change, good, trend }, at) => {
+              const Icon = icons[at];
+              return (
+                <li>
+                  <span><Icon size={14} aria-hidden="true" /> {name}</span>
+                  <p><b data-count>{value}</b> <small class={good ? 'good' : 'bad'}>{change}</small></p>
+                  <svg viewBox="0 -2 100 28" preserveAspectRatio="none" aria-hidden="true">
+                    <path class="fill" d={`${line(trend, 100, 24)}V26H0Z`} />
+                    <path class="stroke" d={line(trend, 100, 24)} vector-effect="non-scaling-stroke" />
+                  </svg>
+                </li>
+              );
+            })
+          }
+        </ul>
+        <div class="card chart">
+          <h3><ChartLineIcon size={16} aria-hidden="true" /> Visitors over time</h3>
+          <div class="plot">
+            <div class="grid" aria-hidden="true"><span>300</span><span>200</span><span>100</span><span>0</span></div>
+            <svg viewBox="0 0 1000 300" preserveAspectRatio="none" role="img" aria-label="Visitors per day. Most days have about 30, and December 14 has 299.">
+              <path class="fill" d={`${line(days, 1000, 300, 300)}V300H0Z`}></path>
+              <path class="old" d={line(before, 1000, 300, 300)} vector-effect="non-scaling-stroke"></path>
+              <path class="stroke" d={line(days, 1000, 300, 300)} pathLength="1" vector-effect="non-scaling-stroke"></path>
+            </svg>
+            <p class="mark" id="mark" data-days={days.join()} style={`left:${(peak / last) * 100}%;top:0.4%`} aria-hidden="true"><i></i><span>299 · Dec 14</span></p>
+          </div>
+          <p class="dates" aria-hidden="true"><span>Nov 24</span><span>Dec 4</span><span>Dec 14</span><span>Dec 23</span></p>
+        </div>
+        <div class="card insights">
+          <h3><LightbulbIcon size={16} aria-hidden="true" /> Insights</h3>
+          <ul>
+            <li><TrendingUpIcon size={16} aria-hidden="true" /><p><b>Busiest day: Mon, Dec 14.</b> 299 visitors, 10.0× a typical day.</p></li>
+            <li><TrendingUpIcon size={16} aria-hidden="true" /><p><b>New source: Hacker News.</b> It sent 437 views. It sent none in the previous 30 days.</p></li>
+            <li><TrendingUpIcon size={16} aria-hidden="true" /><p><b>Rising: /posts/sqlite-is-enough/.</b> Views went from 62 to 614.</p></li>
+            <li><TrendingUpIcon size={16} aria-hidden="true" /><p><b>AI assistants send readers.</b> 155 views came from AI assistants, most from ChatGPT.</p></li>
+          </ul>
+        </div>
+      </section>
+
+      <section role="tabpanel" id="view-pages" aria-labelledby="tab-pages" class="view">
+        <div class="card wide">
+          <h3><FilesIcon size={16} aria-hidden="true" /> Pages</h3>
+          <table>
+            <thead><tr><th>Page</th><th>Views</th><th>Visitors</th><th>Time</th><th>Scroll</th></tr></thead>
+            <tbody>
+              {
+                pages.map(({ path, views, visitors, time, scroll }) => (
+                  <tr>
+                    <th scope="row"><span>{path}</span><i class="meter" style={`--part:${views / pages[0].views}`} /></th>
+                    <td><b>{views}</b></td>
+                    <td>{visitors}</td>
+                    <td>{time}</td>
+                    <td>{scroll}%</td>
+                  </tr>
+                ))
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="card side">
+          <h3><BookOpenCheckIcon size={16} aria-hidden="true" /> Reading completion</h3>
+          <p class="big"><b data-count>38%</b> <span>612 of 1,610 measured views</span></p>
+          <ul class="rows">
+            {
+              finished.map(({ path, rate }) => (
+                <li><span>{path}</span><b>{rate}%</b><i class="meter" style={`--part:${rate / 100}`} /></li>
+              ))
+            }
+          </ul>
+        </div>
+      </section>
+
+      <section role="tabpanel" id="view-sources" aria-labelledby="tab-sources" class="view">
+        <div class="card wide">
+          <h3><WaypointsIcon size={16} aria-hidden="true" /> Traffic sources</h3>
+          <table>
+            <thead><tr><th>Channel</th><th>Views</th><th>Change</th><th>Share</th><th>Time</th></tr></thead>
+            <tbody>
+              {
+                channels.map(({ name, views, change, share, time }) => (
+                  <tr class="tall">
+                    <th scope="row"><span>{name}</span><i class="meter" style={`--part:${views / channels[0].views}`} /></th>
+                    <td><b>{views}</b></td>
+                    <td class={change.startsWith('+') ? 'good' : 'bad'}>{change}</td>
+                    <td>{share}</td>
+                    <td>{time}</td>
+                  </tr>
+                ))
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="card side">
+          <h3><AppWindowIcon size={16} aria-hidden="true" /> Websites &amp; apps</h3>
+          <ul class="rows">
+            {
+              websites.map(({ name, views }) => (
+                <li><span>{name}</span><b>{views}</b><i class="meter" style={`--part:${views / websites[0].views}`} /></li>
+              ))
+            }
+          </ul>
+        </div>
+      </section>
+
+      <section role="tabpanel" id="view-places" aria-labelledby="tab-places" class="view">
+        <div class="card wide map">
+          <h3><MapPinIcon size={16} aria-hidden="true" /> Visitor map</h3>
+          <div class="globe"><canvas id="globe" role="img" aria-label="A globe that turns to the countries in the list."></canvas></div>
+          <p id="place"><b>United States</b> · 984 views</p>
+        </div>
+        <div class="card side">
+          <h3><GlobeIcon size={16} aria-hidden="true" /> Top countries</h3>
+          <ul class="rows flags" id="countries">
+            {
+              countries.map(({ name, flag, id, at, views, share }) => (
+                <li data-id={id} data-at={at.join()}>
+                  <span><img src={flags[`/node_modules/country-flag-emoji-json/dist/images/${flag}.svg`]} alt="" width="20" height="20" loading="lazy" /> <span>{name}</span></span>
+                  <b>{views} <small>{share}</small></b>
+                  <i class="meter" style={`--part:${views / countries[0].views}`} />
+                </li>
+              ))
+            }
+          </ul>
+        </div>
+      </section>
+    </div>
+  </div>
+  <p class="caption">
+    A small copy of the dashboard, with a made-up blog.
+    <button type="button" id="pause"><PauseIcon size={15} aria-hidden="true" /><PlayIcon size={15} aria-hidden="true" /> <span>Pause animations</span></button>
+  </p>
+</div>
+
+<script>
+  import { moving, onMotion, onView, toggleMotion } from '../lib/motion';
+
+  const demo = document.querySelector<HTMLElement>('#demo')!;
+  const tabs = [...demo.querySelectorAll<HTMLButtonElement>('[role=tab]')];
+  const views = [...demo.querySelectorAll<HTMLElement>('.view')];
+  const pause = document.querySelector<HTMLButtonElement>('#pause')!;
+  const mark = document.querySelector<HTMLElement>('#mark')!;
+  const live = document.querySelector<HTMLElement>('#live')!;
+  let current = 0;
+  let visible = false;
+
+  /** Runs for some seconds with a number from 0 to 1. It stops when another run takes its place. */
+  function run(seconds: number, step: (part: number) => void) {
+    const view = current;
+    const start = performance.now();
+    const frame = (now: number) => {
+      const part = view === current && moving() ? Math.min((now - start) / 1000 / seconds, 1) : 1;
+      step(1 - (1 - part) ** 3);
+      if (part < 1) {
+        requestAnimationFrame(frame);
+      }
+    };
+    requestAnimationFrame(frame);
+  }
+
+  const full = new Map([...demo.querySelectorAll<HTMLElement>('[data-count]')].map((element) => [element, element.textContent!]));
+  function countUp(view: HTMLElement) {
+    const numbers = [...full].filter(([element]) => view.contains(element));
+    run(1.1, (part) => {
+      for (const [element, text] of numbers) {
+        const digits = text.match(/[\d.,]+/)![0];
+        const value = Number(digits.replaceAll(',', '')) * part;
+        element.textContent =
+          part === 1 ? text : text.replace(digits, digits.includes('.') ? value.toFixed(1) : Math.round(value).toLocaleString('en-US'));
+      }
+    });
+  }
+
+  const perDay = mark.dataset.days!.split(',').map(Number);
+  const best = perDay.indexOf(Math.max(...perDay));
+  const first = Date.UTC(2026, 10, 24);
+  function follow() {
+    run(2.2, (part) => {
+      const day = Math.round(part * best);
+      const date = new Date(first + day * 86_400_000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+      mark.style.left = `${(day / (perDay.length - 1)) * 100}%`;
+      mark.style.top = `${100 - perDay[day] / 3}%`;
+      mark.classList.toggle('early', day < perDay.length / 3);
+      mark.querySelector('span')!.textContent = `${perDay[day]} · ${date}`;
+    });
+  }
+
+  let globe: Promise<typeof import('../lib/globe')> | undefined;
+  function show(index: number) {
+    current = index;
+    tabs.forEach((tab, at) => {
+      tab.setAttribute('aria-selected', String(at === index));
+      tab.tabIndex = at === index ? 0 : -1;
+    });
+    views.forEach((view, at) => view.classList.toggle('on', at === index));
+    if (index === 0) {
+      follow();
+    }
+    if (index === 3) {
+      globe ??= import('../lib/globe');
+      void globe.then(({ startGlobe }) => startGlobe());
+    }
+    countUp(views[index]);
+  }
+
+  tabs.forEach((tab, at) => {
+    tab.addEventListener('click', () => {
+      // The visitor chooses now, so the demo stops to change by itself.
+      demo.classList.add('chosen');
+      show(at);
+    });
+    tab.addEventListener('keydown', ({ key }) => {
+      const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 }[key];
+      if (to !== undefined) {
+        const next = tabs[(to + tabs.length) % tabs.length];
+        next.focus();
+        next.click();
+      }
+    });
+    tab.querySelector('i')!.addEventListener('animationend', () => show((at + 1) % tabs.length));
+  });
+
+  pause.addEventListener('click', toggleMotion);
+  onMotion((on) => {
+    pause.querySelector('span')!.textContent = on ? 'Pause animations' : 'Play animations';
+  });
+  onView(demo, (now) => {
+    demo.classList.toggle('seen', now);
+    if (now && !visible) {
+      show(current);
+    }
+    visible = now;
+  });
+
+  setInterval(() => {
+    if (visible && moving() && !document.hidden) {
+      const number = live.querySelector('b')!;
+      const now = Number(number.textContent);
+      const next = now + (now > 8 || (now > 5 && Math.random() < 0.45) ? -1 : 1);
+      number.textContent = String(next);
+      if (next > now) {
+        live.dispatchEvent(new CustomEvent('visit', { bubbles: true }));
+      }
+    }
+  }, 4100);
+</script>

@@ -14,9 +14,17 @@ export default defineConfig({
   fonts: [
     {
       provider: fontProviders.fontsource(),
-      name: 'Schibsted Grotesk',
+      name: 'Young Serif',
+      cssVariable: '--font-title',
+      weights: [400],
+      styles: ['normal'],
+      fallbacks: ['Georgia', 'serif'],
+    },
+    {
+      provider: fontProviders.fontsource(),
+      name: 'Figtree',
       cssVariable: '--font-text',
-      weights: ['400 900'],
+      weights: ['300 900'],
       styles: ['normal'],
       fallbacks: ['system-ui', 'sans-serif'],
     },
