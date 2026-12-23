@@ -1,0 +1,119 @@
+# Tracking
+
+One script tag does the work. Everything else on this page is optional.
+
+## The script tag
+
+Add it to the `<head>` of every page:
+
+```html
+<script defer src="https://stats.example.com/script.js" data-site="example.com"></script>
+```
+
+It counts a page view when a page loads, and when a single-page app changes the page. It also measures
+how long the page is visible and how far people scroll, and counts clicks on links to other websites.
+
+The script is at most 2 KB (compressed). It sets no cookies, and stores nothing in a normal reader's
+browser. A typical visit sends two small requests: one at the start and one at the end. It does nothing on
+`localhost`, on `*.local` addresses, and in automated browsers.
+
+| Attribute | What it does |
+| :--- | :--- |
+| `data-site` | The domain that you added under **Sites**. Required. |
+| `data-auto="false"` | Does not count page views by itself. Call `cfAnalytics.pageview()` in your code. |
+| `data-outbound="false"` | Does not count clicks on links to other websites. |
+| `data-missing` | Marks your 404 page. See [Missing pages](#missing-pages). |
+
+For a click, the script sends only the hostname of the link, plus the owner and repository for GitHub.
+
+## Ignore your own visits
+
+Open your site once with `?pagepulse=ignore` at the end of the address:
+
+```text
+https://example.com/?pagepulse=ignore
+```
+
+This browser is no longer counted on this site: no page views, reading time, link clicks, or likes. To
+count it again, use `?pagepulse=count`. Both links are also in the dashboard, under **Sites** → the gear
+icon.
+
+Repeat it in each browser that you use, for `www.` if your site opens there, and after you clear the
+site's data. The choice is one `localStorage` entry on your own site.
+
+Your page still shows its view and like counts. If your code calls the HTTP API itself, check
+`localStorage.getItem('pagepulse') === 'ignore'` first.
+
+## Missing pages
+
+Find broken links: use this tag on your 404 page, in place of the normal one:
+
+```html
+<script defer src="https://stats.example.com/script.js" data-site="example.com" data-auto="false" data-missing></script>
+```
+
+The dashboard then lists each missing address, with the page or website that links to it. These visits
+do not count as page views.
+
+## Campaigns
+
+Add tags to the links that you share, for example in a newsletter:
+
+```text
+https://example.com/hello/?utm_source=newsletter&utm_medium=email&utm_campaign=december
+```
+
+The dashboard shows them under **Traffic sources** → **Campaigns**. Pagepulse reads `utm_source`,
+`utm_medium`, `utm_campaign`, and `ref`.
+
+A tagged visit without another referring website counts in the **Campaigns** channel. AI assistants such as
+`chatgpt.com` tag their links themselves, and count as **AI assistants**.
+
+## Show views and likes
+
+`window.cfAnalytics` reads and changes the counters of a page.
+
+```html
+<p><span id="views"></span> views</p>
+<button id="like">Like <span id="likes"></span></button>
+
+<script>
+  document.addEventListener('cf-analytics:pageview', (event) => {
+    if (event.detail) {
+      document.querySelector('#views').textContent = event.detail.views;
+      document.querySelector('#likes').textContent = event.detail.likes;
+    }
+  });
+
+  document.querySelector('#like').addEventListener('click', async () => {
+    const result = await window.cfAnalytics?.like();
+    if (result) {
+      document.querySelector('#likes').textContent = result.likes;
+    }
+  });
+</script>
+```
+
+| Call | Result |
+| :--- | :--- |
+| `cfAnalytics.last` | A promise with the latest page view: `{ ok, id, views, likes }` |
+| `cfAnalytics.pageview()` | Counts a page view. Same result as `last` |
+| `cfAnalytics.like(count, options)` | Adds 1 to 10 likes: `{ ok, views, likes }`. Options: `slug`, `keepalive` |
+| `cfAnalytics.stats(slug)` | Reads the counters of this page or another one: `{ site, slug, views, likes }` |
+
+These promises never fail. They give `null` when counting is off or a request does not work. One visitor
+can add up to 10 likes per page and day.
+
+## Page IDs
+
+Counters belong to a page ID, also called slug. It comes from the address: `/blog/hello/` becomes
+`blog/hello`, and `/` becomes `index`. To choose it yourself, for example to keep the counts after you move
+a page:
+
+```html
+<meta name="cf-analytics:slug" content="hello">
+```
+
+A page ID is lowercase and at most 128 characters long. It keeps letters, digits, and
+`/ _ - . ~ + @ ! $ & ' ( ) * ; =`. Commas and colons are left out, and percent-encoded characters lose
+their `%`.

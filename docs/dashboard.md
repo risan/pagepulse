@@ -1,0 +1,60 @@
+# Dashboard
+
+The **Stats** page shows one site at a time. It opens with the last seven days. Every number is explained
+in [Metrics and privacy](./metrics.md).
+
+## Choose a period
+
+- The tabs show the last 24 hours, 7, 30, or 90 days, 12 months, or all time. The arrows move one
+  period back or forward.
+- Choose the dates, or **Custom**, to open the calendar. Choose the same date twice for one day. A range
+  can have up to 366 days.
+- One day shows hours. Longer periods show days, and all time shows months.
+- Each period is compared with the one before it. A running period is compared up to the same local time.
+  All time has no comparison.
+
+## Filter the report
+
+Choose a row in **Pages**, **Traffic sources**, **Top countries**, **Top cities**, **Devices**,
+**Browsers**, or **Operating systems**. Filters add up, and show as chips above the report. A row also has a
+button that leaves this value out.
+
+The address of the page holds the site, period, and filters, so you can bookmark a report. **Copy report
+link** copies it for others. They still need access to your dashboard.
+
+**Saved filters** keeps named sets of filters in your browser, for each site and signed-in person.
+
+## Find a page
+
+Press `/` to search all page views ever counted. Type words in any order, or skip letters: `fix bl`
+and `fxng` both find `/fixing-blurry-images/`. Use the arrow keys, then Enter. Your dates and other filters
+stay.
+
+## Look closer
+
+- **Chart**: choose a point to see the five top pages and sources of that hour, day, or month. With the
+  keyboard, use the arrow keys and Enter.
+- **Chart notes**: mark a date, such as a release. Notes stay in your browser.
+- **Insights**: short sentences about what changed, such as a rising page or a new source.
+- **Change**: point at a value to see the counts before and now.
+- **Quality** in **Traffic sources**: compare how many people finish reading, leave at once, or scroll far,
+  for each source.
+- **Campaigns** in **Traffic sources**: views by UTM tag. **UTM filters** matches any mix of source,
+  medium, and campaign.
+- **Reading completion** → **Below average**: popular pages that people do not finish.
+- **Missing pages**: addresses that showed your 404 page, and who links to them.
+- **Visitor map**: drag to turn the globe, and use **+** and **−** to zoom. Point at a country or city in
+  the lists to fly there. City positions are approximate.
+
+## Export
+
+Choose **View data** on a chart or list to see its rows, then **Download CSV**. The file has all matching
+rows in the order that you see. It holds totals only, never single visits.
+
+## Good to know
+
+- Reports are cached for one minute (24 hours, 7 days, custom) or ten minutes (the other periods).
+  **Refresh** within that time can show the same numbers.
+- The number of live visitors is never cached. It covers the last 5 minutes.
+- Saved filters, notes, and recent pages are stored in your browser. They are not in shared links.
+- City names come from [GeoNames](https://www.geonames.org/). They cover places with at least 15,000 people.

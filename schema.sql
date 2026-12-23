@@ -1,4 +1,4 @@
--- Fresh install. Upgrading an existing database? Run the files in migrations/ instead (see README.md).
+-- Fresh install. Upgrading an existing database? Run the files in migrations/ instead (see docs/upgrading.md).
 
 CREATE TABLE IF NOT EXISTS sites (
   id TEXT PRIMARY KEY,
