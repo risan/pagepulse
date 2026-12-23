@@ -13,15 +13,17 @@ Run the files that your database does not have yet, in this order:
 
 | File | It adds |
 | :--- | :--- |
-| [`0002_v2.sql`](../migrations/0002_v2.sql) | to `events`: `value`, `visitor_hash`, `engaged_ms`, `utm_source`, `utm_medium`, `utm_campaign`; the table `salts` |
-| [`0003_scroll_and_slug_index.sql`](../migrations/0003_scroll_and_slug_index.sql) | to `events`: `scroll_depth` and an index |
+| [`0002_v2.sql`](../migrations/0002_v2.sql) | to `events`: `value`, `visitor_hash`, `engaged_ms`, `utm_source`, `utm_medium`, `utm_campaign`, and the index `idx_events_visitor`; the table `salts`. It removes five older indexes |
+| [`0003_scroll_and_slug_index.sql`](../migrations/0003_scroll_and_slug_index.sql) | to `events`: `scroll_depth` and the index `idx_events_site_slug_time` |
 | [`0004_sites.sql`](../migrations/0004_sites.sql) | to `sites`: `popular` and `removed_at` |
 | [`0005_notifications.sql`](../migrations/0005_notifications.sql) | the table `notifications` |
 
-See which columns and tables you have:
+See which columns, indexes, and tables you have. An empty answer means that a table does not exist:
 
 ```bash
 npx wrangler d1 execute cf-analytics --remote --command "PRAGMA table_info(events)"
+npx wrangler d1 execute cf-analytics --remote --command "PRAGMA index_list(events)"
+npx wrangler d1 execute cf-analytics --remote --command "PRAGMA table_info(salts)"
 npx wrangler d1 execute cf-analytics --remote --command "PRAGMA table_info(sites)"
 npx wrangler d1 execute cf-analytics --remote --command "PRAGMA table_info(notifications)"
 ```
@@ -32,8 +34,8 @@ Run each missing file **once**:
 npx wrangler d1 execute cf-analytics --remote --file=migrations/0005_notifications.sql
 ```
 
-If a run fails with "duplicate column name", a part of that file is already there. Compare your tables with the
-list above, and run only the missing lines of the file.
+If a run fails with "duplicate column name", a part of that file is already there. Run the lines for the
+missing columns one by one, then all lines that start with `CREATE` or `DROP`. Those are safe to repeat.
 
 After you remove a site in the dashboard, do not go back to a version without `0004_sites.sql`. It would
 start counting that site again.
@@ -56,15 +58,3 @@ If every address behind an ID gets the same new ID, you can keep its count. A fe
 move the rows in `events` and `page_stats` to the new ID in one transaction. Add the numbers together if the
 new ID already has a row. Going back to the old version needs the reverse. Leave an ID that several pages
 shared, and one that you set yourself without a symbol.
-
-## From version 1
-
-- The old Worker was named `cf-analytics`. Keep your old `name` in `wrangler.jsonc`. With a new name you get a
-  second Worker, without your domain and secrets.
-- The dashboard needs [Cloudflare Access](../README.md#5-protect-the-dashboard) now. After you can sign in, delete
-  the old token with `npx wrangler secret delete ADMIN_TOKEN`.
-- `/api/v1` routes need a `site`, and requests that write need the `Origin` of that site. The old report route
-  `/api/v1/analytics/breakdown` is gone.
-- Visitors, bounce rate, time on page, and campaigns start on the day of the upgrade. Older views have no
-  visitor hash.
-- Version 1 stored one row per like request, not its count. So older likes count as 1 per request.

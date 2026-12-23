@@ -29,17 +29,17 @@ uses the same browser profile can see them.
 
 Press `/` to search all page views ever counted. Type words in any order, or skip letters: `fix bl`
 and `fxng` both find `/fixing-blurry-images/`. Use the arrow keys, then Enter. Your dates and other filters
-stay. The search box inside **Pages** looks only at the rows of the current list.
+stay, but a page that you left out before is no longer left out. The search box inside **Pages** looks only at the rows of the current list.
 
 ## Look closer
 
 - **Chart**: choose a point to see the five top pages and sources of that hour, day, or month. With the
   keyboard, use the arrow keys and Enter.
-- **Chart notes**: mark a date, such as a release. Notes stay in your browser.
+- **Chart notes**: mark a date, such as a release. Notes stay in your browser, which must allow storage.
 - **Insights**: short sentences about what changed, such as a rising page or a new source.
 - **Change**: point at a value to see the counts before and now.
-- **Quality** in **Traffic sources**: compare how many people finish reading, leave at once, or scroll far,
-  for each source.
+- **Quality** in **Traffic sources**: compare reading completion, bounce rate, and average scroll depth for each
+  source.
 - **Campaigns** in **Traffic sources**: views by UTM tag. **UTM filters** matches any mix of source,
   medium, and campaign.
 - **Reading completion** → **Below average**: pages among the ten busiest, with at least 20 measured views,
@@ -53,7 +53,7 @@ stay. The search box inside **Pages** looks only at the rows of the current list
 Choose **View data** on a chart or list to see its rows, then **Download CSV**. The file has all matching
 rows in the order that you see. It holds totals only, never single visits.
 
-Lists hold the top 50 pages, the top 20 websites, and the top 10 campaigns. A search or export of a list
+Lists hold at most 50 pages, 20 websites, and 10 campaigns. A search or export of a list
 covers only these.
 
 ## Good to know

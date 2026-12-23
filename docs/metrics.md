@@ -13,11 +13,11 @@ For each page view, Pagepulse stores:
 
 It has no field for the IP address or the full browser name (user agent), and it sets no cookies. The data is
 in your own database, for as long as you want. Three things leave it: reports are cached at Cloudflare for up
-to 10 minutes, the optional emails hold the top pages and sources, and the dashboard keeps your notes and saved
-filters in your browser.
+to 10 minutes, the optional emails hold the top pages and sources, and the dashboard keeps your notes, saved
+filters, and recently opened pages in your browser.
 
-**Keep personal data out of your addresses.** Pagepulse removes the part after `?`, but stores the path and the
-campaign tags as they are. A page such as `/invite/jane@example.com` would be in your reports.
+**Keep personal data out of your addresses.** Pagepulse removes the part after `?`, but stores the path, the
+campaign tags, and the website that a visitor came from. A page such as `/invite/jane@example.com` would be in your reports.
 
 **The visitor hash** is made from a random daily value, the site, the IP address, and the user agent. The
 random value changes every day at midnight UTC. The old one is deleted when the first visit of the new day
@@ -33,18 +33,19 @@ so check your own rules.
 | **Visitors** | Different people per day. Someone who visits on 3 days of a week counts as 3 visitors. |
 | **Page views** | Pages opened, also inside single-page apps. Bots and prefetched links are not counted. |
 | **Views per visitor** | Page views divided by visitors. Only views with a visitor hash. |
-| **Bounce rate** | The share of visitors with exactly one page view on the whole site that day. |
+| **Bounce rate** | The share of visitors with exactly one page view on the whole site, within the period. |
 | **Time on page** | How long the page was open and visible, on average. At most 30 minutes per view. |
 | **Likes** | All likes given. One visitor can add up to 10 likes per page and day. |
 | **Live** | Visitors with a page view in the last 5 minutes. |
 
-Days and hours use the time zone of your browser. Stored times are UTC.
+Days and hours use the time zone of your browser. The visitor hash changes at midnight UTC, so one person can
+count twice on one of your days.
 
 ## Reading
 
 - **Scroll depth**: the farthest point that the reader reached, from 0 to 100%.
 - **Reading completion**: the share of views that reached at least 90% of the page and lasted at least 10
-  seconds. It uses only views that report both time and depth. A short page can fit on one screen, so this is
+  seconds. It uses only views that report a time above zero and a depth. A short page can fit on one screen, so this is
   an estimate.
 - **Coverage**: not every view reports time and depth. Each report says how many did, and counts only
   those.
@@ -55,7 +56,8 @@ Days and hours use the time zone of your browser. Stored times are UTC.
   and on the same UTC day. Filters choose the first page.
 - **Entry pages**: views that came directly or from another website.
 - **Exit pages**: the last page of a visit, after 30 minutes without another view. Views from the last 30
-  minutes of the report, or of a UTC day, are left out, because the visit may still go on.
+  minutes of the report, or of a UTC day, are left out, because the visit may still go on. The exit rate divides
+  exits by the other views of the page.
 - **Outbound links**: clicks on links to other websites, by website and page. For GitHub links, also the
   project.
 
@@ -78,6 +80,9 @@ Several open tabs or a shared network can mix up these estimates.
   14,000 page views. Likes, link clicks, and missing pages write rows too.
 - **Reads**: the free plan allows 5 million rows a day. A report reads the rows of its period and of the
   period before, several times. All time reads every event of the site, so it needs the most.
+
+- **Data from version 1** has no visitor hash, reading time, or campaigns, and counts one like per request. The
+  public counters kept their old totals.
 
 ## Why a D1 database?
 
