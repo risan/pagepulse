@@ -5,7 +5,8 @@ export interface ReportDates {
   to: string;
 }
 
-export const DAY_MS = 86_400_000;
+export const HOUR_MS = 3_600_000;
+export const DAY_MS = 24 * HOUR_MS;
 
 export function localDate(now: Date, offsetMinutes: number): string {
   return new Date(now.getTime() + offsetMinutes * 60_000).toISOString().slice(0, 10);
@@ -52,7 +53,7 @@ export function maxBack(period: Period, now: Date, offset: number) {
     return Math.max(0, Math.floor(months / 12) - 1);
   }
 
-  const units = period === '24h' ? 3_600_000 : DAY_MS;
+  const units = period === '24h' ? HOUR_MS : DAY_MS;
   const size = parseInt(period, 10);
   return Math.max(0, Math.floor((Math.floor(local.getTime() / units) + 1) / size) - 1);
 }

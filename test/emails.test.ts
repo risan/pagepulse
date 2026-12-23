@@ -152,6 +152,46 @@ describe('weekly email', () => {
     expect(email.html).not.toContain('<blog>');
   });
 
+  it('draws the views of each local day and links the pages', async () => {
+    await insert([
+      ...many(2, { at: '2026-12-13T17:00:00Z' }), // Monday 00:00:00 in Jakarta
+      { at: '2026-12-14T16:59:59Z', slug: 'about' }, // Monday 23:59:59
+      { at: '2026-12-14T17:00:00Z' }, // Tuesday
+      ...many(4, { at: '2026-12-20T16:59:59Z' }), // Sunday 23:59:59
+    ]);
+    const { fake, sent } = mailEnv();
+    await sendDueEmails(fake, MONDAY);
+    const [{ text, html }] = sent;
+    expect(text).toContain('Page views per day: Mon 3, Tue 1, Wed 0, Thu 0, Fri 0, Sat 0, Sun 4');
+    expect([...html.matchAll(/title="(\w+: \d+)"/g)].map(([, bar]) => bar)).toEqual(
+      ['Mon: 3', 'Tue: 1', 'Wed: 0', 'Thu: 0', 'Fri: 0', 'Sat: 0', 'Sun: 4']
+    );
+    expect(html).toContain('<a href="https://example.com/post/"');
+    expect(html).toContain('No views or likes, as in the week before:</b> <a href="https://stats.example.com/dashboard?site=quiet.com');
+  });
+
+  it('counts the days of a week in which the clock changes', async () => {
+    await insert([
+      { at: '2026-10-24T21:59:59Z' }, // Saturday 23:59:59 in Berlin, still summer time
+      ...many(2, { at: '2026-10-24T22:00:00Z' }), // Sunday 00:00:00
+      ...many(3, { at: '2026-10-25T22:59:59Z' }), // Sunday 23:59:59, now winter time
+    ]);
+    const { fake, sent } = mailEnv(undefined, { REPORT_TIME_ZONE: 'Europe/Berlin' });
+    await sendDueEmails(fake, new Date('2026-10-26T09:00:00Z'));
+    expect(sent[0].text).toContain('Fri 0, Sat 1, Sun 5');
+  });
+
+  it('keeps addresses from visitors inside the link', async () => {
+    await env.DB.prepare(
+      `INSERT INTO events (site, type, slug, path, referrer, source_group, created_at)
+      VALUES ('example.com', 'view', 'x', '/"><script>', 'direct', 'direct', '2026-12-15 10:00:00')`
+    ).run();
+    const { fake, sent } = mailEnv();
+    await sendDueEmails(fake, MONDAY);
+    expect(sent[0].html).toContain('<a href="https://example.com/&quot;&gt;&lt;script&gt;"');
+    expect(sent[0].html).not.toContain('<script');
+  });
+
   it('says what it knows about visitors when views have no visitor id', async () => {
     const lines = async (before: (string | null)[], now: (string | null)[]) => {
       await env.DB.batch([env.DB.prepare('DELETE FROM events'), env.DB.prepare('DELETE FROM notifications')]);
@@ -370,6 +410,15 @@ describe('spike email', () => {
     expect(sent[0].text).toContain('60 page views in 24 hours. A usual day has 20.');
     expect(sent[0].text).toContain('- /post/: 59\n- /other/: 1');
     expect(sent[0].text).toContain('- Hacker News: 59');
+  });
+
+  it('draws the views of each hour', async () => {
+    await insert([...steady(1), ...many(20, { at: ago(DAY) }), ...many(30, { at: ago(1.5 * HOUR) }), ...many(9, { at: ago(1000) })]);
+    const { fake, sent } = mailEnv();
+    await sendDueEmails(fake, NOW);
+    const bars = [...sent[0].html.matchAll(/title="([\d:]+): (\d+)"/g)].map(([, name, views]) => [name, Number(views)]);
+    expect(bars).toHaveLength(24);
+    expect(bars.filter(([, views]) => views !== 0)).toEqual([['12:00', 20], ['10:00', 30], ['11:00', 9]]);
   });
 
   it('counts exactly 24 hours', async () => {

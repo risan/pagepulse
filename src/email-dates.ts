@@ -1,6 +1,5 @@
-import { DAY_MS } from './report-dates';
+import { DAY_MS, HOUR_MS } from './report-dates';
 
-const HOUR_MS = 60 * 60 * 1000;
 const SEND_HOUR = 8;
 
 /** How far the zone's clock is ahead of UTC at that moment. */
@@ -42,6 +41,10 @@ export function localTimeLabel(at: Date, timeZone: string): string {
     minute: '2-digit',
     hourCycle: 'h23',
   }).format(at);
+}
+
+export function localClock(at: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat('en-US', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
 }
 
 export interface ReportWeek {

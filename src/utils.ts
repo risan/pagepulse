@@ -1,4 +1,4 @@
-import { DAY_MS, type ReportDates } from './report-dates';
+import { DAY_MS, HOUR_MS, type ReportDates } from './report-dates';
 import type { DeviceType, Granularity, Period, SourceGroup } from './types';
 
 export const CORS_HEADERS: Record<string, string> = {
@@ -615,7 +615,6 @@ export function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-const HOUR_MS = 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
 
 const MIN_TZ_OFFSET_MINUTES = -720;
