@@ -19,7 +19,7 @@ export const GUIDES: Guide[] = [
     name: 'Get started',
     title: 'Install Pagepulse on Cloudflare',
     description:
-      'Install Pagepulse in your own Cloudflare account: create the database, deploy, protect the dashboard, and add your first site.',
+      'Install Pagepulse in your own Cloudflare account: deploy it, protect the dashboard, and add your first site.',
     source: 'README.md',
     intro: true,
   },
