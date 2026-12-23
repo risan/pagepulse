@@ -8,16 +8,19 @@ export interface Guide {
   title: string;
   description: string;
   source: string;
+  /** Shows the description, for a guide without its own first sentence. */
+  intro?: boolean;
 }
 
 export const GUIDES: Guide[] = [
   {
     id: 'start',
     name: 'Get started',
-    title: 'Get started with Pagepulse',
+    title: 'Install Pagepulse on Cloudflare',
     description:
       'Install Pagepulse in your own Cloudflare account: create the database, deploy, protect the dashboard, and add your first site.',
     source: 'README.md',
+    intro: true,
   },
   {
     id: 'setup',
@@ -70,6 +73,7 @@ export const GUIDES: Guide[] = [
     title: 'Upgrade Pagepulse',
     description: 'Get a new version of Pagepulse: which database changes to run, and in which order.',
     source: 'docs/upgrading.md',
+    intro: true,
   },
 ];
 

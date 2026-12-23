@@ -6,7 +6,7 @@ const cards = [
     icon: TimerIcon,
     color: 'lavender',
     title: 'How long they stay',
-    text: 'The clock runs only while the page is visible. A forgotten tab does not count.',
+    text: 'The clock runs only while the page is visible. A tab in the background does not count.',
     card: 'Time on page',
     note: '25% lasted at least a minute.',
     rows: [
@@ -21,7 +21,7 @@ const cards = [
     icon: MouseIcon,
     color: 'pink',
     title: 'Where they stop',
-    text: 'Scroll depth shows how far people get, and which posts they finish.',
+    text: 'See how far people scroll, and which pages they read to the end.',
     card: 'Scroll depth',
     note: '42% reached 75% depth.',
     rows: [
@@ -35,7 +35,7 @@ const cards = [
     icon: RouteIcon,
     color: 'mint',
     title: 'What they open next',
-    text: 'See the way from page to page, and the page where visits end.',
+    text: 'See which page people open next, and on which page they leave.',
     card: 'Page transitions',
     rows: [
       ['/posts/sqlite-is-enough/ → /posts/a-tiny-http-cache/', 31],
@@ -47,7 +47,7 @@ const cards = [
     icon: ExternalLinkIcon,
     color: 'sky',
     title: 'Which links they follow',
-    text: 'Clicks to other websites, with the page that they came from.',
+    text: 'See which links to other websites people click, and on which page.',
     card: 'Outbound links',
     rows: [
       ['sqlite.org', 64],
@@ -59,7 +59,7 @@ const cards = [
     icon: FileQuestionMarkIcon,
     color: 'butter',
     title: 'Which links are broken',
-    text: 'Mark your 404 page once. Then you see the missing addresses that people open most.',
+    text: 'Mark your 404 page once. Then you see which missing pages people try to open.',
     card: 'Missing pages',
     rows: [
       ['/posts/sqlite-enough/', 21],
@@ -86,7 +86,7 @@ const cards = [
       ))
     }
   </ul>
-  <div class="report">
+  <div class="report" data-nosnippet>
     {
       cards.map(({ icon: Icon, color, card, rows, ...rest }, at) => (
         <div class:list={['card', { on: at === 0 }]} style={`--at:${at};--tint:var(--${color});--strong:var(--${color}-2)`}>

@@ -46,7 +46,7 @@ const data = {
     </nav>
     <article class="prose">
       <h1>{guide.title}</h1>
-      <p class="lead">{guide.description}</p>
+      {guide.intro && <p class="lead">{guide.description}</p>}
       <Content />
       <p class="after">
         {next && <a href={guidePath(next)}>Next: {next.name}</a>}

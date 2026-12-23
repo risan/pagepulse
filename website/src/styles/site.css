@@ -17,7 +17,22 @@
   --sky-2: #97cdf6;
   --good: #0b7350;
   --bad: #b32d4a;
-  --radius: 5px;
+  --soft: #f6f4fd;
+  --soft-2: #efedfb;
+
+  /* Five text sizes. Only h1 and h2 are larger. */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1.0625rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.75rem;
+  --line-title: 1.15;
+  --line-ui: 1.4;
+  --line-text: 1.55;
+
+  /* Spaces are 2, 4, 8, 12, 16, 20, 24, 32, 40, 48, 56 or 64 px. */
+  --radius: 6px;
+  --radius-s: 4px;
   color-scheme: light;
 }
 
@@ -36,14 +51,14 @@ body {
   margin: 0;
   background: var(--panel);
   color: var(--ink);
-  font: 400 1.0625rem/1.55 var(--font-text);
+  font: 400 var(--text-md)/var(--line-text) var(--font-text);
 }
 
 h1,
 h2,
 h3 {
   margin: 0;
-  line-height: 1.15;
+  line-height: var(--line-title);
   text-wrap: balance;
 }
 
@@ -60,7 +75,7 @@ h2 {
 }
 
 h3 {
-  font-size: 1.25rem;
+  font-size: var(--text-lg);
   font-weight: 700;
 }
 
@@ -68,6 +83,7 @@ p,
 ul,
 ol {
   margin: 0;
+  text-wrap: pretty;
 }
 
 img,
@@ -108,19 +124,20 @@ kbd {
   padding: 0.05em 0.45em;
   border: 1px solid var(--line);
   border-bottom-width: 2px;
-  border-radius: 3px;
+  border-radius: var(--radius-s);
   background: var(--panel);
 }
 
 pre {
   margin: 0;
-  padding: 0.8rem 1rem;
+  font-size: var(--text-sm);
+  padding: 0.75rem 1rem;
   white-space: pre-wrap !important;
   overflow-wrap: anywhere;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--panel) !important;
-  line-height: 1.6;
+  line-height: var(--line-text);
 }
 
 pre code {
@@ -137,7 +154,7 @@ pre code {
   left: 1rem;
   top: -4rem;
   z-index: 2;
-  padding: 0.4rem 0.8rem;
+  padding: 0.5rem 0.75rem;
   border-radius: var(--radius);
   background: var(--panel);
 }
@@ -160,7 +177,7 @@ pre code {
   align-items: center;
   justify-content: space-between;
   gap: 0.25rem 1.5rem;
-  padding-block: 0.8rem;
+  padding-block: 0.75rem;
 }
 
 .top a {
@@ -171,14 +188,14 @@ pre code {
 .brand {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
-  font-size: 1.375rem;
+  gap: 0.5rem;
+  font-size: var(--text-lg);
 }
 
 .top nav {
   display: flex;
   gap: 1.5rem;
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .top nav a {
@@ -194,7 +211,7 @@ pre code {
 .bottom {
   padding-block: 1.5rem;
   background: var(--lavender);
-  font-size: 0.9375rem;
+  font-size: var(--text-sm);
 }
 
 .bottom a {
@@ -204,24 +221,24 @@ pre code {
 .credits {
   margin-top: 0.25rem;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.6rem;
+  gap: 0.5rem;
 }
 
 .button {
   display: inline-block;
-  padding: 0.6rem 1.15rem;
+  padding: 0.5rem 1.25rem;
   border: 1.5px solid var(--ink);
   border-radius: var(--radius);
   background: var(--ink);
   color: #fff;
-  font-weight: 650;
-  line-height: 1.35;
+  font-weight: 600;
+  line-height: var(--line-ui);
   text-decoration: none;
   transition: background 0.15s;
 }
@@ -244,7 +261,7 @@ pre code {
 }
 
 .missing p {
-  margin-top: 0.9rem;
+  margin-top: 1rem;
 }
 
 /* Docs */
@@ -253,14 +270,14 @@ pre code {
   display: grid;
   grid-template-columns: 12rem minmax(0, 1fr) 11rem;
   gap: 2.5rem;
-  padding-block: 1.75rem 3.5rem;
+  padding-block: 2rem 3.5rem;
 }
 
 .docs nav {
   position: sticky;
   top: 1rem;
   align-self: start;
-  font-size: 0.9375rem;
+  font-size: var(--text-sm);
 }
 
 .docs nav ul {
@@ -270,10 +287,10 @@ pre code {
 
 .docs nav a {
   display: block;
-  padding: 0.25rem 0.7rem;
+  padding: 0.25rem 0.75rem;
   border-left: 2px solid var(--line);
   color: var(--muted);
-  line-height: 1.4;
+  line-height: var(--line-ui);
   text-decoration: none;
 }
 
@@ -284,12 +301,12 @@ pre code {
 .docs nav a[aria-current] {
   border-color: var(--accent);
   color: var(--ink);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .parts p {
-  margin-bottom: 0.4rem;
-  font-weight: 650;
+  margin-bottom: 0.5rem;
+  font-weight: 600;
 }
 
 .prose {
@@ -297,7 +314,7 @@ pre code {
 }
 
 .prose h1 {
-  font-size: clamp(2rem, 1.5rem + 1.6vw, 2.625rem);
+  font-size: clamp(2rem, 1.5rem + 1.6vw, 2.5rem);
 }
 
 .prose .lead {
@@ -309,7 +326,7 @@ pre code {
   margin-top: 2rem;
   padding-top: 1rem;
   border-top: 1px solid var(--line);
-  font-size: 1.625rem;
+  font-size: var(--text-xl);
 }
 
 .prose h3 {
@@ -321,21 +338,21 @@ pre code {
 }
 
 .prose :is(ul, ol) {
-  padding-left: 1.3rem;
+  padding-left: 1.25rem;
 }
 
 .prose li {
-  margin-top: 0.3rem;
+  margin-top: 0.25rem;
 }
 
 .prose li > :is(ul, ol) {
-  margin-top: 0.3rem;
+  margin-top: 0.25rem;
 }
 
 .prose :not(pre) > code {
   padding: 0.1em 0.35em;
-  border-radius: 3px;
-  background: #efedfb;
+  border-radius: var(--radius-s);
+  background: var(--soft-2);
   overflow-wrap: anywhere;
 }
 
@@ -350,18 +367,18 @@ pre code {
 .prose table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.9375rem;
-  line-height: 1.45;
+  font-size: var(--text-sm);
+  line-height: var(--line-ui);
 }
 
 .prose th {
-  padding: 0.4rem 1rem 0.4rem 0;
+  padding: 0.5rem 1rem 0.5rem 0;
   border-bottom: 2px solid var(--ink);
   text-align: left;
 }
 
 .prose td {
-  padding: 0.45rem 1rem 0.45rem 0;
+  padding: 0.5rem 1rem 0.5rem 0;
   border-bottom: 1px solid var(--line);
   vertical-align: top;
 }
@@ -378,12 +395,12 @@ pre code {
   position: absolute;
   top: 0.4rem;
   right: 0.4rem;
-  padding: 0.1rem 0.5rem;
+  padding: 0.25rem 0.5rem;
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: var(--radius-s);
   background: var(--panel);
   color: var(--muted);
-  font: 600 0.8125rem/1.5 var(--font-text);
+  font: 600 var(--text-xs)/var(--line-ui) var(--font-text);
   cursor: pointer;
 }
 
@@ -396,9 +413,9 @@ pre code {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.4rem 2rem;
+  gap: 0.5rem 2rem;
   margin-top: 2rem;
-  padding-top: 0.9rem;
+  padding-top: 1rem;
   border-top: 1px solid var(--line);
 }
 
@@ -426,11 +443,11 @@ pre code {
   .guides ul {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.1rem 1rem;
+    gap: 0.125rem 1rem;
   }
 
   .docs .guides a {
-    padding: 0.2rem 0;
+    padding: 0.25rem 0;
     border: 0;
     border-bottom: 2px solid transparent;
   }
@@ -451,7 +468,7 @@ pre code {
 @media (max-width: 38rem) {
   .top nav {
     flex-wrap: wrap;
-    gap: 0 1.1rem;
-    font-size: 0.9375rem;
+    gap: 0 1rem;
+    font-size: var(--text-sm);
   }
 }

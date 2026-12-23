@@ -1,12 +1,27 @@
+import { execFileSync } from 'node:child_process';
 import { defineConfig, fontProviders } from 'astro/config';
 import { unified } from '@astrojs/markdown-remark';
 import sitemap from '@astrojs/sitemap';
 import { repoDocs } from './src/lib/repo-docs.mjs';
+import { GUIDES, guidePath } from './src/lib/site.ts';
+
+const root = new URL('..', import.meta.url);
+const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+// A copy with only the last commits, as in CI, gives every file the same wrong date.
+const datesKnown = git('rev-parse', '--is-shallow-repository') === 'false';
+
+/** Tells search engines when the text of a page last changed. */
+function addDate(item) {
+  const path = new URL(item.url).pathname;
+  const source = GUIDES.find((guide) => guidePath(guide) === path)?.source ?? 'website/src/pages/index.astro';
+  const date = datesKnown && git('log', '-1', '--format=%cI', '--', source);
+  return date ? { ...item, lastmod: date } : item;
+}
 
 export default defineConfig({
   site: 'https://pagepulse.risanb.com',
   trailingSlash: 'always',
-  integrations: [sitemap()],
+  integrations: [sitemap({ serialize: addDate })],
   markdown: {
     processor: unified({ remarkPlugins: [repoDocs] }),
     shikiConfig: { theme: 'github-light-high-contrast' },

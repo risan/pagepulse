@@ -14,7 +14,7 @@ export function line(values: number[], width: number, height: number, top = Math
 }
 
 export const metrics = [
-  { name: 'Visitors', value: '1,439', change: '↗ 56%', good: true, trend: days },
+  { name: 'Visitors', value: '1,440', change: '↗ 56%', good: true, trend: days },
   {
     name: 'Page views',
     value: '2,682',
@@ -71,7 +71,7 @@ export const finished = [
 ];
 
 export const channels = [
-  { name: 'Social', views: 580, change: '+404%', share: '40%', time: '25s' },
+  { name: 'Social', views: 580, change: '+404%', share: '41%', time: '25s' },
   { name: 'Search', views: 370, change: '+2%', share: '26%', time: '1m 33s' },
   { name: 'Direct', views: 270, change: '+22%', share: '19%', time: '43s' },
   { name: 'AI assistants', views: 155, change: '+8%', share: '11%', time: '2m 18s' },
@@ -97,7 +97,7 @@ export const countries = [
   { name: 'United Kingdom', flag: 'GB', id: '826', at: [-2, 54], views: 153, share: '6%' },
   { name: 'Brazil', flag: 'BR', id: '076', at: [-52, -11], views: 97, share: '4%' },
   { name: 'France', flag: 'FR', id: '250', at: [2, 46], views: 96, share: '4%' },
-  { name: 'Japan', flag: 'JP', id: '392', at: [138, 37], views: 94, share: '3%' },
+  { name: 'Japan', flag: 'JP', id: '392', at: [138, 37], views: 94, share: '4%' },
 ];
 
 export const week = [
@@ -110,4 +110,5 @@ export const week = [
   ['Sun', 34],
 ] as const;
 
-export const hours = [3, 2, 4, 3, 2, 5, 4, 6, 5, 9, 14, 22, 31, 38, 45, 52, 58, 61, 57, 49, 42, 33, 24, 18];
+/** From Sunday 14:00 to Monday 14:00: the first check that finds three times a usual day. */
+export const hours = [4, 4, 3, 4, 5, 4, 4, 3, 2, 2, 3, 2, 4, 3, 2, 5, 4, 6, 5, 9, 14, 22, 31, 38];

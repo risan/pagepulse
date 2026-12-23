@@ -20,10 +20,11 @@ const inDocs = Astro.url.pathname.startsWith('/docs/');
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    {hidden ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={url} />}
+    <meta name="robots" content={hidden ? 'noindex' : 'max-image-preview:large'} />
+    {!hidden && <link rel="canonical" href={url} />}
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -31,11 +32,13 @@ const inDocs = Astro.url.pathname.startsWith('/docs/');
     <link rel="sitemap" href="/sitemap-index.xml" />
     <meta name="theme-color" content="#e7e3ff" />
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_US" />
     <meta property="og:site_name" content="Pagepulse" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={url} />
     <meta property="og:image" content={image} />
+    <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Pagepulse: simple analytics for your website, above a small dashboard." />

@@ -18,7 +18,7 @@ const peak = days.indexOf(299);
 const last = days.length - 1;
 ---
 
-<div class="demo" id="demo">
+<div class="demo" id="demo" data-nosnippet>
   <h2 class="unseen">The dashboard</h2>
   <div class="tabs" role="tablist" aria-label="Questions that the dashboard answers">
       {
@@ -78,7 +78,7 @@ const last = days.length - 1;
             <li><TrendingUpIcon size={16} aria-hidden="true" /><p><b>Busiest day: Mon, Dec 14.</b> 299 visitors, 10.0× a typical day.</p></li>
             <li><TrendingUpIcon size={16} aria-hidden="true" /><p><b>New source: Hacker News.</b> It sent 437 views. It sent none in the previous 30 days.</p></li>
             <li><TrendingUpIcon size={16} aria-hidden="true" /><p><b>Rising: /posts/sqlite-is-enough/.</b> Views went from 62 to 614.</p></li>
-            <li><TrendingUpIcon size={16} aria-hidden="true" /><p><b>AI assistants send readers.</b> 155 views came from AI assistants, most from ChatGPT.</p></li>
+            <li><TrendingUpIcon size={16} aria-hidden="true" /><p><b>AI assistants send readers.</b> 155 views (11%) came from AI assistants, most from ChatGPT.</p></li>
           </ul>
         </div>
       </section>
