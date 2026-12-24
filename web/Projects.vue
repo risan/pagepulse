@@ -15,7 +15,7 @@ const props = defineProps<{ data: Breakdown; rows: ProjectRow[] }>();
 const emit = defineEmits<{ select: [siteId: string] }>();
 
 const expanded = ref<{ search: string; sort: GridSort } | null>(null);
-const help = 'All your projects, with their numbers in this period. Choose a project to open its own report.';
+const scope = 'All your projects, with their numbers in this period.';
 const empty = 'No projects yet.';
 const initialSort: GridSort[] = [{ id: 'views', desc: true }];
 const columns: GridColumn<ProjectRow>[] = [
@@ -53,7 +53,7 @@ function openProject(siteId: string): void {
       :empty-text="empty"
     >
       <template #actions="{ search, sort }">
-        <CardHelp title="Projects" :text="help" />
+        <CardHelp title="Projects" :text="`${scope} Choose a project to open its own report.`" />
         <ViewDataButton @click="expanded = { search, sort }" />
       </template>
       <template #cell-project="{ row }">
@@ -69,7 +69,7 @@ function openProject(siteId: string): void {
       :file-name="'projects-' + data.period"
       :rows="rows"
       :columns="columns"
-      :scope="help"
+      :scope="scope"
       :empty="empty"
       :sort="expanded.sort"
       :search="expanded.search"

@@ -13,6 +13,7 @@ import {
 } from '@lucide/vue';
 import { TooltipProvider } from 'reka-ui';
 import CustomDates from './components/CustomDates.vue';
+import Projects from './Projects.vue';
 import MissingPages from './components/MissingPages.vue';
 import CopyReport from './components/CopyReport.vue';
 import PageFinder from './components/PageFinder.vue';
@@ -127,7 +128,7 @@ const activeSite = computed(() => {
     return { id: ALL_SITES, title: 'All projects' };
   }
 
-  const site = sites.value.find((item) => item.id === value || item.domain === value);
+  const site = sites.value.find((item) => item.id === value) ?? sites.value.find((item) => item.domain === value);
   return site ? { id: site.id, title: site.domain } : null;
 });
 const reportFilters = computed(() => {
@@ -409,7 +410,16 @@ function clearAllFilters() {
   void router.push({ path: route.path, query: clearBreakdownFilters(route.query) });
 }
 
-function selectSite(siteId: string) {
+async function selectSite(siteId: string) {
+  // The report can list a project that was added in another tab, after this page read the sites.
+  if (siteId !== ALL_SITES && !sites.value.some((site) => site.id === siteId)) {
+    await reloadSites().catch(() => {});
+    if (!sites.value.some((site) => site.id === siteId)) {
+      void loadBreakdown();
+      return;
+    }
+  }
+
   void router.push({ path: '/dashboard', query: siteQuery(siteId) });
 }
 
@@ -728,6 +738,14 @@ onBeforeUnmount(() => {
               </p>
               <div><RouterLink class="btn" :to="sitesLocation">Review site setup</RouterLink></div>
             </div>
+            <Projects
+              v-if="data?.projects"
+              class="mt-3"
+              :data="data"
+              :rows="data.projects"
+              :inert="loading"
+              @select="selectSite"
+            />
             <MissingPages v-if="data" class="mt-3" :data="data" />
           </template>
 

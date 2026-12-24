@@ -801,7 +801,7 @@ async function reportSite(env: Env, url: URL): Promise<{ id: string; version: st
     const sites = await listSites(env.DB);
     return sites.length === 0
       ? null
-      : { id: ALL_SITES, version: `${ALL_SITES}:${JSON.stringify(sites.map(({ domain, name }) => [domain, name]))}` };
+      : { id: ALL_SITES, version: `${ALL_SITES}:${JSON.stringify(sites.map(({ id, domain, name }) => [id, domain, name]))}` };
   }
 
   const site = await findSite(env.DB, sanitizeString(url.searchParams.get('site'), 253));

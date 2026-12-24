@@ -371,12 +371,33 @@ test('all projects show one report, with the site in front of each page', async 
   await expect(page).not.toHaveURL(/page=/i);
 });
 
-test('the list of projects opens the report of one, with the same period and filters', async ({ page }) => {
+/** Answers the report over all projects with these rows. */
+async function setProjects(page, change) {
+  await page.route(base + '/dashboard/api/breakdown?*site=all*', async (route) => {
+    const report = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...report, ...change(report) } });
+  });
+}
+
+test('the list of projects shows their numbers and opens one with the same period and filters', async ({ page }) => {
   await start(page, 'period=90d');
-  await expect(page.getByRole('region', { name: 'Projects' })).toHaveCount(0);
-  await page.goto(base + '/dashboard?site=all&period=90d&device=desktop&page=slug:example.com/index');
   const card = page.getByRole('region', { name: 'Projects' });
-  await expect(card.getByRole('row')).toHaveCount(3);
+  await expect(page.getByRole('region', { name: 'Pages', exact: true })).toContainText('%');
+  await expect(card).toHaveCount(0);
+  await setProjects(page, (report) => ({
+    projects: [
+      { ...report.projects[0], visitors: 12, views: 34, previous_views: 17 },
+      { ...report.projects[1], visitors: 5, views: 6, previous_views: 8 },
+      { id: 'new.example.com', name: '', domain: 'new.example.com', visitors: 1, views: 2, previous_views: 0 },
+    ],
+  }));
+  await page.goto(base + '/dashboard?site=all&period=90d&device=desktop&page=slug:example.com/home');
+  await expect(card.getByRole('row')).toHaveText([
+    /Project.*Visitors.*Views.*Change/,
+    /Example blog.*example\.com.*12.*34.*\+100%/,
+    /Docs.*docs\.example\.com.*5.*6.*-25%/,
+    /new\.example\.com.*1.*2.*New/,
+  ]);
   await card.getByRole('button', { name: 'View data' }).click();
   await expect(dialog(page)).toContainText('Docs (docs.example.com)');
   await page.keyboard.press('Escape');
@@ -386,6 +407,33 @@ test('the list of projects opens the report of one, with the same period and fil
   await expect(page).not.toHaveURL(/page=/);
   await expect(card).toHaveCount(0);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  await page.goto(base + '/dashboard?site=all&period=all');
+  await expect(card.getByRole('row').nth(1)).toContainText('—');
+});
+
+test('projects stay listed without any views, and one that this page does not know yet opens', async ({ page }) => {
+  const added = { id: 'new.example.com', name: 'New', domain: 'new.example.com' };
+  let known = false;
+  await page.route(base + '/dashboard/api/sites', async (route) => {
+    const { sites } = await (await route.fetch()).json();
+    await route.fulfill({ json: { sites: known ? [...sites, { ...sites[0], ...added }] : sites } });
+  });
+  await setProjects(page, ({ summary, previous, projects }) => ({
+    summary: { ...summary, views: 0 },
+    previous: { ...previous, views: 0 },
+    projects: [...projects, added].map((row) => ({ ...row, visitors: 0, views: 0, previous_views: 0 })),
+  }));
+  await page.goto(base + '/dashboard?site=all&period=7d');
+  await expect(page.getByText('No page views in this period')).toBeVisible();
+  const project = page.getByRole('region', { name: 'Projects' }).getByRole('button', { name: /^New/ });
+  const reloaded = page.waitForResponse(/api\/breakdown\?/);
+  await project.click();
+  await reloaded;
+  await expect(page).toHaveURL(/site=all/);
+  known = true;
+  await project.click();
+  await expect(page).toHaveURL(/site=new\.example\.com/);
 });
 
 test('keyboard cannot open stale quality data while the filtered report is pending', async ({ page }) => {
