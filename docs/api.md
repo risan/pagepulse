@@ -107,6 +107,7 @@ curl http://localhost:8787/api/v1/views \
 | `clicks` | 120 a minute |
 | `likes` | 30 a minute |
 | `popular` | 120 a minute |
+| The [public statistics page](./setup.md#manage-sites) | 120 a minute |
 
 `stats` and `stats/batch` have no limit. A body can have up to 8 KB.
 

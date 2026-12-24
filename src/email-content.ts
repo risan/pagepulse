@@ -134,7 +134,7 @@ function visitorStat(current: WeekTotals, previous: WeekTotals): Stat {
 }
 
 /** Old rows can hold any text as a path, such as "@other.example", which would change the website of the link. */
-function pageLink(domain: string, path: string): string | undefined {
+export function pageLink(domain: string, path: string): string | undefined {
   return path.startsWith('/') && path.length <= 256 ? `https://${domain}${path}` : undefined;
 }
 

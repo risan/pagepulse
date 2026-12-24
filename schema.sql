@@ -8,7 +8,9 @@ CREATE TABLE IF NOT EXISTS sites (
   -- 1 when anyone may read the list of the site's most viewed pages.
   popular INTEGER NOT NULL DEFAULT 0,
   -- Set when the owner removed the site. Its data stays, and adding the domain again brings it back.
-  removed_at TEXT
+  removed_at TEXT,
+  -- 1 when anyone may open the site's statistics page at /public/<id>.
+  public_stats INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS page_stats (
