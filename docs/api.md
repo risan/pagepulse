@@ -83,8 +83,9 @@ await fetch('https://stats.example.com/api/v1/likes', {
 
 Some requests get a normal answer, but change nothing:
 
-- `views` and `missing` from bots, which include `curl`, `wget`, and `python-requests`. A view then answers with
-  `id: null`. Likes from such programs do count.
+- `views` and `missing` from bots, which include `curl`, `wget`, `python-requests`, and every program with
+  `compatible;` or `+https://` in its `User-Agent`, except Internet Explorer. A view then answers with `id: null`.
+  Likes from such programs do count.
 - `engagement`, `outbound`, and `clicks` from another visitor than the view, or on another UTC day. They must come from
   the same IP address and browser as the view with this `id`.
 - Likes above 10 per visitor, page, and UTC day.
