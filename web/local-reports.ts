@@ -13,7 +13,7 @@ export interface RecentPage {
 
 export function validPage(value: unknown): value is RecentPage {
   const page = value as RecentPage | null;
-  return typeof page?.slug === 'string' && !!page.slug && typeof page.path === 'string' && page.path.startsWith('/');
+  return typeof page?.slug === 'string' && !!page.slug && typeof page.path === 'string' && page.path.includes('/');
 }
 
 export function validNote(value: unknown): value is Note {

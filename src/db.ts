@@ -1,4 +1,5 @@
 import schema from '../schema.sql';
+import { ALL_SITES } from './all-sites';
 import { DAY_MS, type ReportDates } from './report-dates';
 import type {
   Breakdown,
@@ -781,6 +782,33 @@ function toTotals(totals: TotalsRow, bounce: BounceRow): Totals {
 }
 
 /**
+ * What a report reads. Over all sites, a page is named by its site and its slug or path, such as
+ * `example.com/blog/hello`: otherwise the homepages of two sites would be one page. SQLite merges the
+ * inner query into the outer one, so each site still uses its index on time.
+ */
+function reportScope(site: string): { events: string; ofSite: string } {
+  if (site !== ALL_SITES) {
+    return { events: 'events', ofSite: 'site = ?1' };
+  }
+
+  // A row added by hand can hold the domain with "www." or capitals.
+  const name = "CASE WHEN s.domain LIKE 'www.%' THEN lower(substr(s.domain, 5)) ELSE lower(s.domain) END";
+  return {
+    events: `(
+      SELECT e.id, e.type, e.created_at, e.value, e.visitor_hash, e.engaged_ms, e.scroll_depth, e.source_group,
+        e.country, e.city, e.browser, e.os, e.device, e.utm_source, e.utm_medium, e.utm_campaign,
+        ${name} || '/' || e.slug AS slug,
+        CASE WHEN e.type IN ('outbound', 'click') THEN e.path ELSE ${name} || e.path END AS path,
+        CASE WHEN e.type = 'missing' AND e.referrer LIKE '/%' THEN ${name} || e.referrer ELSE e.referrer END AS referrer
+      FROM sites AS s CROSS JOIN events AS e ON e.site = s.id
+      WHERE s.removed_at IS NULL
+    )`,
+    // Always true, and keeps ?1 in use.
+    ofSite: '?1 IS NOT NULL',
+  };
+}
+
+/**
  * Finds the stored slug for a pasted page path within the current and previous windows,
  * matching with or without a trailing slash.
  */
@@ -790,11 +818,12 @@ export async function resolvePageSlug(
   path: string,
   window: PeriodWindow,
 ): Promise<string | null> {
+  const { events, ofSite } = reportScope(site);
   const altPath = path === '/' ? '/' : path.endsWith('/') ? path.slice(0, -1) : `${path}/`;
   const row = await db
     .prepare(
-      `SELECT slug FROM events
-      WHERE site = ?1 AND ((created_at >= ?2 AND created_at < ?3) OR (created_at >= ?4 AND created_at < ?5))
+      `SELECT slug FROM ${events}
+      WHERE ${ofSite} AND ((created_at >= ?2 AND created_at < ?3) OR (created_at >= ?4 AND created_at < ?5))
         AND type = 'view' AND path IN (?6, ?7)
       ORDER BY created_at DESC LIMIT 1`,
     )
@@ -813,11 +842,12 @@ export async function getLiveVisitors(
   page: string | null = null,
   now: Date = new Date(),
 ): Promise<number> {
+  const { events, ofSite } = reportScope(site);
   const filter = breakdownFilter(filters, 5);
   const row = await db
     .prepare(
-      `SELECT COUNT(DISTINCT visitor_hash) AS live FROM events
-      WHERE site = ?1 AND created_at >= ?2 AND created_at < ?3 AND type = 'view'
+      `SELECT COUNT(DISTINCT visitor_hash) AS live FROM ${events}
+      WHERE ${ofSite} AND created_at >= ?2 AND created_at < ?3 AND type = 'view'
         AND (?4 IS NULL OR slug = ?4)${filter.sql}`,
     )
     .bind(
@@ -832,14 +862,15 @@ export async function getLiveVisitors(
 }
 
 export async function searchPages(db: D1Database, site: string, query: string, offset: number) {
+  const { events, ofSite } = reportScope(site);
   const terms = [...new Set(query.split(/\s+/))];
   // Score distinct paths once. For abbreviated words, consume characters in order
   // without treating user input as a wildcard pattern or backtracking through a path.
   const { results } = await db.prepare(`
     WITH paths AS (
       SELECT slug, path, COUNT(*) AS views
-      FROM events
-      WHERE site = ?1 AND type = 'view' AND created_at < ?4
+      FROM ${events}
+      WHERE ${ofSite} AND type = 'view' AND created_at < ?4
       GROUP BY slug, path
     ), scored AS MATERIALIZED (
       SELECT slug, path, views, CASE
@@ -897,7 +928,7 @@ function referrerLabelSql(): string {
 // A missing page was reached from a page on the site itself (kept as it is), from a website, or unknown.
 const missingSourceSql = `CASE
   WHEN referrer IN ('direct', 'other', 'internal') THEN NULL
-  WHEN referrer LIKE '/%' THEN referrer
+  WHEN instr(referrer, '/') THEN referrer
   ELSE ${referrerLabelSql()}
 END`;
 
@@ -915,6 +946,7 @@ export async function sourceQuality(
   filters: BreakdownFilters,
   group: QualityGroup,
 ): Promise<SourceQuality[]> {
+  const { events, ofSite } = reportScope(site);
   const filter = breakdownFilter(filters, page ? 5 : 4);
   const args = [site, sqlDateTime(bounds.from), sqlDateTime(bounds.end), ...(page ? [page] : []), ...filter.params];
   let label = EFFECTIVE_SOURCE_GROUP_SQL;
@@ -941,7 +973,7 @@ export async function sourceQuality(
       SELECT type, slug, visitor_hash, engaged_ms, scroll_depth, referrer, source_group,
         utm_source, utm_medium, utm_campaign, country, city, device, browser, os,
         COUNT(*) OVER (PARTITION BY visitor_hash) AS site_views
-      FROM events WHERE site = ?1 AND created_at >= ?2 AND created_at < ?3 AND type = 'view'
+      FROM ${events} WHERE ${ofSite} AND created_at >= ?2 AND created_at < ?3 AND type = 'view'
     )
     SELECT ${label} AS name, ${detail} AS detail, COUNT(*) AS views,
       ${group === 'campaigns' ? 'utm_medium AS medium, utm_campaign AS campaign,' : ''}
@@ -966,17 +998,18 @@ export async function getBucketDetails(
   page: string | null,
   filters: BreakdownFilters,
 ): Promise<BucketDetails> {
+  const { events, ofSite } = reportScope(site);
   const filter = breakdownFilter(filters, page ? 5 : 4);
-  const where = `site = ?1 AND created_at >= ?2 AND created_at < ?3 AND type = 'view'${page ? ' AND slug = ?4' : ''}${filter.sql}`;
+  const where = `${ofSite} AND created_at >= ?2 AND created_at < ?3 AND type = 'view'${page ? ' AND slug = ?4' : ''}${filter.sql}`;
   const args = [site, sqlDateTime(bounds.from), sqlDateTime(bounds.end), ...(page ? [page] : []), ...filter.params];
   const [pages, sources] = await db.batch([
     db.prepare(`
       SELECT slug, MAX(path) AS path, COUNT(*) AS views, SUM(COUNT(*)) OVER () AS total
-      FROM events WHERE ${where}
+      FROM ${events} WHERE ${where}
       GROUP BY slug ORDER BY views DESC, slug ASC LIMIT 5`).bind(...args),
     db.prepare(`
       SELECT referrer, ${EFFECTIVE_SOURCE_GROUP_SQL} AS source_group, COUNT(*) AS views
-      FROM events WHERE ${where}${filters.channel === 'internal' ? '' : " AND source_group <> 'internal'"}
+      FROM ${events} WHERE ${where}${filters.channel === 'internal' ? '' : " AND source_group <> 'internal'"}
       GROUP BY 1, 2 ORDER BY views DESC, referrer ASC, 2 ASC LIMIT 100`).bind(...args),
   ]);
   const ranked = pages.results as (TopPage & { total: number })[];
@@ -1003,11 +1036,12 @@ export async function getBreakdown(
   dates?: ReportDates,
   back = 0,
 ): Promise<Breakdown> {
+  const { events, ofSite } = reportScope(site);
   const window = periodWindow(period, now, tzOffsetMinutes, dates, back);
   const reportEnd = new Date(Math.min(now.getTime(), window.end.getTime()));
   // tzOffsetMinutes is a validated integer, so it is safe to put in the SQL text.
   const localTime = `'${tzOffsetMinutes < 0 ? '-' : '+'}${Math.abs(tzOffsetMinutes)} minutes'`;
-  const inWindow = 'site = ?1 AND created_at >= ?2 AND created_at < ?3';
+  const inWindow = `${ofSite} AND created_at >= ?2 AND created_at < ?3`;
   const tagged = Boolean(breakdownFilters.utm_source || breakdownFilters.utm_medium || breakdownFilters.utm_campaign);
   const sourceFiltersApplied = Boolean(
     tagged ||
@@ -1065,18 +1099,18 @@ export async function getBreakdown(
       AVG(CASE WHEN type = 'view' AND engaged_ms > 0 THEN engaged_ms END) AS avg_engaged_ms,
       AVG(CASE WHEN type = 'view' AND scroll_depth IS NOT NULL THEN scroll_depth END) AS avg_scroll_depth,
       COUNT(DISTINCT CASE WHEN type = 'view' THEN slug END) AS pages
-    FROM events WHERE ${currentWhere}`;
+    FROM ${events} WHERE ${currentWhere}`;
 
   // The selected page/source defines the visitor cohort; bounce counts all site views for it.
   const cohortScope = `${inWindow}${currentPageClause}${currentFilter.sql}`;
   const pageVisitors =
     page || cohortFiltersApplied
-      ? ` AND visitor_hash IN (SELECT DISTINCT visitor_hash FROM events WHERE ${cohortScope} AND type = 'view' AND visitor_hash IS NOT NULL)`
+      ? ` AND visitor_hash IN (SELECT DISTINCT visitor_hash FROM ${events} WHERE ${cohortScope} AND type = 'view' AND visitor_hash IS NOT NULL)`
       : '';
   const bounceSql = `
     SELECT COUNT(*) AS visitors, COALESCE(SUM(CASE WHEN n = 1 THEN 1 ELSE 0 END), 0) AS bounced
     FROM (
-      SELECT visitor_hash, COUNT(*) AS n FROM events
+      SELECT visitor_hash, COUNT(*) AS n FROM ${events}
       WHERE ${inWindow} AND type = 'view' AND visitor_hash IS NOT NULL${pageVisitors}
       GROUP BY visitor_hash
     )`;
@@ -1090,7 +1124,7 @@ export async function getBreakdown(
       COALESCE(SUM(CASE WHEN type = 'view' AND visitor_hash IS NOT NULL THEN 1 ELSE 0 END), 0) AS hashed_views,
       COALESCE(SUM(CASE WHEN type = 'like' THEN value ELSE 0 END), 0) AS likes,
       AVG(CASE WHEN type = 'view' AND engaged_ms > 0 THEN engaged_ms END) AS avg_engaged_ms
-    FROM events WHERE ${currentWhere}
+    FROM ${events} WHERE ${currentWhere}
     GROUP BY bucket`;
 
   // Each visitor is placed in the bucket of their first view (or first view of the filtered page),
@@ -1107,7 +1141,7 @@ export async function getBreakdown(
   const seriesBounceSql = `
     SELECT bucket, COUNT(*) AS visitors, COALESCE(SUM(CASE WHEN n = 1 THEN 1 ELSE 0 END), 0) AS bounced
     FROM (
-      SELECT ${firstBucket} AS bucket, visitor_hash, COUNT(*) AS n FROM events
+      SELECT ${firstBucket} AS bucket, visitor_hash, COUNT(*) AS n FROM ${events}
       WHERE ${inWindow} AND type = 'view' AND visitor_hash IS NOT NULL${pageVisitors}
       GROUP BY visitor_hash
     )
@@ -1120,14 +1154,14 @@ export async function getBreakdown(
         ROW_NUMBER() OVER (PARTITION BY bucket ORDER BY views DESC, referrer ASC) AS source_rank
       FROM (
         SELECT ${bucket} AS bucket, referrer, ${EFFECTIVE_SOURCE_GROUP_SQL} AS source_group, COUNT(*) AS views
-        FROM events WHERE ${views}${breakdownFilters.channel === 'internal' ? '' : " AND source_group <> 'internal'"}
+        FROM ${events} WHERE ${views}${breakdownFilters.channel === 'internal' ? '' : " AND source_group <> 'internal'"}
         GROUP BY 1, 2, 3
       )
     ) WHERE source_rank <= 3`;
 
   const listSql = (column: string, alias: string) => `
     SELECT COALESCE(${column}, 'Unknown') AS ${alias}, COUNT(*) AS views
-    FROM events WHERE ${views}
+    FROM ${events} WHERE ${views}
     GROUP BY 1 ORDER BY views DESC, 1 ASC LIMIT 10`;
 
   const current = (sql: string) => db.prepare(sql).bind(...currentParams);
@@ -1135,9 +1169,9 @@ export async function getBreakdown(
 
   // The compared lists share filter values across the current and previous windows.
   const slugFilter = page ? ' AND slug = ?6' : '';
-  const currentAll = `site = ?1 AND created_at >= ?2 AND created_at < ?3${slugFilter}${currentTypeClause}${comparedFilter.sql}`;
+  const currentAll = `${ofSite} AND created_at >= ?2 AND created_at < ?3${slugFilter}${currentTypeClause}${comparedFilter.sql}`;
   const currentViews = `${currentAll} AND type = 'view'`;
-  const previousViews = `site = ?1 AND created_at >= ?4 AND created_at < ?5 AND type = 'view'${slugFilter}${comparedFilter.sql}`;
+  const previousViews = `${ofSite} AND created_at >= ?4 AND created_at < ?5 AND type = 'view'${slugFilter}${comparedFilter.sql}`;
   const entryCurrentViews = `${currentViews} AND source_group <> 'internal'`;
   const compared = (sql: string) =>
     db
@@ -1172,7 +1206,7 @@ export async function getBreakdown(
         SELECT path, slug, created_at, (${cohortScope}) AS relevant,
           LEAD(slug) OVER visitor AS next_slug, LEAD(path) OVER visitor AS next_path,
           LEAD(created_at) OVER visitor AS next_time
-        FROM events WHERE ${inWindow} AND type = 'view' AND visitor_hash IS NOT NULL
+        FROM ${events} WHERE ${inWindow} AND type = 'view' AND visitor_hash IS NOT NULL
         WINDOW visitor AS (PARTITION BY visitor_hash, date(created_at) ORDER BY created_at, id)
       ), journeys AS (
         SELECT path, next_path, COUNT(*) AS n, NULL AS eligible_views, SUM(COUNT(*)) OVER () AS total
@@ -1195,17 +1229,17 @@ export async function getBreakdown(
   const queries = {
     navigation,
     outbound: current(`
-      SELECT slug, path AS destination, COUNT(*) AS clicks, SUM(COUNT(*)) OVER () AS total FROM events
+      SELECT slug, path AS destination, COUNT(*) AS clicks, SUM(COUNT(*)) OVER () AS total FROM ${events}
       WHERE ${cohortScope} AND type = 'outbound'${tagged ? ' AND 0' : ''}
       GROUP BY slug, path ORDER BY clicks DESC, slug, path LIMIT ${PAGE_LIST_LIMIT}`),
     buttons: current(`
       SELECT path AS name, COUNT(*) AS clicks, COUNT(DISTINCT visitor_hash) AS visitors, SUM(COUNT(*)) OVER () AS total
-      FROM events WHERE ${cohortScope} AND type = 'click'
+      FROM ${events} WHERE ${cohortScope} AND type = 'click'
       GROUP BY path ORDER BY clicks DESC, path LIMIT ${PAGE_LIST_LIMIT}`),
     // Stored without a device, country or slug of its own, so no filter can apply. "AND 0" skips the scan.
     missing: db
       .prepare(`
-        SELECT path, ${missingSourceSql} AS source, COUNT(*) AS hits, SUM(COUNT(*)) OVER () AS total FROM events
+        SELECT path, ${missingSourceSql} AS source, COUNT(*) AS hits, SUM(COUNT(*)) OVER () AS total FROM ${events}
         WHERE ${inWindow} AND type = 'missing'${page || cohortFiltersApplied ? ' AND 0' : ''}
         GROUP BY 1, 2 ORDER BY hits DESC, path, source LIMIT ${PAGE_LIST_LIMIT}`)
       .bind(...currentParams.slice(0, 3)),
@@ -1224,7 +1258,7 @@ export async function getBreakdown(
           ROW_NUMBER() OVER (PARTITION BY bucket ORDER BY views DESC, slug ASC) AS page_rank
         FROM (
           SELECT ${bucket} AS bucket, slug, MAX(path) AS path, COUNT(*) AS views
-          FROM events WHERE ${views}
+          FROM ${events} WHERE ${views}
           GROUP BY bucket, slug
         )
       ) WHERE page_rank = 1`),
@@ -1242,11 +1276,11 @@ export async function getBreakdown(
           AVG(CASE WHEN type = 'view' AND scroll_depth IS NOT NULL THEN scroll_depth END) AS avg_scroll_depth,
           ${readingCounts},
           COALESCE(SUM(CASE WHEN type = 'like' THEN value ELSE 0 END), 0) AS likes
-        FROM events WHERE ${currentAll}
+        FROM ${events} WHERE ${currentAll}
         GROUP BY slug ORDER BY views DESC, slug ASC LIMIT ${PAGE_LIST_LIMIT}
       ) AS cur
       LEFT JOIN (
-        SELECT slug, COUNT(*) AS views FROM events WHERE ${previousViews} GROUP BY slug
+        SELECT slug, COUNT(*) AS views FROM ${events} WHERE ${previousViews} GROUP BY slug
       ) AS prev ON prev.slug = cur.slug
       ORDER BY cur.views DESC, cur.slug ASC`),
     entryPages: compared(`
@@ -1259,11 +1293,11 @@ export async function getBreakdown(
           AVG(CASE WHEN engaged_ms > 0 THEN engaged_ms END) AS avg_engaged_ms,
           COALESCE(SUM(CASE WHEN scroll_depth IS NOT NULL THEN 1 ELSE 0 END), 0) AS scroll_views,
           AVG(CASE WHEN scroll_depth IS NOT NULL THEN scroll_depth END) AS avg_scroll_depth
-        FROM events WHERE ${entryCurrentViews} GROUP BY slug
+        FROM ${events} WHERE ${entryCurrentViews} GROUP BY slug
         ORDER BY views DESC, slug ASC LIMIT ${PAGE_LIST_LIMIT}
       ) AS cur
       LEFT JOIN (
-        SELECT slug, COUNT(*) AS views FROM events WHERE ${previousViews} AND source_group <> 'internal' GROUP BY slug
+        SELECT slug, COUNT(*) AS views FROM ${events} WHERE ${previousViews} AND source_group <> 'internal' GROUP BY slug
       ) AS prev ON prev.slug = cur.slug
       ORDER BY cur.views DESC, cur.slug ASC`),
     channels: compared(`
@@ -1274,58 +1308,58 @@ export async function getBreakdown(
           COUNT(DISTINCT visitor_hash) AS visitors,
           COALESCE(SUM(CASE WHEN engaged_ms > 0 THEN 1 ELSE 0 END), 0) AS timed_views,
           AVG(CASE WHEN engaged_ms > 0 THEN engaged_ms END) AS avg_engaged_ms
-        FROM events WHERE ${currentViews}${listedChannelWhere}
+        FROM ${events} WHERE ${currentViews}${listedChannelWhere}
         GROUP BY channel
       ) AS cur
       LEFT JOIN (
         SELECT ${EFFECTIVE_SOURCE_GROUP_SQL} AS channel, COUNT(*) AS views
-        FROM events WHERE ${previousViews}${listedChannelWhere}
+        FROM ${events} WHERE ${previousViews}${listedChannelWhere}
         GROUP BY channel
       ) AS prev ON prev.channel = cur.channel
       ORDER BY cur.views DESC, cur.channel ASC`),
     referrers: current(`
       SELECT COALESCE(referrer, 'other') AS referrer, ${EFFECTIVE_SOURCE_GROUP_SQL} AS channel, COUNT(*) AS views
-      FROM events WHERE ${views} AND source_group NOT IN ('internal', 'direct')
+      FROM ${events} WHERE ${views} AND source_group NOT IN ('internal', 'direct')
       GROUP BY 1, 2 ORDER BY views DESC LIMIT 100`),
     previousReferrers: previousWindow(`
       SELECT COALESCE(referrer, 'other') AS referrer, ${EFFECTIVE_SOURCE_GROUP_SQL} AS channel, COUNT(*) AS views
-      FROM events WHERE ${views} AND source_group NOT IN ('internal', 'direct')
+      FROM ${events} WHERE ${views} AND source_group NOT IN ('internal', 'direct')
       GROUP BY 1, 2 ORDER BY views DESC LIMIT 500`),
     // Only the fading-page note reads this, and it is off with a page filter. "AND 0" makes SQLite
     // skip the scan while ?4 stays bound.
     previousTopPages: previousWindow(`
       SELECT slug, MAX(path) AS path, COUNT(*) AS views
-      FROM events WHERE ${views}${page ? ' AND 0' : ''}
+      FROM ${events} WHERE ${views}${page ? ' AND 0' : ''}
       GROUP BY slug ORDER BY views DESC, slug ASC LIMIT 20`),
     hours: current(`
       SELECT CAST(strftime('%w', created_at, ${localTime}) AS INTEGER) AS weekday,
         CAST(strftime('%H', created_at, ${localTime}) AS INTEGER) AS hour,
         COUNT(*) AS views
-      FROM events WHERE ${views}
+      FROM ${events} WHERE ${views}
       GROUP BY weekday, hour ORDER BY weekday, hour`),
     engagement: current(`
       SELECT ${readingCounts}, ${[...engagementColumns, ...scrollColumns].join(', ')}
-      FROM events WHERE ${views} AND (engaged_ms > 0 OR scroll_depth IS NOT NULL)`),
+      FROM ${events} WHERE ${views} AND (engaged_ms > 0 OR scroll_depth IS NOT NULL)`),
     campaigns: compared(`
       SELECT cur.*, COALESCE(prev.views, 0) AS previous_views
       FROM (
         SELECT utm_source AS source, utm_medium AS medium, utm_campaign AS campaign, COUNT(*) AS views
-        FROM events WHERE ${currentViews} AND ${taggedView}
+        FROM ${events} WHERE ${currentViews} AND ${taggedView}
         GROUP BY utm_source, utm_medium, utm_campaign ORDER BY views DESC, source ASC LIMIT 10
       ) AS cur
       LEFT JOIN (
         SELECT utm_source, utm_medium, utm_campaign, COUNT(*) AS views
-        FROM events WHERE ${previousViews} AND ${taggedView}
+        FROM ${events} WHERE ${previousViews} AND ${taggedView}
         GROUP BY utm_source, utm_medium, utm_campaign
       ) AS prev ON prev.utm_source IS cur.source AND prev.utm_medium IS cur.medium AND prev.utm_campaign IS cur.campaign
       ORDER BY cur.views DESC, cur.source ASC`),
     countries: current(`
       SELECT COALESCE(country, 'Unknown') AS code, COUNT(*) AS views
-      FROM events WHERE ${views}
+      FROM ${events} WHERE ${views}
       GROUP BY 1 ORDER BY views DESC, code ASC`),
     cities: current(`
       SELECT COALESCE(city, 'Unknown') AS city, COALESCE(country, 'Unknown') AS country, COUNT(*) AS views
-      FROM events WHERE ${views}
+      FROM ${events} WHERE ${views}
       GROUP BY 1, 2 ORDER BY views DESC, city ASC LIMIT 50`),
     browsers: current(listSql('browser', 'name')),
     operatingSystems: current(listSql('os', 'name')),
@@ -1333,7 +1367,7 @@ export async function getBreakdown(
       SELECT COALESCE(device, 'Unknown') AS name, COUNT(*) AS views,
         COALESCE(SUM(CASE WHEN engaged_ms > 0 THEN 1 ELSE 0 END), 0) AS timed_views,
         AVG(CASE WHEN engaged_ms > 0 THEN engaged_ms END) AS avg_engaged_ms
-      FROM events WHERE ${views}
+      FROM ${events} WHERE ${views}
       GROUP BY 1 ORDER BY views DESC, 1 ASC LIMIT 10`),
   };
 

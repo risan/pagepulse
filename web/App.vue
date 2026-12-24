@@ -18,6 +18,7 @@ import CopyReport from './components/CopyReport.vue';
 import PageFinder from './components/PageFinder.vue';
 import SavedFilters from './components/SavedFilters.vue';
 import type { Filters } from './saved-filters';
+import { ALL_SITES } from '../src/all-sites';
 import { api } from './api';
 import SiteSelect from './SiteSelect.vue';
 import {
@@ -122,7 +123,12 @@ const isDashboardPage = computed(() => route.path === '/dashboard');
 const currentPeriod = computed(() => normalizedPeriod(route.query));
 const activeSite = computed(() => {
   const value = queryString(route.query, 'site');
-  return sites.value.find((site) => site.id === value || site.domain === value) ?? null;
+  if (value === ALL_SITES && sites.value.length > 1) {
+    return { id: ALL_SITES, title: 'All projects' };
+  }
+
+  const site = sites.value.find((item) => item.id === value || item.domain === value);
+  return site ? { id: site.id, title: site.domain } : null;
 });
 const reportFilters = computed(() => {
   const filters: { key: ReportFilterKey; label: string }[] = [];
@@ -187,7 +193,8 @@ function localTimezoneOffset(): number {
 function displayFilterValue(key: ReportFilterKey, value: string): string {
   if (key === 'page' || key === 'excludePage') {
     const slug = value.replace(/^slug:/, '');
-    return slug.startsWith('/') ? slug : '/' + slug;
+    // Over all projects, it starts with the name of the site.
+    return slug.startsWith('/') || activeSite.value?.id === ALL_SITES ? slug : '/' + slug;
   }
 
   if (key === 'channel' || key === 'excludeChannel') {
@@ -232,6 +239,17 @@ function countryName(code: string): string {
   return new Intl.DisplayNames(['en'], { type: 'region' }).of(normalized) ?? normalized;
 }
 
+/** The names of pages differ between one site and all projects, so filters on them cannot stay. */
+function siteQuery(siteId: string) {
+  const patch: Record<string, string | null> = { site: siteId, view: null };
+  if ((siteId === ALL_SITES) !== (queryString(route.query, 'site') === ALL_SITES)) {
+    patch.page = null;
+    patch.excludePage = null;
+  }
+
+  return patchQuery(route.query, patch);
+}
+
 function siteQueryIsCanonical(): boolean {
   const requestedSite = queryString(route.query, 'site');
 
@@ -243,11 +261,10 @@ function siteQueryIsCanonical(): boolean {
     return false;
   }
 
-  const match = sites.value.find((site) => site.id === requestedSite || site.domain === requestedSite);
-  const selected = match ?? sites.value[0];
+  const selected = activeSite.value ?? sites.value[0];
 
   if (requestedSite !== selected.id) {
-    void router.replace({ path: '/dashboard', query: patchQuery(route.query, { site: selected.id, view: null }) });
+    void router.replace({ path: '/dashboard', query: siteQuery(selected.id) });
     return false;
   }
 
@@ -349,7 +366,8 @@ async function initialize(): Promise<void> {
 
 function updateFilter(patch: Record<string, string | null>) {
   // Page selections carry stored slugs. A leading or trailing slash would otherwise be parsed as a pasted path.
-  if (patch.page && (patch.page.startsWith('/') || patch.page.endsWith('/'))) {
+  // Over all projects, every name looks like a path.
+  if (patch.page && (activeSite.value?.id === ALL_SITES || patch.page.startsWith('/') || patch.page.endsWith('/'))) {
     patch = { ...patch, page: 'slug:' + patch.page };
   }
 
@@ -392,16 +410,14 @@ function clearAllFilters() {
 }
 
 function selectSite(siteId: string) {
-  const query = patchQuery(route.query, { site: siteId, view: null });
-
-  void router.push({ path: '/dashboard', query });
+  void router.push({ path: '/dashboard', query: siteQuery(siteId) });
 }
 
 function addSite(site: Site) {
   sites.value = [...sites.value.filter((current) => current.id !== site.id), site].sort((left, right) =>
     left.domain.localeCompare(right.domain),
   );
-  void router.replace({ path: '/dashboard/sites', query: patchQuery(route.query, { site: site.id, view: null }) });
+  void router.replace({ path: '/dashboard/sites', query: siteQuery(site.id) });
   // The new site is already in the list, so a failure here loses nothing.
   void reloadSites().catch(() => {});
 }
@@ -425,7 +441,7 @@ async function readSites(request: number): Promise<void> {
 
   sites.value = response.sites;
   const selected = queryString(route.query, 'site');
-  if (selected && !response.sites.some((site) => site.id === selected)) {
+  if (selected && selected !== ALL_SITES && !response.sites.some((site) => site.id === selected)) {
     void router.replace({ path: route.path, query: patchQuery(route.query, { site: null }) });
   }
 }
@@ -606,7 +622,7 @@ onBeforeUnmount(() => {
         </div>
 
         <template v-else-if="data">
-          <h1 class="sr-only">{{ activeSite?.domain }} statistics</h1>
+          <h1 class="sr-only">{{ activeSite?.title }} statistics</h1>
           <div class="report-meta" aria-label="Report details">
             <div class="date-tools">
               <div class="date-steps" :class="{ single: data.period === 'all' }">

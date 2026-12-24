@@ -1,6 +1,6 @@
 # Dashboard
 
-The **Stats** page shows one site at a time. It opens with the last seven days. Every number is explained
+The **Stats** page shows one site, or [all of them together](#all-projects). It opens with the last seven days. Every number is explained
 in [Metrics and privacy](./metrics.md).
 
 ## Choose a period
@@ -12,6 +12,17 @@ in [Metrics and privacy](./metrics.md).
 - One day shows hours. Longer periods show days. 12 months and all time show months.
 - Each period is compared with the one before it. A running period is compared up to the same local time.
   All time has no comparison and no arrows.
+
+## All projects
+
+With two or more sites, choose **All projects** in the list of sites to see one report over all of them.
+
+- Pages start with the domain of their site, such as `example.com/blog/`, so two homepages stay apart.
+- Someone who visits two of your sites counts as two visitors. Pagepulse cannot recognize one person on two
+  sites, by design.
+- A visit from one of your sites to another counts as traffic from that website.
+- Removed sites are left out.
+- The report reads the rows of every site, so it needs more of your [daily limit](./metrics.md#limits).
 
 ## Filter the report
 

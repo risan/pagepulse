@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectViewport,
 } from 'reka-ui';
+import { ALL_SITES } from '../src/all-sites';
 import type { Site } from '../src/types';
 
 const props = defineProps<{
@@ -23,7 +24,12 @@ const emit = defineEmits<{
   select: [siteId: string];
 }>();
 
-const selectedSite = computed(() => props.sites.find((site) => site.id === props.modelValue) ?? null);
+// One report over all of them makes sense only with two or more.
+const options = computed(() => [
+  ...(props.sites.length > 1 ? [{ id: ALL_SITES, name: 'All projects', domain: `${props.sites.length} sites` }] : []),
+  ...props.sites,
+]);
+const selectedSite = computed(() => options.value.find((site) => site.id === props.modelValue) ?? null);
 
 function updateSite(siteId: string | undefined) {
   if (siteId) {
@@ -31,7 +37,7 @@ function updateSite(siteId: string | undefined) {
   }
 }
 
-function siteName(site: Site): string {
+function siteName(site: Pick<Site, 'name' | 'domain'>): string {
   return site.name || site.domain;
 }
 </script>
@@ -52,7 +58,7 @@ function siteName(site: Site): string {
     <SelectPortal>
       <SelectContent class="site-select-content" position="popper" :side-offset="6" align="start">
         <SelectViewport class="site-select-viewport">
-          <SelectItem v-for="site in sites" :key="site.id" :value="site.id" class="site-select-item">
+          <SelectItem v-for="site in options" :key="site.id" :value="site.id" class="site-select-item">
             <SelectItemText as="div" class="site-select-item-copy">
               <span class="site-select-item-name">{{ siteName(site) }}</span>
               <span class="site-select-item-domain">{{ site.domain }}</span>
