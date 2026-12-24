@@ -70,6 +70,19 @@ You need [Node.js](https://nodejs.org) 24 and Git.
 
 Then continue with [your domain](../README.md#2-add-your-domain).
 
+## Error reports
+
+Off by default. The dashboard can send its own errors to [Ooops!](https://github.com/risan/ooops), an error
+tracker that you host yourself. The tracking script on your websites never does this.
+
+1. In your copy of Pagepulse, replace the files in `web/vendor/ooops`. They belong to one tracker. Empty the
+   folder, then run `npm run export:app -- <Pagepulse folder>/web/vendor/ooops` in your Ooops! folder.
+2. Set two variables for the build: `VITE_OOOPS_ENDPOINT`, such as `https://errors.example.com/api/ingest`, and
+   `VITE_OOOPS_KEY`, the public key of the project. The build adds the address to the Content Security Policy
+   of the dashboard.
+3. For readable stack traces, also set the build secret `OOOPS_UPLOAD_TOKEN`, only for production builds. A
+   build of `main` in Cloudflare then uploads the source maps. Every build deletes them.
+
 ## Automatic deploys
 
 With the **Deploy to Cloudflare** button, Cloudflare deploys each push to your copy of the code. To get the
