@@ -258,7 +258,10 @@ describe('POST /api/v1/views', () => {
       'Mozilla/5.0 (Linux; Android 11; Pixel 2; DuplexWeb-Google/1.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/86.0.4240.193 Mobile Safari/537.36',
       `${CHROME} Google Favicon`,
       `${CHROME} (compatible; meta-webindexer/1.1)`,
+      `${phone} GoogleOther`,
+      'GoogleOther-Image/1.0',
       'meta-externalagent/1.1',
+      'meta-webindexer/1.1',
       'ChatGPT-User/1.0',
       `${CHROME} ExampleScan/1.0 (+https://example.com/scan)`,
     ]) {
@@ -269,6 +272,21 @@ describe('POST /api/v1/views', () => {
     expect(await events()).toHaveLength(0);
   });
 
+  it('keeps the counters and missing pages as they are for a crawler, but counts its like', async () => {
+    const ua = `${CHROME} (compatible; GoogleOther)`;
+    const page = { site: 'example.com', path: '/a/' };
+    await post('/api/v1/views', page);
+    await post('/api/v1/likes', page);
+
+    const view = await post('/api/v1/views', page, { ua });
+    expect(await view.json()).toEqual({ ok: true, id: null, views: 1, likes: 1, ignored: 'bot' });
+    expect((await post('/api/v1/missing', { site: 'example.com', path: '/gone/' }, { ua })).status).toBe(204);
+    expect(await events()).toHaveLength(2);
+
+    expect(await (await post('/api/v1/likes', page, { ua })).json()).toMatchObject({ views: 1, likes: 2 });
+    expect((await events()).map(({ type }) => type)).toEqual(['view', 'like', 'like']);
+  });
+
   it('records views from browsers and apps with similar names', async () => {
     const agents = [
       'Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
@@ -276,6 +294,9 @@ describe('POST /api/v1/views', () => {
       'Mozilla/5.0 (Linux; Android 14; Google Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
       'Mozilla/5.0 (Linux; Android 15; Pixel 9; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/146.0.0.0 Mobile Safari/537.36 MetaIAB Facebook',
       'Mozilla/5.0 (compatible; MSIE 10.0; Windows NT 6.2; Trident/6.0)',
+      `${CHROME} news-user/2.1`,
+      `${CHROME} news-googleplay/1.0`,
+      `${CHROME} google-reader-app/3.0`,
     ];
     for (const ua of agents) {
       const response = await post('/api/v1/views', { site: 'example.com', path: '/a/' }, { ua });
