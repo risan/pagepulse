@@ -262,8 +262,8 @@ const outboundColumns: GridColumn<Breakdown['outbound'][number]>[] = [
         </div>
       </template>
     </ReaderCard>
-    <ButtonClicks :class="{ wide: !data.missing?.length }" :data="data" />
-    <MissingPages v-if="data.missing?.length" :data="data" />
+    <ButtonClicks :data="data" />
+    <MissingPages :data="data" />
   </div>
 </template>
 
@@ -273,9 +273,6 @@ const outboundColumns: GridColumn<Breakdown['outbound'][number]>[] = [
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   min-width: 0;
-}
-.wide {
-  grid-column: 1 / -1;
 }
 .line {
   display: grid;
