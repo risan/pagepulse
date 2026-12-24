@@ -5,6 +5,7 @@ free plan for most personal sites. **[See what it looks like](https://pagepulse.
 
 - See your visitors, top pages, traffic sources, countries, and reading time in one dashboard.
 - Add one script tag of about 2 KB to each site. One install serves many sites.
+- See how many visitors click your buttons, such as "Sign up".
 - Show view counts, likes, and popular posts on your pages.
 - Get a weekly report by email, and a message when a site suddenly has much more traffic.
 - Save a small copy of your data every day, if you want.

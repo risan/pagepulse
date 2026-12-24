@@ -115,13 +115,13 @@ async function breakdown(query: string): Promise<Breakdown> {
   return response.json<Breakdown>();
 }
 
-function post(path: string, body: unknown): Promise<Response> {
+function post(path: string, body: unknown, ip = '198.51.100.1'): Promise<Response> {
   return call(
     new Request(`${BASE}${path}`, {
       method: 'POST',
       headers: {
         Origin: 'https://example.com',
-        'CF-Connecting-IP': '198.51.100.1',
+        'CF-Connecting-IP': ip,
         'User-Agent': 'Mozilla/5.0 Chrome/126',
       },
       body: JSON.stringify(body),
@@ -579,6 +579,35 @@ describe('GET /dashboard/api/breakdown', () => {
     expect((await breakdown('site=example.com&period=7d&channel=direct')).outbound).toEqual([]);
   });
 
+  it('counts button clicks and the people behind them, with every filter and nothing else changed', async () => {
+    const site = 'example.com';
+    const open = async (path: string, ip: string, extra = {}) =>
+      (await (await post('/api/v1/views', { site, path, ...extra }, ip)).json<{ id: number }>()).id;
+    const click = (id: number, ip: string, name: string) => post('/api/v1/clicks', { site, id, name }, ip);
+    const first = await open('/pricing/', '192.0.2.1', { utm_source: 'newsletter', utm_medium: 'email' });
+    const second = await open('/', '192.0.2.2');
+    const original = await breakdown('site=example.com&period=7d');
+    await click(first, '192.0.2.1', 'Sign up');
+    await click(first, '192.0.2.1', 'Sign up');
+    await click(second, '192.0.2.2', 'Sign up');
+    await click(second, '192.0.2.2', 'Download');
+
+    const report = await breakdown('site=example.com&period=7d');
+    expect(report.buttons).toEqual([
+      { name: 'Sign up', clicks: 3, visitors: 2 },
+      { name: 'Download', clicks: 1, visitors: 1 },
+    ]);
+    expect(report.reader_totals).toEqual({ ...original.reader_totals, button_clicks: 4 });
+    for (const part of ['summary', 'pages', 'series', 'outbound', 'campaigns', 'referrers', 'journeys', 'missing'] as const) {
+      expect(report[part]).toEqual(original[part]);
+    }
+
+    const signUps = [{ name: 'Sign up', clicks: 2, visitors: 1 }];
+    for (const filter of ['page=pricing', 'utm_source=newsletter', 'channel=campaign', 'excludePage=index']) {
+      expect((await breakdown('site=example.com&period=7d&' + filter)).buttons).toEqual(signUps);
+    }
+  });
+
   it('counts reader activity across the filtered window before limiting each ranked list', async () => {
     const now = new Date('2026-12-20T12:00:00Z');
     for (let batch = 0; batch < 3; batch += 1) {
@@ -597,7 +626,7 @@ describe('GET /dashboard/api/breakdown', () => {
       expect(rows).toHaveLength(50);
     }
 
-    expect(data.reader_totals).toEqual({ reading_views: 102, completed_reads: 102, transitions: 51, exits: 51, clicks: 51 });
+    expect(data.reader_totals).toEqual({ reading_views: 102, completed_reads: 102, transitions: 51, exits: 51, clicks: 51, button_clicks: 0 });
   });
 
   it('excludes recent views and incomplete UTC windows from both sides of the exit rate', async () => {
@@ -616,7 +645,7 @@ describe('GET /dashboard/api/breakdown', () => {
   it('returns zeros, nulls, and a continuous empty series for a new site', async () => {
     const data = await breakdown('site=example.com&period=7d');
 
-    expect(data.reader_totals).toEqual({ reading_views: 0, completed_reads: 0, transitions: 0, exits: 0, clicks: 0 });
+    expect(data.reader_totals).toEqual({ reading_views: 0, completed_reads: 0, transitions: 0, exits: 0, clicks: 0, button_clicks: 0 });
     expect(data.site).toBe('example.com');
     expect(data.period).toBe('7d');
     expect(data.page).toBeNull();

@@ -47,6 +47,7 @@ import {
   recordEngagement,
   recordLikeEvent,
   recordMissingPage,
+  recordClick,
   recordOutbound,
   recordViewEvent,
   removeSite,
@@ -255,7 +256,17 @@ function outboundDestination(value: unknown, site: string): string | null {
   return value === domain || /^github\.com\/[\w-]{1,39}\/[\w.-]{1,100}$/.test(value) ? value : null;
 }
 
-async function handleViewUpdate(request: Request, env: Env, kind: 'engagement' | 'outbound'): Promise<Response> {
+/** The name that the owner gave to a button, in one line. */
+function buttonName(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+
+  const line = value.replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, ' ').trim();
+  return [...line].slice(0, 64).join('').trim() || null;
+}
+
+async function handleViewUpdate(request: Request, env: Env, kind: 'engagement' | 'outbound' | 'click'): Promise<Response> {
   const ingest = await readIngest(request, env, env.EVENT_LIMITER, false);
   if (ingest instanceof Response) {
     return ingest;
@@ -271,11 +282,18 @@ async function handleViewUpdate(request: Request, env: Env, kind: 'engagement' |
     return publicJson({ error: 'Invalid destination' }, 400);
   }
 
+  const button = kind === 'click' ? buttonName(ingest.body.name) : null;
+  if (kind === 'click' && !button) {
+    return publicJson({ error: 'Invalid name' }, 400);
+  }
+
   const salt = await getDailySalt(env.DB, utcDay());
   const visitorHash = await hashVisitor(salt, ingest.site.id, ingest.ip, ingest.userAgent);
   const view = { site: ingest.site.id, id, visitorHash };
   if (destination) {
     await recordOutbound(env.DB, view, destination);
+  } else if (button) {
+    await recordClick(env.DB, view, button);
   } else {
     const engagedMs = Math.min(Math.max(0, Math.round(Number(ingest.body.engaged_ms)) || 0), MAX_ENGAGED_MS);
     let scrollDepth: number | null = null;
@@ -399,6 +417,10 @@ async function routePublic(request: Request, env: Env, ctx: ExecutionContext, ur
 
   if (method === 'POST' && pathname === '/api/v1/engagement') {
     return handleViewUpdate(request, env, 'engagement');
+  }
+
+  if (method === 'POST' && pathname === '/api/v1/clicks') {
+    return handleViewUpdate(request, env, 'click');
   }
 
   if (method === 'POST' && pathname === '/api/v1/outbound') {

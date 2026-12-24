@@ -388,6 +388,25 @@ export async function recordOutbound(
     .run();
 }
 
+// Unlike outbound clicks, these keep the visitor hash and the campaign tags of the view: the owner needs
+// to know how many people clicked, and which campaign brought them.
+export async function recordClick(
+  db: D1Database,
+  view: { site: string; id: number; visitorHash: string },
+  name: string,
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO events (site, type, slug, path, referrer, source_group, country, city, browser, os, device,
+        visitor_hash, utm_source, utm_medium, utm_campaign)
+      SELECT site, 'click', slug, ?1, referrer, source_group, country, city, browser, os, device,
+        visitor_hash, utm_source, utm_medium, utm_campaign
+      FROM events WHERE id = ?2 AND site = ?3 AND visitor_hash = ?4 AND type = 'view'`,
+    )
+    .bind(name, view.id, view.site, view.visitorHash)
+    .run();
+}
+
 export async function recordEngagement(
   db: D1Database,
   params: { site: string; id: number; visitorHash: string; engagedMs: number; scrollDepth?: number | null },
@@ -1157,6 +1176,10 @@ export async function getBreakdown(
       SELECT slug, path AS destination, COUNT(*) AS clicks, SUM(COUNT(*)) OVER () AS total FROM events
       WHERE ${cohortScope} AND type = 'outbound'${tagged ? ' AND 0' : ''}
       GROUP BY slug, path ORDER BY clicks DESC, slug, path LIMIT ${PAGE_LIST_LIMIT}`),
+    buttons: current(`
+      SELECT path AS name, COUNT(*) AS clicks, COUNT(DISTINCT visitor_hash) AS visitors, SUM(COUNT(*)) OVER () AS total
+      FROM events WHERE ${cohortScope} AND type = 'click'
+      GROUP BY path ORDER BY clicks DESC, path LIMIT ${PAGE_LIST_LIMIT}`),
     // Stored without a device, country or slug of its own, so no filter can apply. "AND 0" skips the scan.
     missing: db
       .prepare(`
@@ -1355,6 +1378,7 @@ export async function getBreakdown(
   }
 
   const outbound = rows<Breakdown['outbound'][number] & { total: number }>('outbound');
+  const buttons = rows<Breakdown['buttons'][number] & { total: number }>('buttons');
   const missing = rows<{ path: string; source: string | null; hits: number; total: number }>(
     'missing',
   );
@@ -1430,6 +1454,7 @@ export async function getBreakdown(
     journeys,
     exits,
     outbound: outbound.map(({ slug, destination, clicks }) => ({ slug, destination, clicks })),
+    buttons: buttons.map(({ name, clicks, visitors }) => ({ name, clicks, visitors })),
     missing: missing.map(({ path, source, hits }) => ({ path, source, hits })),
     missing_hits: missing[0]?.total ?? 0,
     reader_totals: {
@@ -1438,6 +1463,7 @@ export async function getBreakdown(
       transitions: totalTransitions,
       exits: totalExits,
       clicks: outbound[0]?.total ?? 0,
+      button_clicks: buttons[0]?.total ?? 0,
     },
     entry_pages: entryPages,
     channels,

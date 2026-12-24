@@ -45,6 +45,8 @@ stay, but a page that you left out before is no longer left out. The search box 
   medium, and campaign.
 - **Reading completion** → **Below average**: pages among the ten busiest, with at least 20 measured views,
   that people finish less often than the average of the report.
+- **Button clicks**: how often visitors clicked the buttons that you [gave a name](./tracking.md#button-clicks), and
+  the share of visitors who did. The card appears after the first click.
 - **Missing pages**: the most used links to your 404 page, by address and where people came from, if known.
 - **Visitor map**: drag to turn the globe, and use **+** and **−** to zoom. Point at a country or city in
   the lists to fly there. City positions are approximate.

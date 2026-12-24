@@ -98,8 +98,8 @@ const tracker = await build({
 });
 const script = tracker[0].output[0].code;
 const trackerBytes = gzipSync(script).byteLength;
-if (trackerBytes > 2048) {
-  throw new Error(`Tracker exceeds the 2 KiB gzip budget (${trackerBytes} bytes)`);
+if (trackerBytes > 2200) {
+  throw new Error(`Tracker exceeds the budget of 2200 gzip bytes (${trackerBytes} bytes)`);
 }
 
 console.log('Tracker size', script.length, 'bytes,', trackerBytes, 'gzip bytes.');

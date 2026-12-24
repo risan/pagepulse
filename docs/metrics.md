@@ -11,6 +11,8 @@ For each page view, Pagepulse stores:
 - the time on the page and how far the visitor scrolled;
 - a visitor hash that changes every day.
 
+For a click on a button that you gave a name, it stores the name with the same details of the view.
+
 It has no field for the IP address or the full browser name (user agent), and it sets no cookies. The data is
 in your own database, for as long as you want. Some of it is also used in other places: reports are cached at Cloudflare for up
 to 10 minutes, the optional emails hold the top pages and sources, the optional
@@ -62,6 +64,10 @@ count twice on one of your days.
   exits by the other views of the page.
 - **Outbound links**: clicks on links to other websites, by website and page. For GitHub links, also the
   project.
+- **Button clicks**: clicks on the buttons that you [gave a name](./tracking.md#button-clicks). **Visitors** counts
+  each person once a day for each button. **Share** divides them by all visitors in the report, also those who never
+  saw the button. Filter by a page to compare only with the visitors of that page. The source is the one of the
+  page with the button: after a move inside your site, it is an internal link.
 
 Several open tabs or a shared network can mix up these estimates.
 

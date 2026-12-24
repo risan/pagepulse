@@ -180,6 +180,7 @@ function runTracker(source: string, options: FakeOptions = {}) {
   const api = window.cfAnalytics as {
     pageview: () => Promise<unknown>;
     like: (count?: number, opts?: { slug?: string; keepalive?: boolean }) => Promise<unknown>;
+    click: (name: string) => Promise<unknown>;
     stats: (slug?: string) => Promise<unknown>;
     last: Promise<unknown>;
   };
@@ -210,7 +211,7 @@ describe('GET /script.js (AC10)', () => {
     expect(() => new Function(body)).not.toThrow();
     expect(body).not.toContain('http://localhost');
     expect(body).not.toMatch(/sessionStorage|document\.cookie|indexedDB|setInterval/);
-    expect(body.length).toBeLessThan(5000);
+    expect(body.length).toBeLessThan(5300);
   });
 
   it('does nothing outside a browser', async () => {
@@ -564,6 +565,33 @@ describe('tracker behavior (R6)', () => {
     tracker.fire('window:pagehide');
     expect(tracker.beacons).toHaveLength(4);
     expect(tracker.requests).toHaveLength(1);
+  });
+
+  it('counts clicks on named buttons, also when the page stops the event or outbound links are off', async () => {
+    const tracker = runTracker(await loadScript(), { outbound: 'false' });
+    const { id } = await tracker.api.last as { id: number };
+    const button = { getAttribute: () => 'Sign up' };
+    const on = (match: object | null) => ({
+      type: 'click', button: 0, defaultPrevented: true,
+      target: { closest: (selector: string) => (selector === '[data-pagepulse-click]' ? match : null) },
+    });
+    tracker.fire('document:click', on(null));
+    tracker.fire('document:click', on(button));
+    tracker.api.click('Form sent');
+    await nextTick();
+    expect(tracker.beacons.map(({ url, body }) => [url, JSON.parse(body)])).toEqual([
+      [BASE + '/api/v1/clicks', { site: 'example.com', id, name: 'Sign up' }],
+      [BASE + '/api/v1/clicks', { site: 'example.com', id, name: 'Form sent' }],
+    ]);
+  });
+
+  it('sends no clicks for ignored visits, on localhost, or on the 404 page', async () => {
+    for (const options of [{ stored: { pagepulse: 'ignore' } }, { hostname: 'localhost' }, { missing: true }]) {
+      const tracker = runTracker(await loadScript(), options);
+      await tracker.api.last;
+      await tracker.api.click('Sign up');
+      expect(tracker.beacons).toHaveLength(0);
+    }
   });
 
   it('honors the outbound opt-out without disabling views', async () => {
