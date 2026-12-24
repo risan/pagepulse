@@ -233,7 +233,7 @@ function addEvent(event) {
   const total = pageTotals.get(event.slug) || { views: 0, likes: 0 };
   if (event.type === 'view') {
     total.views += 1;
-  } else {
+  } else if (event.type === 'like') {
     total.likes += event.value;
   }
 
@@ -280,7 +280,7 @@ function visit(day, daysAgo, spike) {
     const group = i === 0 ? source.group : 'internal';
     const ms = legacy ? null : engagedMs(group, device);
     const depth = legacy ? null : scrollDepth(ms, device);
-    addEvent({
+    const view = {
       type: 'view',
       slug: page.slug,
       path: page.path,
@@ -297,7 +297,13 @@ function visit(day, daysAgo, spike) {
       engaged_ms: ms,
       scroll_depth: depth,
       utm: i === 0 ? source.utm : null,
-    });
+    };
+    addEvent(view);
+
+    const button = legacy ? null : pick([[null, 88], ['Copy code', 7], ['Subscribe', 4], ['Send contact form', 1]]);
+    for (let clicks = button ? 1 + poisson(0.3) : 0; clicks > 0; clicks--) {
+      addEvent({ ...view, type: 'click', path: button, engaged_ms: null, scroll_depth: null });
+    }
 
     if (page.slug !== 'home' && random() < (spike ? 0.012 : 0.02)) {
       addEvent({

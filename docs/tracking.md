@@ -15,7 +15,7 @@ It counts a page view when a page loads, and when a single-page app opens a new 
 counted: call `cfAnalytics.pageview()` for those. It also measures
 how long the page is visible and how far people scroll, and counts clicks on links to other websites.
 
-The script is at most 2 KB (compressed). It sets no cookies, and stores nothing in a normal reader's
+The script is about 2 KB (compressed). It sets no cookies, and stores nothing in a normal reader's
 browser. A typical visit sends two small requests: one at the start and one at the end. It does nothing on
 `localhost`, `127.0.0.1`, `[::1]`, and `*.local` addresses, and in automated browsers.
 
@@ -26,7 +26,29 @@ browser. A typical visit sends two small requests: one at the start and one at t
 | `data-outbound="false"` | Does not count clicks on links to other websites. |
 | `data-missing` | Marks your 404 page. See [Missing pages](#missing-pages). |
 
-For a click, the script sends only the hostname of the link, plus the owner and repository for GitHub.
+For a click on a link, the script sends only the hostname of the link, plus the owner and repository for GitHub.
+
+## Button clicks
+
+Give a name to each button or link that matters to you. Add the attribute `data-pagepulse-click` to it:
+
+```html
+<button data-pagepulse-click="Sign up">Create your account</button>
+<a href="/guide.pdf" data-pagepulse-click="Download guide">Get the guide</a>
+```
+
+The dashboard shows them under **Button clicks**: the clicks, how many visitors clicked, and their share of all
+visitors. Use the same name on several pages to count them together. Names keep their capitals and have at most
+64 characters. Do not put personal data in a name.
+
+A click on a "Send" button does not tell if the form was really sent. To count something else than a click,
+call this from your code:
+
+```js
+window.cfAnalytics?.click?.('Form sent');
+```
+
+A click counts only after the page view was counted, and at the time of that view. With `data-auto="false"`, call `cfAnalytics.pageview()` first.
 
 ## Ignore your own visits
 
@@ -36,7 +58,7 @@ Open your site once with `?pagepulse=ignore` at the end of the address:
 https://example.com/?pagepulse=ignore
 ```
 
-This browser is no longer counted on this site: no page views, reading time, link clicks, or likes. To
+This browser is no longer counted on this site: no page views, reading time, clicks, or likes. To
 count it again, use `?pagepulse=count`. Both links are also in the dashboard, under **Sites** → the gear
 icon.
 
@@ -102,6 +124,7 @@ from. AI assistants such as
 | `cfAnalytics.last` | A promise with the latest page view: `{ ok, id, views, likes }` |
 | `cfAnalytics.pageview()` | Counts a page view. Same result as `last` |
 | `cfAnalytics.like(count, options)` | Adds 1 to 10 likes: `{ ok, views, likes }`. Options: `slug`, `keepalive` |
+| `cfAnalytics.click(name)` | Counts a click with this name. Gives no result. See [Button clicks](#button-clicks) |
 | `cfAnalytics.stats(slug)` | Reads the counters of this page or another one: `{ site, slug, views, likes }` |
 
 These promises never fail. They give `null` when a request does not work, or where the script does nothing,

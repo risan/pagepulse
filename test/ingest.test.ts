@@ -471,6 +471,48 @@ describe('POST /api/v1/engagement', () => {
     expect(await pageStat('post')).toEqual({ views: 1, likes: 0 });
   });
 
+  it('accepts clicks on named buttons only for the original view owner', async () => {
+    const site = 'example.com';
+    const view = await post('/api/v1/views', { site, path: '/post/', utm_campaign: 'december' });
+    const { id } = await view.json<{ id: number }>();
+    const route = '/api/v1/clicks';
+    for (const name of [null, undefined, 5, {}, '', ' \n ']) {
+      expect((await post(route, { site, id, name })).status).toBe(400);
+    }
+
+    const body = { site, id, name: '  Sign\n   up\u0000 ' };
+    expect((await post(route, body, { origin: 'https://other.example' })).status).toBe(403);
+    expect((await post(route, body, { ua: FIREFOX })).status).toBe(204);
+    expect((await post(route, { ...body, id: id + 1 })).status).toBe(204);
+    expect(await events()).toHaveLength(1);
+    expect((await post(route, body)).status).toBe(204);
+    expect((await post(route, { ...body, name: '🎉'.repeat(80) })).status).toBe(204);
+    const rows = await events();
+    expect(rows[1]).toMatchObject({
+      type: 'click', slug: 'post', path: 'Sign up', visitor_hash: rows[0].visitor_hash, utm_campaign: 'december',
+    });
+    expect(rows[2].path).toBe('🎉'.repeat(64));
+    expect(await pageStat('post')).toEqual({ views: 1, likes: 0 });
+    for (const wrong of [true, [id], { toString: null }, null, 'x']) {
+      expect((await post(route, { ...body, id: wrong })).status).toBe(400);
+    }
+  });
+
+  it('has a separate limit for clicks, so they cannot stop the page views', async () => {
+    const keys: string[] = [];
+    const limits = { EVENT_LIMITER: { limit: async ({ key }: { key: string }) => {
+      keys.push(key);
+      return { success: !key.startsWith('click:') };
+    } } };
+    const send = (route: string) => call(new Request(BASE + route, {
+      method: 'POST', headers: { Origin: 'https://example.com', 'CF-Connecting-IP': '192.0.2.1' },
+      body: JSON.stringify({ site: 'example.com', path: '/', id: 1, name: 'Sign up' }),
+    }), undefined, limits);
+    expect((await send('/api/v1/clicks')).status).toBe(429);
+    expect((await send('/api/v1/views')).status).toBe(200);
+    expect(keys).toEqual(['click:192.0.2.1', '192.0.2.1']);
+  });
+
   it('keeps the max engaged time, capped at 30 minutes, for the same visitor only (AC7)', async () => {
     const view = await post('/api/v1/views', { site: 'example.com', path: '/a' });
     const { id } = await view.json<{ id: number }>();

@@ -20,7 +20,7 @@
     };
 
     if (/^(localhost|127\.0\.0\.1|\[::1])$|\.local$/.test(host) || navigator.webdriver) {
-      window.cfAnalytics = { pageview: none, like: none, stats: none, last: none() };
+      window.cfAnalytics = { pageview: none, like: none, click: none, stats: none, last: none() };
       return;
     }
 
@@ -214,7 +214,22 @@
       return json('/api/v1/stats?' + new URLSearchParams({ site: site, slug: slug || currentSlug() }));
     };
 
-    window.cfAnalytics = { pageview: pageview, like: like, stats: stats, last: none() };
+    // Only after a counted view, so clicks are not sent when the owner ignores their own visits.
+    var sendWithView = function (path, body) {
+      return window.cfAnalytics.last.then(function (data) {
+        if (data && data.id) {
+          body.site = site;
+          body.id = data.id;
+          send(path, body);
+        }
+      });
+    };
+
+    var click = function (name) {
+      return sendWithView('/api/v1/clicks', { name: name });
+    };
+
+    window.cfAnalytics = { pageview: pageview, like: like, click: click, stats: stats, last: none() };
 
     // Resolves at once, or when a prerendered page is opened.
     var opened = new Promise(function (resolve) {
@@ -239,7 +254,7 @@
     }
 
     if (script.hasAttribute('data-missing')) {
-      window.cfAnalytics.pageview = window.cfAnalytics.like = none;
+      window.cfAnalytics.pageview = window.cfAnalytics.like = window.cfAnalytics.click = none;
       opened.then(function () {
         if (!ignored()) {
           write('/api/v1/missing', { site: site, path: location.pathname, referrer: referrer || undefined }, true);
@@ -292,11 +307,7 @@
           !/^\/(account|auth|join|login|orgs|password_reset|sessions|settings|users)\//i.test(link.pathname) &&
           link.pathname.match(/^\/[a-z0-9-]{1,39}\/[\w.-]{1,100}(?=\/|$)/i);
         var destination = domain + (repo ? repo[0] : '');
-        window.cfAnalytics.last.then(function (data) {
-          if (data && data.id) {
-            send('/api/v1/outbound', { site: site, id: data.id, destination: destination });
-          }
-        });
+        sendWithView('/api/v1/outbound', { destination: destination });
       } catch (error) {
       }
     };
@@ -305,6 +316,21 @@
       document.addEventListener('click', outbound, { passive: true });
       document.addEventListener('auxclick', outbound, { passive: true });
     }
+
+    var named = function (event) {
+      try {
+        var button = event.target.closest('[data-pagepulse-click]');
+        // The middle mouse button opens links, but does not press buttons.
+        if (button && (event.type === 'click' || (event.button === 1 && event.target.closest('a[href]')))) {
+          click(button.getAttribute('data-pagepulse-click'));
+        }
+      } catch (error) {
+      }
+    };
+
+    // In the capture phase, so a page that stops the event cannot hide the click.
+    document.addEventListener('click', named, { capture: true, passive: true });
+    document.addEventListener('auxclick', named, { capture: true, passive: true });
 
     if (script.getAttribute('data-auto') === 'false') {
       return;

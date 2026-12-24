@@ -127,6 +127,7 @@ describe('weekly email', () => {
       { at: '2026-12-16T10:00:00Z', hash: 'b', slug: 'index', referrer: 'internal', group: 'internal' },
       { at: '2026-12-16T10:00:00Z', type: 'like', value: 4 },
       { at: '2026-12-16T10:00:00Z', type: 'missing', slug: 'missing' },
+      { at: '2026-12-16T10:00:00Z', type: 'click', hash: 'c' },
       { at: '2026-12-20T17:00:00Z', hash: 'late' }, // the next Monday
       { at: '2026-12-16T10:00:00Z', site: 'gone.com' },
     ]);

@@ -76,6 +76,7 @@ await fetch('https://stats.example.com/api/v1/likes', {
 | `POST /api/v1/likes` | `site`, `slug` or `path`, and optional `count` (1 to 10) | `{ ok, views, likes }` |
 | `POST /api/v1/engagement` | `site`, `id` of the view, `engaged_ms`, and optional `scroll_depth` | `204`, no body |
 | `POST /api/v1/outbound` | `site`, `id` of the view, `destination` (hostname or `github.com/owner/repo`) | `204`, no body |
+| `POST /api/v1/clicks` | `site`, `id` of the view, `name` (up to 64 characters) | `204`, no body |
 | `POST /api/v1/missing` | `site`, `path`, and optional `referrer` | `204`, no body |
 
 ### When nothing is counted
@@ -84,7 +85,7 @@ Some requests get a normal answer, but change nothing:
 
 - `views` and `missing` from bots, which include `curl`, `wget`, and `python-requests`. A view then answers with
   `id: null`. Likes from such programs do count.
-- `engagement` and `outbound` from another visitor than the view, or on another UTC day. They must come from
+- `engagement`, `outbound`, and `clicks` from another visitor than the view, or on another UTC day. They must come from
   the same IP address and browser as the view with this `id`.
 - Likes above 10 per visitor, page, and UTC day.
 
@@ -103,6 +104,7 @@ curl http://localhost:8787/api/v1/views \
 | Requests | Limit for each IP address |
 | :--- | :--- |
 | `views`, `engagement`, `outbound`, `missing` together | 120 a minute |
+| `clicks` | 120 a minute |
 | `likes` | 30 a minute |
 | `popular` | 120 a minute |
 
@@ -175,9 +177,9 @@ any filter.
 
 - `summary` and `previous`: the main numbers of this period and of the one before.
 - `series`: the chart, with `series.previous`. For `all`, there is no comparison.
-- `pages`, `entry_pages`, `journeys`, `exits`, `outbound`, `missing`: ranked lists, with at most 50 rows each.
+- `pages`, `entry_pages`, `journeys`, `exits`, `outbound`, `buttons`, `missing`: ranked lists, with at most 50 rows each.
   Websites have at most 20 rows and campaigns 10. `reader_totals` has the full counts for reading, transitions,
-  exits, and link clicks, and `missing_hits` for missing pages.
+  exits, link clicks (`clicks`), and button clicks (`button_clicks`), and `missing_hits` for missing pages.
 - `timed_views` and `scroll_views`: how many views reported a time and a depth. Averages use only those.
 - `hours`, `engagement`, `scroll`: views by weekday and hour, by time on page, and by scroll depth.
 - `insights`: the short sentences.
