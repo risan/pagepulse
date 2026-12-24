@@ -1,7 +1,8 @@
 import { EFFECTIVE_SOURCE_GROUP_SQL, knownReferrerLabelSql } from './db';
 import { pageLink } from './email-content';
 import type { Site } from './types';
-import { CHANNEL_LABELS, escapeHtml, periodWindow, slugFromPath, sqlDateTime } from './utils';
+import { HOUR_MS } from './report-dates';
+import { CHANNEL_LABELS, escapeHtml, periodWindow, sqlDateTime } from './utils';
 
 export const PUBLIC_PERIODS = { '7d': '7 days', '30d': '30 days', '12mo': '12 months' } as const;
 export type PublicPeriod = keyof typeof PUBLIC_PERIODS;
@@ -9,6 +10,12 @@ export type PublicPeriod = keyof typeof PUBLIC_PERIODS;
 /** An address that few people opened can be a secret, and a country with one reader can point to a person. */
 const MIN_VIEWS = 5;
 const MAX_ROWS = 10;
+
+// The free plan allows 5 million rows a day, and above that nothing is counted any more. So a report of a
+// busy site is made less often: about this many rows a day for each period, but at least once a day.
+const DAILY_READS = 200_000;
+/** Time for one request to make a report, before another one may try. */
+const LEASE_MS = 60_000;
 
 interface Row {
   name: string;
@@ -24,6 +31,8 @@ interface Point {
   bucket: string;
   views: number;
   visitors: number;
+  /** Views that have a visitor ID. Older views have none. */
+  hashed_views: number;
 }
 
 interface List<T extends Row> {
@@ -35,7 +44,6 @@ interface List<T extends Row> {
 export interface PublicStats {
   views: number;
   visitors: number;
-  /** Views that have a visitor ID. Older views have none. */
   hashed_views: number;
   likes: number;
   points: Point[];
@@ -92,11 +100,11 @@ export async function getPublicStats(
   site: string,
   period: PublicPeriod,
   now: Date = new Date(),
-): Promise<PublicStats> {
+): Promise<{ stats: PublicStats; reads: number }> {
   const window = periodWindow(period, now);
   const where = 'site = ?1 AND created_at >= ?2 AND created_at < ?3';
   const args = [site, sqlDateTime(window.from), sqlDateTime(window.currentLimit)];
-  const [series, pages, visits] = await db.batch([
+  const results = await db.batch([
     db
       .prepare(
         `SELECT strftime('${window.granularity === 'month' ? '%Y-%m' : '%Y-%m-%d'}', created_at) AS bucket,
@@ -108,7 +116,9 @@ export async function getPublicStats(
       .bind(...args),
     db
       .prepare(
-        `SELECT slug, MAX(path) AS path, MIN(path) = MAX(path) AS one_path, COUNT(*) AS views FROM events WHERE ${where} AND type = 'view'
+        // The first version stored addresses as they came, also with "?token=…".
+        `SELECT slug, MAX(path) AS path, MIN(path) = MAX(path) AS one_path, COUNT(*) AS views FROM events
+        WHERE ${where} AND type = 'view' AND path GLOB '/*' AND path NOT GLOB '*[?#]*'
         GROUP BY slug HAVING views >= ${MIN_VIEWS} ORDER BY views DESC, slug ASC LIMIT ${MAX_ROWS}`,
       )
       .bind(...args),
@@ -120,30 +130,86 @@ export async function getPublicStats(
       .bind(...args),
   ]);
 
-  const found = series.results as (Point & { hashed_views: number; likes: number })[];
+  const [series, pages, visits] = results;
+  const found = series.results as (Point & { likes: number })[];
   const byBucket = new Map(found.map((point) => [point.bucket, point]));
   const total = sum(found);
   const visitRows = visits.results as unknown as VisitRow[];
   const sources = totalsBy(visitRows, 'source');
   const pageResults = pages.results as { slug: string; path: string; one_path: number; views: number }[];
   const pageRows = pageResults.map(({ slug, path, one_path, views }) =>
-    one_path === 1 || slugFromPath(path) === slug ? { name: path, path, views } : { name: slug, views },
+    one_path === 1 ? { name: path, path, views } : { name: slug, views },
   );
 
-  return {
+  const stats: PublicStats = {
     views: total,
     visitors: found.reduce((count, { visitors }) => count + visitors, 0),
     hashed_views: found.reduce((count, point) => count + point.hashed_views, 0),
     likes: found.reduce((count, { likes }) => count + likes, 0),
     points: window.buckets.map((bucket) => {
       const point = byBucket.get(bucket);
-      return { bucket, views: point?.views ?? 0, visitors: point?.visitors ?? 0 };
+      return { bucket, views: point?.views ?? 0, visitors: point?.visitors ?? 0, hashed_views: point?.hashed_views ?? 0 };
     }),
     pages: publicList(pageRows, total),
     sources: publicList(sources, sum(sources)),
     countries: publicList(totalsBy(visitRows, 'country'), total),
     devices: publicList(totalsBy(visitRows, 'device'), total),
   };
+  return { stats, reads: results.reduce((rows, { meta }) => rows + meta.rows_read, 0) };
+}
+
+export interface PublicReport {
+  stats: PublicStats;
+  made_at: string;
+}
+
+/**
+ * The saved report. When it is due, one request makes a new one, and the others get the old one meanwhile.
+ * Null while the first report is being made.
+ */
+export async function loadPublicReport(
+  db: D1Database,
+  site: string,
+  period: PublicPeriod,
+  now: Date = new Date(),
+): Promise<PublicReport | null> {
+  const saved = await db
+    .prepare('SELECT report, refresh_at FROM public_reports WHERE site = ?1 AND period = ?2')
+    .bind(site, period)
+    .first<{ report: string | null; refresh_at: string }>();
+  const last = saved?.report ? (JSON.parse(saved.report) as PublicReport) : null;
+  if (saved && saved.refresh_at > sqlDateTime(now)) {
+    return last;
+  }
+
+  const claimed = await db
+    .prepare(
+      `INSERT INTO public_reports (site, period, refresh_at) VALUES (?1, ?2, ?3)
+      ON CONFLICT (site, period) DO UPDATE SET refresh_at = ?3 WHERE refresh_at <= ?4 RETURNING site`,
+    )
+    .bind(site, period, sqlDateTime(new Date(now.getTime() + LEASE_MS)), sqlDateTime(now))
+    .first();
+  if (!claimed) {
+    return last;
+  }
+
+  try {
+    const { stats, reads } = await getPublicStats(db, site, period, now);
+    const hours = Math.min(24, Math.max(1, (reads / DAILY_READS) * 24));
+    const report: PublicReport = { stats, made_at: now.toISOString() };
+    await db
+      .prepare('UPDATE public_reports SET report = ?3, refresh_at = ?4 WHERE site = ?1 AND period = ?2')
+      .bind(site, period, JSON.stringify(report), sqlDateTime(new Date(now.getTime() + hours * HOUR_MS)))
+      .run();
+    return report;
+  } catch (error) {
+    if (!last) {
+      throw error;
+    }
+
+    console.error(error);
+    return last;
+  }
 }
 
 const number = new Intl.NumberFormat('en-US');
@@ -169,16 +235,22 @@ function chartTop(highest: number): number {
   return Math.max(4, [1, 2, 3, 4, 6, 8, 10].map((factor) => factor * step).find((top) => top >= highest) ?? highest);
 }
 
-function plural(count: number, word: string): string {
-  return `${number.format(count)} ${word}${count === 1 ? '' : 's'}`;
+/** Without a visitor ID on every view, the number of visitors is a minimum, or not known at all. */
+function visitorCount({ views, visitors, hashed_views }: Point): string {
+  if (views > 0 && hashed_views === 0) {
+    return 'not known';
+  }
+
+  return number.format(visitors) + (hashed_views < views ? ' or more' : '');
 }
 
 function chart(points: Point[]): string {
   const top = chartTop(Math.max(...points.map(({ views }) => views)));
   const height = (value: number) => `${((value / top) * 100).toFixed(2)}%`;
   const bars = points
-    .map(({ bucket, views, visitors }) => {
-      const title = `${bucketName(bucket, true)}: ${plural(views, 'view')}, ${plural(visitors, 'visitor')}`;
+    .map((point) => {
+      const { bucket, views, visitors } = point;
+      const title = `${bucketName(bucket, true)}. Views: ${number.format(views)}. Visitors: ${visitorCount(point)}.`;
       return `<i title="${title}"><b style="height:${height(views)}"></b><b class="visitors" style="height:${height(visitors)}"></b></i>`;
     })
     .join('');
@@ -186,8 +258,8 @@ function chart(points: Point[]): string {
   const labels = [points[0], middle, points[points.length - 1]].map(({ bucket }) => `<span>${bucketName(bucket, false)}</span>`);
   const rows = points
     .map(
-      ({ bucket, views, visitors }) =>
-        `<tr><th scope="row">${bucketName(bucket, true)}</th><td>${number.format(views)}</td><td>${number.format(visitors)}</td></tr>`,
+      (point) =>
+        `<tr><th scope="row">${bucketName(point.bucket, true)}</th><td>${number.format(point.views)}</td><td>${visitorCount(point)}</td></tr>`,
     )
     .reverse()
     .join('');
@@ -316,7 +388,12 @@ const HEADERS: Record<string, string> = {
     "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 };
 
-export function publicStatsPage(site: Pick<Site, 'name' | 'domain'>, period: PublicPeriod, stats: PublicStats): Response {
+export function publicStatsPage(
+  site: Pick<Site, 'name' | 'domain'>,
+  period: PublicPeriod,
+  { stats, made_at }: PublicReport,
+): Response {
+  const updated = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC', hourCycle: 'h23' });
   const name = escapeHtml(site.name);
   const domain = escapeHtml(site.domain);
   const tabs = Object.entries(PUBLIC_PERIODS).map(
@@ -358,7 +435,7 @@ ${stats.likes > 0 ? `<div><dt>Likes</dt><dd>${number.format(stats.likes)}</dd></
 </dl>
 ${report}
 <footer>
-<p>A person counts as one visitor each day. Days are in UTC. The numbers can be one hour old.</p>
+<p>A person counts as one visitor each day. Days are in UTC. Updated ${updated.format(new Date(made_at))} UTC.</p>
 <p>Each list names up to ${MAX_ROWS} rows with at least ${MIN_VIEWS} views. The rest is “Other”. Counted without cookies by <a href="https://pagepulse.risanb.com">Pagepulse</a>.</p>
 </footer>`,
     ),
@@ -366,11 +443,14 @@ ${report}
   );
 }
 
+const MESSAGES = {
+  404: ['No public statistics here', 'Check the address. The owner may have switched this page off.'],
+  429: ['Too many requests', 'Wait a minute, then load the page again.'],
+  503: ['The first numbers are being prepared', 'Load the page again in a few seconds.'],
+};
+
 /** The same answer for an unknown site and for one that is off, so nobody learns which sites exist. */
-export function noPublicPage(status: 404 | 429 = 404): Response {
-  const [title, text] =
-    status === 404
-      ? ['No public statistics here', 'Check the address. The owner may have switched this page off.']
-      : ['Too many requests', 'Wait a minute, then load the page again.'];
+export function noPublicPage(status: keyof typeof MESSAGES = 404): Response {
+  const [title, text] = MESSAGES[status];
   return new Response(document(title, `<h1>${title}</h1>\n<p>${text}</p>`), { status, headers: HEADERS });
 }

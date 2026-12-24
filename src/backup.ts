@@ -13,8 +13,9 @@ const DAILY_KEY = /^daily\/\d{4}-\d{2}-\d{2}\.sql\.gz$/;
 const MONTHLY_KEY = /^monthly\/\d{4}-\d{2}\.sql\.gz$/;
 const PARTS = 'parts/';
 const REQUIRED_TABLES = ['events', 'page_stats', 'sites'];
-// A saved salt could turn a visitor hash back into a person, so the backup has the table without its rows.
-const TABLE_WITHOUT_ROWS = 'salts';
+// The backup has these tables without their rows. A saved salt could turn a visitor hash back into a person,
+// and the public reports are made again from the events.
+const TABLES_WITHOUT_ROWS = ['salts', 'public_reports'];
 
 interface SchemaObject {
   name: string;
@@ -63,7 +64,7 @@ async function readSchema(db: D1Database) {
 async function readRows(db: D1Database, tables: SchemaObject[], last: Position | null): Promise<Row[]> {
   const position = last ? tables.findIndex(({ name }) => name === last.table) : 0;
   const selects = tables.slice(position).flatMap(({ name, columns }, index) => {
-    if (name.toLowerCase() === TABLE_WITHOUT_ROWS) {
+    if (TABLES_WITHOUT_ROWS.includes(name.toLowerCase())) {
       return [];
     }
 

@@ -70,3 +70,12 @@ CREATE TABLE IF NOT EXISTS notifications (
   sent_at TEXT,
   PRIMARY KEY (site, kind)
 );
+
+-- The last numbers of each public statistics page, so many readers cause few reads. Safe to empty.
+CREATE TABLE IF NOT EXISTS public_reports (
+  site TEXT NOT NULL,
+  period TEXT NOT NULL,
+  report TEXT,
+  refresh_at TEXT NOT NULL,
+  PRIMARY KEY (site, period)
+);

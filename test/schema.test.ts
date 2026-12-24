@@ -75,7 +75,7 @@ describe('schema', () => {
       idx_events_site_time: ['site', 'created_at DESC'],
       idx_events_visitor: ['visitor_hash', 'slug'],
     });
-    expect(Object.keys(tables)).toEqual(['events', 'notifications', 'page_stats', 'salts', 'sites']);
+    expect(Object.keys(tables)).toEqual(['events', 'notifications', 'page_stats', 'public_reports', 'salts', 'sites']);
   });
 
   it('uses idx_events_site_slug_time for single-page breakdown queries', async () => {

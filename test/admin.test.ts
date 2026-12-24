@@ -47,7 +47,7 @@ describe('A new install with an empty database', () => {
     const created = await objects();
     await resetDb();
     expect(created).toEqual(await objects());
-    expect(created).toHaveLength(8);
+    expect(created).toHaveLength(9);
   });
 
   it('can add a site right after that', async () => {

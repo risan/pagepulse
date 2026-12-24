@@ -141,7 +141,7 @@ dashboard, and can change between versions.
 | `GET /dashboard/api/breakdown` | The full report |
 | `GET /dashboard/api/live` | Visitors in the last 5 minutes, with the same filters |
 | `GET /dashboard/api/pages?site=example.com&q=hello` | Searches all pages, 10 at a time. `more` tells if there are others; `offset=10` gets them. `q` is needed, up to 256 characters |
-| `GET`, `POST`, `PATCH`, `DELETE /dashboard/api/sites` | Lists, adds, changes, and removes sites. Changes work only from the dashboard's own address, with a JSON body: `domain` and optional `name` to add, `id` with `name` or `popular` (`true` or `false`) to change, `id` and `domain` to remove |
+| `GET`, `POST`, `PATCH`, `DELETE /dashboard/api/sites` | Lists, adds, changes, and removes sites. Changes work only from the dashboard's own address, with a JSON body: `domain` and optional `name` to add, `id` with any of `name`, `popular`, and `public_stats` (`true` or `false`) to change, and the others stay as they are, `id` and `domain` to remove |
 | `GET /dashboard/api/sites/activity` | Last view and views in 24 hours, for each site |
 | `GET /dashboard/api/me` | The signed-in person |
 

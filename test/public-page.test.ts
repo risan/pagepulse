@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:test';
-import { getPublicStats, publicStatsPage } from '../src/public-page';
+import { getPublicStats, loadPublicReport, publicStatsPage } from '../src/public-page';
 import { call, devAccess, resetDb } from './helpers';
 
 const BASE = 'https://stats.example.com';
@@ -51,9 +51,6 @@ function change(body: object, access = true): Promise<Response> {
 beforeEach(async () => {
   await resetDb();
   await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
-  for (const period of ['7d', '30d', '12mo']) {
-    await caches.default.delete(new Request(`${BASE}/dashboard/api/public/cache/v1?site=example.com&period=${period}`));
-  }
 });
 
 describe('GET /public/:site', () => {
@@ -108,14 +105,29 @@ describe('GET /public/:site', () => {
     }
   });
 
-  it('reads the numbers from the cache, never the setting', async () => {
+  it('keeps the numbers when it is switched off and on, but hides them at once', async () => {
     await change({ public_stats: true });
     await add(6, { at: new Date().toISOString().slice(0, 19).replace('T', ' ') });
     const first = await (await open('/public/example.com')).text();
+    expect(first).toContain('/post/');
     await env.DB.prepare('DELETE FROM events').run();
     expect(await (await open('/public/example.com')).text()).toBe(first);
     await change({ public_stats: false });
     expect((await open('/public/example.com')).status).toBe(404);
+  });
+
+  it('opens a site by its exact ID only', async () => {
+    await env.DB.prepare(
+      `INSERT INTO sites (id, name, domain, public_stats, removed_at) VALUES
+      ('my site', 'Spaces', 'spaces.com', 1, NULL),
+      ('new-id', 'New', 'old.com', 1, NULL),
+      ('old.com', 'Old', 'removed.com', 1, '2026-01-01')`,
+    ).run();
+    expect(await (await open(`/public/${encodeURIComponent('my site')}`)).text()).toContain('Spaces statistics');
+    expect((await open('/public/new-id')).status).toBe(200);
+    for (const path of ['/public/old.com', '/public/spaces.com', '/public/%E0%A4%A', `/public/${'a'.repeat(300)}`]) {
+      expect((await open(path)).status, path).toBe(404);
+    }
   });
 
   it('refuses too many requests from one address', async () => {
@@ -140,8 +152,11 @@ describe('GET /public/:site', () => {
 });
 
 describe('What the page shows', () => {
-  const stats = (period: '7d' | '30d' | '12mo' = '30d') => getPublicStats(env.DB, 'example.com', period, NOW);
-  const html = async () => publicStatsPage({ name: 'Example', domain: 'example.com' }, '30d', await stats()).text();
+  const stats = async (period: '7d' | '30d' | '12mo' = '30d') =>
+    (await getPublicStats(env.DB, 'example.com', period, NOW)).stats;
+  const page = async (name = 'Example', period: '30d' | '12mo' = '30d') =>
+    publicStatsPage({ name, domain: 'example.com' }, period, { stats: await stats(period), made_at: NOW.toISOString() });
+  const html = async () => (await page()).text();
 
   it('counts views, visitors, and likes of this site in whole UTC days', async () => {
     await add(5);
@@ -154,14 +169,14 @@ describe('What the page shows', () => {
     expect(result).toMatchObject({ views: 7, visitors: 6, hashed_views: 7, likes: 3 });
     expect(result.points).toHaveLength(30);
     expect(result.points.slice(-2)).toEqual([
-      { bucket: '2026-05-19', views: 5, visitors: 5 },
-      { bucket: '2026-05-20', views: 2, visitors: 1 },
+      { bucket: '2026-05-19', views: 5, visitors: 5, hashed_views: 5 },
+      { bucket: '2026-05-20', views: 2, visitors: 1, hashed_views: 2 },
     ]);
 
     const year = await stats('12mo');
     expect(year).toMatchObject({ views: 8, visitors: 7 });
     expect(year.points).toHaveLength(12);
-    expect(year.points[11]).toEqual({ bucket: '2026-05', views: 7, visitors: 6 });
+    expect(year.points[11]).toEqual({ bucket: '2026-05', views: 7, visitors: 6, hashed_views: 7 });
   });
 
   it('never names a page, source, or country with fewer than 5 views', async () => {
@@ -216,22 +231,142 @@ describe('What the page shows', () => {
 
   it('writes stored text as text, never as HTML', async () => {
     await add(5, { slug: 'x"><script>alert(1)</script>', path: '/x"><script>alert(1)</script>', device: '<b>tv', country: '<i>' });
-    const page = publicStatsPage({ name: '<img src=x>', domain: 'example.com' }, '30d', await stats());
-    const text = await page.text();
+    const text = await (await page('<img src=x>')).text();
     expect(text).not.toMatch(/<script|<img|<b>tv|<i>[^<]/i);
     expect(text).toContain('&lt;img src=x&gt; statistics');
   });
 
-  it('says when visitors are not known for all views', async () => {
+  it('never picks one of several addresses, also when they share an ID by accident', async () => {
+    const long = `/${'a'.repeat(128)}`;
+    await add(4, { slug: 'a'.repeat(128), path: `${long}/normal/` });
+    await add(1, { slug: 'a'.repeat(128), path: `${long}/private/` });
+    await add(4, { slug: 'case', path: '/case/' });
+    await add(1, { slug: 'case', path: '/case' });
+    expect((await stats()).pages.rows).toEqual([
+      { name: 'a'.repeat(128), views: 5 },
+      { name: 'case', views: 5 },
+    ]);
+    expect(await html()).not.toMatch(/private|normal|href="https:\/\/example\.com\//);
+  });
+
+  it('leaves out old addresses that hold a query or another website', async () => {
+    await add(6, { slug: 'offertokensecret', path: '/offer?token=secret&utm_campaign=launch' });
+    await add(6, { slug: 'httpsprivate', path: 'https://private.example/secret' });
+    await add(6, { slug: 'partsecret', path: '/part#secret' });
+    await add(5);
+    const result = await stats();
+    expect(result.pages).toEqual({ rows: [{ name: '/post/', path: '/post/', views: 5 }], other: 18 });
+    expect(JSON.stringify(result) + (await html())).not.toMatch(/secret|launch|private/);
+  });
+
+  it('never shows clicks, links to other websites, or missing pages', async () => {
+    await add(5);
+    const before = await stats();
+    await add(9, { type: 'click', slug: 'post', path: 'Secret button' });
+    await add(9, { type: 'outbound', slug: 'post', path: '/post/', referrer: 'secret-partner.example', group: 'other' });
+    await add(9, { type: 'missing', slug: 'secret-page', path: '/secret-page/', country: null, device: null, visitor: null });
+    expect(await stats()).toEqual(before);
+    expect(await html()).not.toMatch(/secret/i);
+  });
+
+  it('counts a tagged visit under the website it came from, when that is known', async () => {
+    await add(5, { referrer: 'google.com', group: 'search', utm: 'secret' });
+    await add(6, { referrer: 'chatgpt.com', group: 'ai', utm: 'secret' });
+    expect((await stats()).sources.rows.map(({ name }) => name)).toEqual(['ChatGPT', 'Google']);
+    expect(await html()).not.toContain('secret');
+  });
+
+  it('says when visitors are not known for all views, also in the chart', async () => {
     await add(5, { visitor: null });
-    expect(await html()).toContain('not known');
+    const unknown = await html();
+    expect(unknown).toContain('<dd>–</dd><dd class="note">not known</dd>');
+    expect(unknown).toContain('title="May 19. Views: 5. Visitors: not known."');
+    expect(unknown).toContain('<th scope="row">May 19</th><td>5</td><td>not known</td>');
+    expect(unknown).toContain('title="May 18. Views: 0. Visitors: 0."');
     await add(1, { visitor: 'new' });
-    expect(await html()).toContain('or more');
+    expect(await html()).toContain('title="May 19. Views: 6. Visitors: 1 or more."');
+    expect(await (await page('Example', '12mo')).text()).toContain('title="May 2026. Views: 6. Visitors: 1 or more."');
   });
 
   it('works without any view', async () => {
     const text = await html();
     expect(text).toContain('No views in this period.');
     expect(text).not.toMatch(/NaN|Infinity|undefined/);
+  });
+});
+
+describe('How often the numbers are made', () => {
+  const later = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
+
+  /** Counts the reports that are made, and can add to the rows that they read. */
+  function counted(rows = 0, fail = () => false) {
+    const made: number[] = [];
+    const db = new Proxy(env.DB, {
+      get(target, key) {
+        if (key !== 'batch') {
+          const value = Reflect.get(target, key) as unknown;
+          return typeof value === 'function' ? (value.bind(target) as unknown) : value;
+        }
+
+        return async (statements: D1PreparedStatement[]) => {
+          made.push(statements.length);
+          if (fail()) {
+            throw new Error('D1 is over its limit');
+          }
+
+          const results = await target.batch(statements);
+          return results.map((result) => ({ ...result, meta: { ...result.meta, rows_read: rows } }));
+        };
+      },
+    });
+    return { db, made };
+  }
+
+  it('makes one report for many requests at the same time', async () => {
+    const { db, made } = counted();
+    const first = await Promise.all(Array.from({ length: 8 }, () => loadPublicReport(db, 'example.com', '30d', NOW)));
+    expect(made).toHaveLength(1);
+    expect(first.filter(Boolean).length).toBeGreaterThan(0);
+
+    const next = await Promise.all(
+      Array.from({ length: 8 }, () => loadPublicReport(db, 'example.com', '30d', later(61))),
+    );
+    expect(made).toHaveLength(2);
+    expect(next.every(Boolean)).toBe(true);
+  });
+
+  it.each([
+    ['one hour for a small site', 100, 59, 61],
+    ['longer for a busy site', 25_000, 8 * 60, 9 * 60 + 1],
+    ['one day at most', 5_000_000, 24 * 60 - 1, 24 * 60 + 1],
+  ])('keeps them %s', async (_, rows, before, after) => {
+    const { db, made } = counted(rows);
+    await loadPublicReport(db, 'example.com', '12mo', NOW);
+    await loadPublicReport(db, 'example.com', '12mo', later(before));
+    expect(made).toHaveLength(1);
+    await loadPublicReport(db, 'example.com', '12mo', later(after));
+    expect(made).toHaveLength(2);
+  });
+
+  it('shows the old numbers when new ones cannot be made, and tries again a minute later', async () => {
+    let broken = false;
+    const { db, made } = counted(0, () => broken);
+    const first = await loadPublicReport(db, 'example.com', '7d', NOW);
+    broken = true;
+    expect(await loadPublicReport(db, 'example.com', '7d', later(61))).toEqual(first);
+    expect(await loadPublicReport(db, 'example.com', '7d', later(61.5))).toEqual(first);
+    expect(made).toHaveLength(2);
+    broken = false;
+    expect((await loadPublicReport(db, 'example.com', '7d', later(63)))?.made_at).toBe(later(63).toISOString());
+  });
+
+  it('asks to wait while the first report is being made', async () => {
+    await change({ public_stats: true });
+    await env.DB.prepare(
+      "INSERT INTO public_reports (site, period, refresh_at) VALUES ('example.com', '30d', '2999-01-01 00:00:00')",
+    ).run();
+    const response = await open('/public/example.com');
+    expect(response.status).toBe(503);
+    expect(await response.text()).toContain('being prepared');
   });
 });

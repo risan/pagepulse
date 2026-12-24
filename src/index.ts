@@ -58,7 +58,7 @@ import {
 import { serveDashboardAsset } from './dashboard';
 import { BACKUP_CRON, runBackup } from './backup';
 import { sendDueEmails } from './emails';
-import { getPublicStats, noPublicPage, PUBLIC_PERIODS, type PublicPeriod, publicStatsPage } from './public-page';
+import { loadPublicReport, noPublicPage, PUBLIC_PERIODS, type PublicPeriod, publicStatsPage } from './public-page';
 import { TRACKER_JS } from '../generated/dashboard-assets.generated';
 
 const MAX_ENGAGED_MS = 30 * 60 * 1000;
@@ -395,33 +395,30 @@ async function handlePopular(request: Request, url: URL, env: Env, ctx: Executio
   return publicJson({ site: site.id, pages: pages.slice(0, limit) });
 }
 
-/** The statistics page of a site that switched it on. As with the popular list, only the numbers are cached. */
-async function handlePublicPage(request: Request, url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
+/** The statistics page of a site that switched it on. The setting is read on every request, as above. */
+async function handlePublicPage(request: Request, url: URL, env: Env): Promise<Response> {
   const { success } = await env.EVENT_LIMITER.limit({ key: `public:${clientIp(request)}` });
   if (!success) {
     return noPublicPage(429);
   }
 
-  const site = await findSite(env.DB, sanitizeString(url.pathname.split('/')[2], 253));
-  if (site?.public_stats !== 1) {
+  let id: string;
+  try {
+    id = decodeURIComponent(url.pathname.split('/')[2]);
+  } catch {
+    return noPublicPage();
+  }
+
+  const site = await findSite(env.DB, id);
+  // Only by id: another site can have this text as its domain.
+  if (site?.id !== id || site.public_stats !== 1) {
     return noPublicPage();
   }
 
   const requested = url.searchParams.get('period') ?? '';
   const period = Object.hasOwn(PUBLIC_PERIODS, requested) ? (requested as PublicPeriod) : '30d';
-  const cacheKey = new Request(
-    `${url.origin}/dashboard/api/public/cache/v1?${new URLSearchParams({ site: site.id, period })}`,
-  );
-  const cache = typeof caches === 'undefined' ? null : caches.default;
-  const cached = await cache?.match(cacheKey);
-  const stats = cached
-    ? await cached.json<Awaited<ReturnType<typeof getPublicStats>>>()
-    : await getPublicStats(env.DB, site.id, period);
-  if (cache && !cached) {
-    ctx.waitUntil(cache.put(cacheKey, Response.json(stats, { headers: { 'Cache-Control': 'public, max-age=3600' } })));
-  }
-
-  return publicStatsPage(site, period, stats);
+  const report = await loadPublicReport(env.DB, site.id, period);
+  return report ? publicStatsPage(site, period, report) : noPublicPage(503);
 }
 
 async function routePublic(request: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response> {
@@ -483,7 +480,7 @@ async function routePublic(request: Request, env: Env, ctx: ExecutionContext, ur
   }
 
   if (method === 'GET' && /^\/public\/[^/]+\/?$/.test(pathname)) {
-    return handlePublicPage(request, url, env, ctx);
+    return handlePublicPage(request, url, env);
   }
 
   // Legacy aliases: remove after risanb.com moves to /script.js.

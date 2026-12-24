@@ -15,7 +15,7 @@ For a click on a button that you gave a name, it stores the name with the same d
 
 It has no field for the IP address or the full browser name (user agent), and it sets no cookies. The data is
 in your own database, for as long as you want. Some of it is also used in other places: reports are cached at Cloudflare for up
-to 10 minutes (one hour for the public statistics page), the optional emails hold the top pages and sources, the optional
+to 10 minutes, the optional emails hold the top pages and sources, the optional
 [backups](./setup.md#backups) hold copies of the last 3 months, and the dashboard keeps your notes, saved
 filters, and recently opened pages in your browser. Anyone can ask for the views and likes of a page ID that they know.
 
@@ -85,14 +85,16 @@ than your dashboard does:
 
 - Each list names up to 10 rows, and only rows with at least 5 views. The rest is one row, "Other".
 - Traffic sources have a name only if Pagepulse knows the website, such as Google or GitHub. Every other
-  website counts as "Other websites", so a private address never shows. Tagged links count as "Campaigns",
-  without their tags.
-- A page shows its address. If one page ID stands for several addresses, it shows the ID.
+  website counts as "Other websites", so a private address never shows. Visits that count in the
+  [Campaigns channel](./tracking.md#campaigns) show as "Campaigns", without their tags.
+- A page shows its address. If one page ID stands for several addresses, it shows only the ID. Views from the first
+  version of Pagepulse with a `?` in the address count as "Other pages".
 - Cities, campaign names, button clicks, outbound links, missing pages, reading time, and live visitors are
   never on it.
 
-Days are in UTC there, so its numbers can differ a little from your dashboard. They can be one hour old, but
-switching the page off works at once. The page asks search engines not to list it.
+Days are in UTC there, so its numbers can differ a little from your dashboard. They are made again after one
+hour or more, and at least once a day while people open the page. The page shows the time. Switching it off works at
+once. The page asks search engines not to list it.
 
 ## Limits
 
@@ -104,8 +106,8 @@ switching the page off works at once. The page asks search engines not to list i
   14,000 page views. Likes, link clicks, and missing pages write rows too.
 - **Reads**: the free plan allows 5 million rows a day. A report reads the rows of its period and of the
   period before, several times. All time reads every event of the site, so it needs the most.
-  The public statistics page reads the rows of its period up to three times, at most once an hour for each period and
-  Cloudflare location.
+  A public statistics page reads the rows of its period three times, whoever opens it and however often. A busy site
+  gets new numbers less often, so each period reads about 200,000 rows a day, or its rows three times once a day.
   With emails on, a check every hour reads the 28 days before, for each site that had at least 50 views in the
   last 24 hours, had its first view at least 14 days ago, and got no traffic email in the last 48 hours. With
   steady traffic, this alone reaches the limit at roughly 7,000 page views a day.
