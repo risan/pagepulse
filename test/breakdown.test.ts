@@ -6,7 +6,7 @@ import migrationV3 from '../migrations/0003_scroll_and_slug_index.sql?raw';
 import migrationSites from '../migrations/0004_sites.sql?raw';
 import migrationNotifications from '../migrations/0005_notifications.sql?raw';
 import migrationPublicStats from '../migrations/0006_public_stats.sql?raw';
-import { getBreakdown, getLiveVisitors } from '../src/db';
+import { getBreakdown, getBucketDetails, getLiveVisitors } from '../src/db';
 import { BREAKDOWN_CACHE_VERSION, breakdownCacheKey } from '../src/cache';
 import type { Breakdown, BreakdownFilters, BucketDetails, Period } from '../src/types';
 import { call, devAccess, resetDb, runSql } from './helpers';
@@ -1267,6 +1267,88 @@ describe('series', () => {
     expect(sources['2026-12-15']).toBeNull();
     expect(sources['2026-12-14']).toEqual({ name: 'Other websites', channel: 'other', views: 2 });
     expect(sources['2026-12-18']).toBeNull();
+  });
+});
+
+describe('sources with several addresses', () => {
+  const now = new Date('2026-12-20T12:00:00Z');
+  const views = (count: number, referrer: string, group: string, at = '2026-12-17 09:00:00') =>
+    Array.from({ length: count }, () => ({ at, referrer, group }));
+
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
+  });
+
+  it('joins them before the chart picks the top source, as in the details of that day', async () => {
+    await seed([
+      ...views(6, 'direct', 'direct'),
+      ...views(5, 'github.com', 'social'),
+      ...views(5, 'reddit.com', 'social'),
+      ...views(4, 'google.com', 'search'),
+      ...views(4, 'google.co.id', 'search'),
+    ]);
+    const { series } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+    const top = { name: 'Google', channel: 'search', views: 8 };
+    expect(series.points.find(({ bucket }) => bucket === '2026-12-17')?.top_source).toEqual(top);
+
+    const day = { from: new Date('2026-12-17T00:00:00Z'), end: new Date('2026-12-18T00:00:00Z') };
+    const { sources } = await getBucketDetails(env.DB, 'example.com', day, null, {});
+    expect(sources.slice(0, 2)).toEqual([top, { name: 'Direct', channel: 'direct', views: 6 }]);
+  });
+
+  it('joins them before the long lists are cut', async () => {
+    const many = (count: number, each: number, at: string) =>
+      Array.from({ length: count }, (_, i) => views(each, `site-${i}.example.org`, 'other', at)).flat();
+    const google = (at: string) =>
+      ['com', 'co.id', 'de', 'fr', 'es'].flatMap((end) => views(1, `google.${end}`, 'search', at));
+    await seed([...many(101, 2, '2026-12-17 09:00:00'), ...google('2026-12-17 09:00:00')]);
+    await seed([...many(501, 2, '2026-12-10 09:00:00'), ...google('2026-12-10 09:00:00')]);
+
+    const { referrers } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+    expect(referrers[0]).toEqual({ name: 'Google', channel: 'search', views: 5, previous_views: 5 });
+
+    const day = { from: new Date('2026-12-17T00:00:00Z'), end: new Date('2026-12-18T00:00:00Z') };
+    const { sources } = await getBucketDetails(env.DB, 'example.com', day, null, {});
+    expect(sources[0]).toEqual({ name: 'Google', channel: 'search', views: 5 });
+  });
+
+  it('gives a listed website its earlier views, however many websites had more', async () => {
+    await seed([
+      ...views(5, 'google.com', 'search'),
+      ...['google.com', 'google.co.id'].flatMap((host) => views(1, host, 'search', '2026-12-10 09:00:00')),
+      ...Array.from({ length: 500 }, (_, i) => views(3, `site-${i}.example.org`, 'other', '2026-12-10 09:00:00')).flat(),
+    ]);
+    const { referrers } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+    expect(referrers).toEqual([{ name: 'Google', channel: 'search', views: 5, previous_views: 2 }]);
+  });
+
+  it('names the same source in the chart and its details when many have equal views', async () => {
+    await seed([
+      ...views(1, 'direct', 'direct'),
+      ...Array.from({ length: 150 }, (_, i) => views(1, `m${i}.example.org`, 'other')).flat(),
+    ]);
+    const { series } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+    const day = { from: new Date('2026-12-17T00:00:00Z'), end: new Date('2026-12-18T00:00:00Z') };
+    const { sources } = await getBucketDetails(env.DB, 'example.com', day, null, {});
+    expect(sources).toHaveLength(5);
+    expect(sources[0]).toEqual({ name: 'Direct', channel: 'direct', views: 1 });
+    expect(series.points.find(({ bucket }) => bucket === '2026-12-17')?.top_source).toEqual(sources[0]);
+  });
+
+  it('keeps views without a referrer in one source, also when it is empty as in version 1', async () => {
+    await seed([...views(4, 'other', 'other'), ...views(3, 'google.com', 'search')]);
+    await env.DB.prepare("UPDATE events SET referrer = '' WHERE id IN (SELECT id FROM events WHERE referrer = 'other' LIMIT 2)").run();
+    await env.DB.prepare("UPDATE events SET referrer = NULL WHERE id = (SELECT id FROM events WHERE referrer = 'other')").run();
+    const { series, referrers } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+    expect(series.points.find(({ bucket }) => bucket === '2026-12-17')?.top_source).toEqual({
+      name: 'Other websites',
+      channel: 'other',
+      views: 4,
+    });
+    expect(referrers.map(({ name, views: count }) => [name, count])).toEqual([['other', 4], ['Google', 3]]);
+    const filtered = await getBreakdown(env.DB, 'example.com', '7d', null, now, 0, { referrer: 'other' });
+    expect(filtered.summary.views).toBe(4);
   });
 });
 

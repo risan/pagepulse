@@ -27,7 +27,6 @@ import {
   type PeriodWindow,
   randomHex,
   referrerHostMatcher,
-  referrerName,
   sqlDateTime,
 } from './utils';
 
@@ -502,11 +501,8 @@ interface SeriesBounceRow extends BounceRow {
   bucket: string;
 }
 
-interface SeriesSourceRow {
-  bucket: string;
-  referrer: string | null;
-  source_group: SourceGroup;
-  views: number;
+interface SeriesSourceRow extends TopSource {
+  part: string;
 }
 
 interface SeriesTopPageRow extends TopPage {
@@ -518,8 +514,10 @@ interface SqlFilter {
   params: (string | number)[];
 }
 
-const NORMALIZED_REFERRER_SQL =
-  "lower(CASE WHEN lower(COALESCE(referrer, 'other')) LIKE 'www.%' THEN substr(referrer, 5) ELSE COALESCE(referrer, 'other') END)";
+// Version 1 stored an empty name for an address without a host, such as file:///article.
+const REFERRER_SQL = "COALESCE(NULLIF(referrer, ''), 'other')";
+
+const NORMALIZED_REFERRER_SQL = `lower(CASE WHEN lower(${REFERRER_SQL}) LIKE 'www.%' THEN substr(referrer, 5) ELSE ${REFERRER_SQL} END)`;
 
 /**
  * Rows keep the channel they were stored with, but the rules have changed since: version 1 matched
@@ -596,7 +594,7 @@ function referrerPredicate(name: string, firstParameter: number): {
       parameter += 1;
     }
   } else {
-    matches.push(`COALESCE(referrer, 'other') = ?${parameter}`);
+    matches.push(`${REFERRER_SQL} = ?${parameter}`);
     params.push(name);
     parameter += 1;
   }
@@ -725,42 +723,6 @@ function buildSeries(buckets: string[], rows: SeriesRow[], bounceRows: SeriesBou
       views_per_visitor: row && visitors > 0 ? row.hashed_views / visitors : null,
     };
   });
-}
-
-function sourceName(row: Omit<SeriesSourceRow, 'bucket'>): string {
-  if (row.source_group === 'direct' || row.source_group === 'internal' || !row.referrer || row.referrer === 'other') {
-    return CHANNEL_LABELS[row.source_group];
-  }
-
-  return referrerName(row.referrer);
-}
-
-export function rankedSources(rows: Omit<SeriesSourceRow, 'bucket'>[]): TopSource[] {
-  const sources = new Map<string, TopSource>();
-  for (const row of rows) {
-    const name = sourceName(row);
-    const channel = row.source_group;
-    const key = `${channel}\u0000${name}`;
-    const existing = sources.get(key);
-    if (existing) {
-      existing.views += row.views;
-    } else {
-      sources.set(key, { name, channel, views: row.views });
-    }
-  }
-
-  return [...sources.values()].sort((a, b) => b.views - a.views || a.name.localeCompare(b.name));
-}
-
-function topSourceByBucket(rows: SeriesSourceRow[]): Map<string, TopSource> {
-  const buckets = new Map<string, SeriesSourceRow[]>();
-  for (const row of rows) {
-    const sources = buckets.get(row.bucket) ?? [];
-    sources.push(row);
-    buckets.set(row.bucket, sources);
-  }
-
-  return new Map([...buckets].map(([bucket, sources]) => [bucket, rankedSources(sources)[0]]));
 }
 
 function topPageByBucket(rows: SeriesTopPageRow[]): Map<string, TopPage> {
@@ -922,7 +884,36 @@ export function knownReferrerLabelSql(otherwise: string): string {
 }
 
 function referrerLabelSql(): string {
-  return knownReferrerLabelSql("COALESCE(referrer, 'other')");
+  return knownReferrerLabelSql(REFERRER_SQL);
+}
+
+/**
+ * Views of each source, and of each `part` such as a day. One source can have many hosts, such as
+ * google.com and google.co.id, so they are joined here, before a caller cuts the list. The inner query
+ * leaves one row for each host, because matching the names is slow.
+ */
+function sourceViewsSql(eventsWhere: string, part = 'NULL'): string {
+  return `
+    SELECT part, CASE WHEN channel IN ('direct', 'internal') THEN 'other' ELSE ${referrerLabelSql()} END AS name,
+      channel, SUM(views) AS views
+    FROM (
+      SELECT ${part} AS part, referrer, ${EFFECTIVE_SOURCE_GROUP_SQL} AS channel, COUNT(*) AS views
+      FROM ${eventsWhere}
+      GROUP BY 1, 2, 3
+    ) GROUP BY 1, 2, 3`;
+}
+
+/** The first sources of each part, as they are shown. Equal views have one fixed order everywhere. */
+export function topSourcesSql(eventsWhere: string, limit: number, part?: string): string {
+  const labels = Object.entries(CHANNEL_LABELS).map(([channel, label]) => `WHEN '${channel}' THEN '${label}'`);
+  return `
+    SELECT part, name, channel, views FROM (
+      SELECT *, ROW_NUMBER() OVER (PARTITION BY part ORDER BY views DESC, name COLLATE NOCASE, channel) AS position
+      FROM (
+        SELECT part, CASE WHEN name = 'other' THEN CASE channel ${labels.join(' ')} END ELSE name END AS name, channel, views
+        FROM (${sourceViewsSql(eventsWhere, part)})
+      )
+    ) WHERE position <= ${limit} ORDER BY part, position`;
 }
 
 // A missing page was reached from a page on the site itself (kept as it is), from a website, or unknown.
@@ -1008,17 +999,15 @@ export async function getBucketDetails(
       FROM ${events} WHERE ${where}
       GROUP BY slug ORDER BY views DESC, slug ASC LIMIT 5`).bind(...args),
     db.prepare(`
-      SELECT referrer, ${EFFECTIVE_SOURCE_GROUP_SQL} AS source_group, COUNT(*) AS views
-      FROM ${events} WHERE ${where}${filters.channel === 'internal' ? '' : " AND source_group <> 'internal'"}
-      GROUP BY 1, 2 ORDER BY views DESC, referrer ASC, 2 ASC LIMIT 100`).bind(...args),
+      ${topSourcesSql(`${events} WHERE ${where}${filters.channel === 'internal' ? '' : " AND source_group <> 'internal'"}`, 5)}
+    `).bind(...args),
   ]);
   const ranked = pages.results as (TopPage & { total: number })[];
-  const candidates = sources.results as Omit<SeriesSourceRow, 'bucket'>[];
 
   return {
     views: ranked[0]?.total ?? 0,
     pages: ranked.map(({ slug, path, views }) => ({ slug, path, views })),
-    sources: rankedSources(candidates).slice(0, 5),
+    sources: (sources.results as TopSource[]).map(({ name, channel, views }) => ({ name, channel, views })),
   };
 }
 
@@ -1147,17 +1136,11 @@ export async function getBreakdown(
     )
     GROUP BY bucket`;
 
-  // Three raw rows per bucket leave room to merge names such as t.co and twitter.com.
-  const seriesSourceSql = `
-    SELECT bucket, referrer, source_group, views FROM (
-      SELECT bucket, referrer, source_group, views,
-        ROW_NUMBER() OVER (PARTITION BY bucket ORDER BY views DESC, referrer ASC) AS source_rank
-      FROM (
-        SELECT ${bucket} AS bucket, referrer, ${EFFECTIVE_SOURCE_GROUP_SQL} AS source_group, COUNT(*) AS views
-        FROM ${events} WHERE ${views}${breakdownFilters.channel === 'internal' ? '' : " AND source_group <> 'internal'"}
-        GROUP BY 1, 2, 3
-      )
-    ) WHERE source_rank <= 3`;
+  const seriesSourceSql = topSourcesSql(
+    `${events} WHERE ${views}${breakdownFilters.channel === 'internal' ? '' : " AND source_group <> 'internal'"}`,
+    1,
+    bucket,
+  );
 
   const listSql = (column: string, alias: string) => `
     SELECT COALESCE(${column}, 'Unknown') AS ${alias}, COUNT(*) AS views
@@ -1317,14 +1300,16 @@ export async function getBreakdown(
         GROUP BY channel
       ) AS prev ON prev.channel = cur.channel
       ORDER BY cur.views DESC, cur.channel ASC`),
-    referrers: current(`
-      SELECT COALESCE(referrer, 'other') AS referrer, ${EFFECTIVE_SOURCE_GROUP_SQL} AS channel, COUNT(*) AS views
-      FROM ${events} WHERE ${views} AND source_group NOT IN ('internal', 'direct')
-      GROUP BY 1, 2 ORDER BY views DESC LIMIT 100`),
-    previousReferrers: previousWindow(`
-      SELECT COALESCE(referrer, 'other') AS referrer, ${EFFECTIVE_SOURCE_GROUP_SQL} AS channel, COUNT(*) AS views
-      FROM ${events} WHERE ${views} AND source_group NOT IN ('internal', 'direct')
-      GROUP BY 1, 2 ORDER BY views DESC LIMIT 500`),
+    referrers: compared(`
+      SELECT cur.name, cur.channel, cur.views, COALESCE(prev.views, 0) AS previous_views
+      FROM (
+        ${sourceViewsSql(`${events} WHERE ${currentViews} AND source_group NOT IN ('internal', 'direct')`)}
+        ORDER BY views DESC, name COLLATE NOCASE, channel LIMIT 20
+      ) AS cur
+      LEFT JOIN (
+        ${sourceViewsSql(`${events} WHERE ${previousViews} AND source_group NOT IN ('internal', 'direct')`)}
+      ) AS prev ON prev.name = cur.name AND prev.channel = cur.channel
+      ORDER BY cur.views DESC, cur.name COLLATE NOCASE, cur.channel`),
     // Only the fading-page note reads this, and it is off with a page filter. "AND 0" makes SQLite
     // skip the scan while ?4 stays bound.
     previousTopPages: previousWindow(`
@@ -1393,7 +1378,9 @@ export async function getBreakdown(
   }
 
   const currentSeries = buildSeries(currentBuckets, seriesRows, rows<SeriesBounceRow>('seriesBounce'));
-  const topSources = topSourceByBucket(rows<SeriesSourceRow>('seriesSources'));
+  const topSources = new Map(
+    rows<SeriesSourceRow>('seriesSources').map(({ part, name, channel, views: count }) => [part, { name, channel, views: count }]),
+  );
   const topPages = topPageByBucket(rows<SeriesTopPageRow>('seriesTopPages'));
   const points = currentSeries.map((point) => ({
     ...point,
@@ -1447,31 +1434,6 @@ export async function getBreakdown(
     previous_views: number;
   }>('channels').map(({ avg_engaged_ms, ...rest }) => ({ ...rest, avg_engaged_seconds: seconds(avg_engaged_ms) }));
 
-  const previousReferrerViews = new Map<string, number>();
-  for (const row of rows<{ referrer: string; channel: SourceGroup; views: number }>('previousReferrers')) {
-    const name = referrerName(row.referrer);
-    const key = `${row.channel}\u0000${name}`;
-    previousReferrerViews.set(key, (previousReferrerViews.get(key) ?? 0) + row.views);
-  }
-
-  const referrers = new Map<string, { name: string; channel: SourceGroup; views: number; previous_views: number }>();
-  for (const row of rows<{ referrer: string; channel: SourceGroup; views: number }>('referrers')) {
-    const name = referrerName(row.referrer);
-    const channel = row.channel;
-    const key = `${channel}\u0000${name}`;
-    const entry = referrers.get(key);
-    if (entry) {
-      entry.views += row.views;
-    } else {
-      referrers.set(key, {
-        name,
-        channel,
-        views: row.views,
-        previous_views: previousReferrerViews.get(key) ?? 0,
-      });
-    }
-  }
-
   // SQLite's %w has Sunday as 0; the dashboard wants Monday as 0.
   const hours = rows<{ weekday: number; hour: number; views: number }>('hours').map((row) => ({
     day: (row.weekday + 6) % 7,
@@ -1523,9 +1485,7 @@ export async function getBreakdown(
     },
     entry_pages: entryPages,
     channels,
-    referrers: [...referrers.values()]
-      .sort((a, b) => b.views - a.views || a.name.localeCompare(b.name) || a.channel.localeCompare(b.channel))
-      .slice(0, 20),
+    referrers: rows<Breakdown['referrers'][number]>('referrers'),
     hours,
     engagement: { bins: engagementBins, total: engagementBins.reduce((sum, bin) => sum + bin.views, 0) },
     scroll: { bins: scrollBins, total: scrollBins.reduce((sum, bin) => sum + bin.views, 0) },
