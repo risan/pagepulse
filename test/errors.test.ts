@@ -1,4 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { ERROR_REPORTS } from '../generated/dashboard-assets.generated';
+import { reportError } from '../src/errors';
 import { startErrorReports } from '../web/errors';
 
 const files = import.meta.glob<string>('../web/vendor/ooops/*', { query: '?raw', import: 'default', eager: true });
@@ -11,6 +13,14 @@ it('reports nothing unless the build has an address, a key and a release', () =>
   expect(startErrorReports(undefined, 'abc', '0123456')).toBeNull();
   // Not a build in Cloudflare.
   expect(startErrorReports(endpoint, 'abc', undefined)).toBeNull();
+});
+
+it('reports no error of the Worker by default', () => {
+  const send = vi.fn();
+  vi.stubGlobal('fetch', send);
+  expect(ERROR_REPORTS).toBeNull();
+  reportError(new Error('failed'), 'backup');
+  expect(send).not.toHaveBeenCalled();
 });
 
 it('sends errors with the release to the address of the build', async () => {

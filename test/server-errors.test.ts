@@ -50,23 +50,44 @@ it.each(Object.entries(requests))('reports a failed %s without private text', as
   expect(report().items[0]).toMatchObject({ type: 'Error', message: 'No row for <text>', count: 1, sample: { tags: { part } } });
 });
 
-it('reports a failed backup and a failed email', async () => {
-  const mail = { EMAIL: { send: async () => {} }, REPORT_EMAIL: 'owner@example.com', REPORT_FROM: 'stats@example.com' };
-  const failing = { ...env, ...mail, DB: broken } as unknown as Env;
-  await worker.scheduled({ cron: '*/5 * * * *' } as ScheduledController, failing);
-  await worker.scheduled({ cron: '0 * * * *' } as ScheduledController, failing);
-  await vi.waitFor(() => expect(send.mock.calls.length).toBeGreaterThanOrEqual(3));
+it('reports a failed backup and failed emails without the address of the owner', async () => {
+  const reject = async () => {
+    throw Object.assign(new Error('Cannot send to owner@example.com'), { code: 'E_REFUSED' });
+  };
+  const mail = { EMAIL: { send: reject }, REPORT_EMAIL: 'owner@example.com', REPORT_FROM: 'stats@example.com' };
+  await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('a', 'A', 'a.example')").run();
+  await env.DB.prepare('DROP TABLE salts').run();
+  await worker.scheduled({ cron: '*/5 * * * *' } as ScheduledController, { ...env, DB: broken } as Env);
+  await worker.scheduled({ cron: '0 * * * *' } as ScheduledController, { ...env, ...mail } as unknown as Env);
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
 
-  const parts = send.mock.calls.map(([, { body }]) => JSON.parse(body).items[0].sample.tags.part);
-  expect(parts.sort()).toEqual(['backup', 'spike emails', 'weekly email']);
-  expect(send.mock.calls.join()).not.toContain('owner@example.com');
+  const items = send.mock.calls.map(([, { body }]) => JSON.parse(body).items[0]);
+  expect(items.map(({ message, sample }) => [sample.tags.part, message])).toEqual([
+    ['backup', 'No row for <text>'],
+    ['weekly email', 'the mail service answered E_REFUSED'],
+  ]);
+  expect(JSON.stringify(send.mock.calls)).not.toMatch(/owner|budi/i);
 });
 
-it('answers as usual when the tracker does not', async () => {
+it('does not wait for the tracker, and goes on with the other emails', async () => {
+  send.mockImplementation(() => new Promise(() => {}));
+  expect((await requests['public request']()).status).toBe(500);
+  const mail = { EMAIL: { send: async () => {} }, REPORT_EMAIL: 'owner@example.com', REPORT_FROM: 'stats@example.com' };
+  await worker.scheduled({ cron: '0 * * * *' } as ScheduledController, { ...env, ...mail, DB: broken } as unknown as Env);
+  const parts = send.mock.calls.map(([, { body }]) => JSON.parse(body).items[0].sample.tags.part);
+  expect(parts).toEqual(['public request', 'weekly email', 'spike emails']);
+});
+
+it.each(['the tracker does not answer', 'a report cannot be made'])('answers as usual when %s', async (problem) => {
+  if (problem === 'a report cannot be made') {
+    vi.spyOn(globalThis, 'setInterval').mockImplementation(() => {
+      throw new Error('no timers');
+    });
+  }
+
   send.mockRejectedValue(new Error('down'));
   const response = await requests['public request']();
   expect([response.status, await response.json()]).toEqual([500, { error: 'Internal error' }]);
-  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
 });
 
 it('reports nothing for a request that works', async () => {

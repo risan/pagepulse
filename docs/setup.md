@@ -89,7 +89,8 @@ Off by default. Pagepulse can send its own errors to [Ooops!](https://github.com
 that you host yourself: those of the dashboard, and failed requests, emails and backups in the Worker, which are
 otherwise only in its logs. The tracking script on your websites never does this. Quoted text, links, email
 addresses and numbers are removed from error messages. A name without quotes is not recognised, so it can be in
-a report.
+a report. When the tracker is on the same Cloudflare zone, Cloudflare adds the IP address of the visitor to the
+request of the Worker. Ooops! does not read or store it.
 
 1. In your copy of Pagepulse, replace the files in `web/vendor/ooops`. They belong to one tracker. Empty the
    folder, then run `npm run export:app -- <Pagepulse folder>/web/vendor/ooops` in your Ooops! folder.
@@ -97,8 +98,9 @@ a report.
    `VITE_OOOPS_KEY`, the public key of the project. The build adds the address to the Content Security Policy
    of the dashboard. Set them only for production builds. Only a build in Cloudflare sends errors, never one
    from your own computer.
-3. For readable stack traces, also set the build secret `OOOPS_UPLOAD_TOKEN`, only for production builds. A
-   build of `main` in Cloudflare then uploads the source maps. Every build deletes them.
+3. For readable stack traces of the dashboard, also set the build secret `OOOPS_UPLOAD_TOKEN`, only for
+   production builds. A build of `main` in Cloudflare then uploads the source maps. Every build deletes them. The
+   Worker needs none: its code keeps its function names.
 
 ## Automatic deploys
 
