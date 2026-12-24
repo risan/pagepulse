@@ -9,6 +9,7 @@ import {
   type WeekTotals,
 } from './email-content';
 import { daysBefore, dueWeek, type ReportWeek } from './email-dates';
+import { reportError } from './errors';
 import { DAY_MS, HOUR_MS } from './report-dates';
 import type { Env, SourceGroup, TopPage } from './types';
 import { randomHex, sqlDateTime } from './utils';
@@ -339,6 +340,7 @@ async function logFailure(what: string, run: () => Promise<void>): Promise<void>
     await run();
   } catch (error) {
     console.error(`Problem with the ${what}: ${error instanceof Error ? error.message : 'unknown error'}`);
+    reportError(error, what);
   }
 }
 

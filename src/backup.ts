@@ -1,4 +1,5 @@
 import { sendBackupAlert } from './emails';
+import { reportError } from './errors';
 import { DAY_MS } from './report-dates';
 import type { Env } from './types';
 
@@ -209,5 +210,6 @@ export async function runBackup(env: Env, clock: () => Date = () => new Date()):
     }
   } catch (error) {
     console.error(`Problem with the backup: ${error instanceof Error ? error.message : 'unknown error'}`);
+    reportError(error, 'backup');
   }
 }

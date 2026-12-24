@@ -85,10 +85,11 @@ first deploy:
 
 ## Error reports
 
-Off by default. The dashboard can send its own errors to [Ooops!](https://github.com/risan/ooops), an error
-tracker that you host yourself. The tracking script on your websites never does this. Quoted text,
-links, email addresses and numbers are removed from error messages. A name without quotes is not recognised, so
-it can be in a report.
+Off by default. Pagepulse can send its own errors to [Ooops!](https://github.com/risan/ooops), an error tracker
+that you host yourself: those of the dashboard, and failed requests, emails and backups in the Worker, which are
+otherwise only in its logs. The tracking script on your websites never does this. Quoted text, links, email
+addresses and numbers are removed from error messages. A name without quotes is not recognised, so it can be in
+a report.
 
 1. In your copy of Pagepulse, replace the files in `web/vendor/ooops`. They belong to one tracker. Empty the
    folder, then run `npm run export:app -- <Pagepulse folder>/web/vendor/ooops` in your Ooops! folder.

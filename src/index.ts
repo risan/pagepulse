@@ -58,6 +58,7 @@ import {
 import { serveDashboardAsset } from './dashboard';
 import { BACKUP_CRON, runBackup } from './backup';
 import { sendDueEmails } from './emails';
+import { reportError } from './errors';
 import { loadPublicReport, noPublicPage, PUBLIC_PERIODS, type PublicPeriod, publicStatsPage } from './public-page';
 import { TRACKER_JS } from '../generated/dashboard-assets.generated';
 
@@ -508,6 +509,7 @@ async function handlePublic(request: Request, env: Env, ctx: ExecutionContext, u
     return await routePublic(request, env, ctx, url);
   } catch (err) {
     console.error(err);
+    reportError(err, 'public request');
     const response = publicJson({ error: 'Internal error' }, 500);
     response.headers.set('Cache-Control', 'no-store');
     return response;
@@ -1068,6 +1070,7 @@ async function handleAdmin(request: Request, env: Env, ctx: ExecutionContext, ur
     return await routeAdmin(request, env, ctx, url, access);
   } catch (err) {
     console.error(err);
+    reportError(err, 'dashboard request');
     return adminJson({ error: 'Internal error' }, 500);
   }
 }
