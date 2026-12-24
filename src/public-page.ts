@@ -1,5 +1,6 @@
 import { EFFECTIVE_SOURCE_GROUP_SQL, knownReferrerLabelSql } from './db';
 import { pageLink } from './email-content';
+import { reportError } from './errors';
 import type { Site } from './types';
 import { HOUR_MS } from './report-dates';
 import { CHANNEL_LABELS, escapeHtml, periodWindow, sqlDateTime } from './utils';
@@ -208,6 +209,7 @@ export async function loadPublicReport(
     }
 
     console.error(error);
+    reportError(error, 'public page');
     return last;
   }
 }

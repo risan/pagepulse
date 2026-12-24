@@ -1,4 +1,4 @@
-export declare const SDK_NAME = "ooops-js/0.4.0";
+export declare const SDK_NAME = "ooops-js/0.4.1";
 export type Level = "error" | "warning" | "info";
 export type Options = {
     endpoint: string;

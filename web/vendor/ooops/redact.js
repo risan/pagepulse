@@ -15,6 +15,8 @@ const NEVER_CLOSED = /(^|\W)["'`“„‘«][^]*$/;
 const ERROR_NAME = /^[A-Za-z_$][\w$]{0,60}$/;
 const FUNCTION_NAME = /^(?:(?:async|new|get|set)\s)*[\w$.<>#*/]{1,200}(?: \[as [\w$.#<>]{1,200}\])?$/;
 const BUILT_IN = /^(?:<anonymous>|\[native code\]|native|node:[\w/.-]+)(?::\d+){0,2}$/;
+// Code in a Cloudflare Worker has no address, only a name: index.js, or cloudflare-internal:d1-api.
+const WORKER_MODULE = /^(?:[\w.-]+\.[cm]?js|cloudflare(?:-internal)?:[\w/-]+)(?::\d+){2}$/;
 // A message without what a visitor can put into it: quoted text, links and paths,
 // email addresses and numbers.
 export function redactText(message) {
@@ -53,8 +55,8 @@ function redactFilePath(path) {
 export function redactPath(path) {
     return redactFilePath(path).replace(/\/[+-]?\d[\d.,-]*(?=\/|$)/g, "/<n>");
 }
-function redactLocation(location) {
-    if (BUILT_IN.test(location)) {
+function redactLocation(location, isWorker) {
+    if (BUILT_IN.test(location) || (isWorker && WORKER_MODULE.test(location))) {
         return location;
     }
     const [, address, position] = /^((?:[a-z][\w+.-]*:\/)?\/\S*?)((?::\d+){1,2})$/i.exec(location) ?? [];
@@ -65,15 +67,16 @@ function redactLocation(location) {
     return (origin ?? "") + redactFilePath(path) + position;
 }
 // Builds each line of a stack again from the parts that are known. What is not a
-// frame, such as a line of the message, is left out.
-export function redactFrames(stack) {
+// frame, such as a line of the message, is left out. The names in a Worker look like
+// other text, so `isWorker` needs a stack without its message.
+export function redactFrames(stack, isWorker = false) {
     const frames = [];
     for (const line of stack.split("\n")) {
         const v8 = /^\s*at (?:(.*) \((.*)\)|(?:async )?(\S+))\s*$/.exec(line);
         // The name of a function can hold an `@`, so the address must look like one.
         const other = /^([^]*?)@((?:[a-z][\w+.-]*:\/)?\/[^]*|\[native code\])$/i.exec(line);
         const [name = "", place] = v8 ? [v8[1], v8[2] ?? v8[3]] : [other?.[1], other?.[2]];
-        const location = place === undefined ? undefined : redactLocation(place.trim());
+        const location = place === undefined ? undefined : redactLocation(place.trim(), isWorker);
         if (location === undefined) {
             continue;
         }

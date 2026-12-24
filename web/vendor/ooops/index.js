@@ -2,7 +2,7 @@ import { displayContext, observeBrowser } from "./breadcrumbs.js";
 import { fingerprintOf } from "./fingerprint.js";
 import { installConsoleCapture, installDefaultHooks, safeString } from "./platform.js";
 import { redactFrames, redactName, redactPath, redactText } from "./redact.js";
-export const SDK_NAME = "ooops-js/0.4.0";
+export const SDK_NAME = "ooops-js/0.4.1";
 const DEFAULT_FLUSH_MS = 30_000;
 const MAX_BUFFER_ISSUES = 100;
 const MAX_SESSION_ISSUES = 200;
@@ -85,8 +85,14 @@ function describeRedacted(error) {
         return clean;
     }
     // The stack repeats the message in V8.
-    const frames = redactFrames(afterMessage(stack, message));
+    const frames = redactFrames(afterMessage(stack, message), userAgent() === "Cloudflare-Workers" && hasHeader(stack, message));
     return { ...clean, stack: [`${clean.type}: ${clean.message.slice(0, MAX_CAUSE_MESSAGE)}`, ...frames].join("\n") };
+}
+// Not when the message was changed after the error was made. Then the old one can
+// still be above the frames.
+function hasHeader(stack, message) {
+    const at = stack.indexOf(`: ${message}\n`);
+    return at !== -1 && /^[\w$]+$/.test(stack.slice(0, at));
 }
 // V8 repeats the message above the frames, and it can hold any text.
 function afterMessage(stack, message) {
