@@ -4,7 +4,8 @@ Web analytics for your own websites. It runs in your Cloudflare account, uses no
 free plan for most personal sites. **[See what it looks like](https://pagepulse.risanb.com)**.
 
 - See your visitors, top pages, traffic sources, countries, and reading time in one dashboard.
-- Add one script tag of about 2 KB to each site. One install serves many sites.
+- Add one script tag of about 2 KB to each site. One install serves many sites, and shows
+  them alone or all together.
 - See how many visitors click your buttons, such as "Sign up".
 - Show view counts, likes, and popular posts on your pages.
 - Share a [public page](./docs/setup.md#manage-sites) with the main numbers of a site, if you want.
