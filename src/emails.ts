@@ -1,4 +1,4 @@
-import { rankedSources, sourceViewsSql } from './db';
+import { topSourcesSql } from './db';
 import {
   backupEmail,
   spikeEmail,
@@ -11,7 +11,7 @@ import {
 import { daysBefore, dueWeek, type ReportWeek } from './email-dates';
 import { reportError } from './errors';
 import { DAY_MS, HOUR_MS } from './report-dates';
-import type { Env, SourceGroup, TopPage } from './types';
+import type { Env, TopPage, TopSource } from './types';
 import { randomHex, sqlDateTime } from './utils';
 
 const CLAIM_MS = 30 * 60 * 1000;
@@ -159,11 +159,8 @@ interface PageRow extends TopPage {
   site: string;
 }
 
-interface SourceRow {
-  site: string;
-  name: string;
-  channel: SourceGroup;
-  views: number;
+interface SourceRow extends TopSource {
+  part: string;
 }
 
 interface SlotRow {
@@ -188,12 +185,7 @@ function detailQueries(db: D1Database, times: Date[]): D1PreparedStatement[] {
       )
       .bind(...bounds),
     db
-      .prepare(
-        `SELECT part AS site, name, channel, views FROM (
-          SELECT *, RANK() OVER (PARTITION BY part ORDER BY views DESC) AS position
-          FROM (${sourceViewsSql(`${views} AND source_group <> 'internal'`, 'site')})
-        ) WHERE position <= ${LIST_LENGTH}`,
-      )
+      .prepare(topSourcesSql(`${views} AND source_group <> 'internal'`, LIST_LENGTH, 'site'))
       .bind(...bounds),
     db
       .prepare(
@@ -208,7 +200,7 @@ function siteDetails(id: string, slots: number, [pages, sources, views]: D1Resul
   const counted = (views.results as SlotRow[]).filter(({ site }) => site === id);
   return {
     pages: (pages.results as PageRow[]).filter(({ site }) => site === id),
-    sources: rankedSources((sources.results as SourceRow[]).filter(({ site }) => site === id)).slice(0, LIST_LENGTH),
+    sources: (sources.results as SourceRow[]).filter(({ part }) => part === id),
     views: Array.from({ length: slots }, (_, slot) => counted.find((row) => row.slot === slot)?.views ?? 0),
   };
 }

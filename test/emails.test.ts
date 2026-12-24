@@ -340,6 +340,20 @@ describe('weekly email', () => {
     expect(sent[0].html).not.toContain('news\n');
   });
 
+  it('joins the hosts of one website before it cuts a long list, for each site alone', async () => {
+    const at = '2026-12-15T10:00:00Z';
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('b.com', 'B', 'b.com')").run();
+    await insert([
+      ...Array.from({ length: 501 }, (_, i) => many(2, { at, referrer: `site${i}.com`, group: 'other' })).flat(),
+      ...['t.co', 'twitter.com', 'x.com'].map((referrer) => ({ at, referrer, group: 'social' })),
+      ...many(4, { at, site: 'b.com', referrer: 'x.com', group: 'social' }),
+    ]);
+    const { fake, sent } = mailEnv();
+    await sendDueEmails(fake, MONDAY);
+    expect(sent[0].text).toContain('Top sources:\n- X: 3\n- site0.com: 2\n');
+    expect(sent[0].text).toContain('Top sources:\n- X: 4\n');
+  });
+
   it('sends nothing while there is no site, and leaves the week open', async () => {
     await env.DB.prepare("UPDATE sites SET removed_at = '2026-01-01'").run();
     const { fake, sent } = mailEnv();

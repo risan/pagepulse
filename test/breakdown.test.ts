@@ -1313,15 +1313,42 @@ describe('sources with several addresses', () => {
     expect(sources[0]).toEqual({ name: 'Google', channel: 'search', views: 5 });
   });
 
-  it('keeps views without a referrer in one source', async () => {
-    await seed([...views(2, 'direct', 'direct'), ...views(1, 'google.com', 'search'), ...views(1, 'other', 'other')]);
-    await env.DB.prepare("UPDATE events SET referrer = NULL WHERE id = (SELECT MIN(id) FROM events)").run();
+  it('gives a listed website its earlier views, however many websites had more', async () => {
+    await seed([
+      ...views(5, 'google.com', 'search'),
+      ...['google.com', 'google.co.id'].flatMap((host) => views(1, host, 'search', '2026-12-10 09:00:00')),
+      ...Array.from({ length: 500 }, (_, i) => views(3, `site-${i}.example.org`, 'other', '2026-12-10 09:00:00')).flat(),
+    ]);
+    const { referrers } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+    expect(referrers).toEqual([{ name: 'Google', channel: 'search', views: 5, previous_views: 2 }]);
+  });
+
+  it('names the same source in the chart and its details when many have equal views', async () => {
+    await seed([
+      ...views(1, 'direct', 'direct'),
+      ...Array.from({ length: 150 }, (_, i) => views(1, `m${i}.example.org`, 'other')).flat(),
+    ]);
     const { series } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
+    const day = { from: new Date('2026-12-17T00:00:00Z'), end: new Date('2026-12-18T00:00:00Z') };
+    const { sources } = await getBucketDetails(env.DB, 'example.com', day, null, {});
+    expect(sources).toHaveLength(5);
+    expect(sources[0]).toEqual({ name: 'Direct', channel: 'direct', views: 1 });
+    expect(series.points.find(({ bucket }) => bucket === '2026-12-17')?.top_source).toEqual(sources[0]);
+  });
+
+  it('keeps views without a referrer in one source, also when it is empty as in version 1', async () => {
+    await seed([...views(4, 'other', 'other'), ...views(3, 'google.com', 'search')]);
+    await env.DB.prepare("UPDATE events SET referrer = '' WHERE id IN (SELECT id FROM events WHERE referrer = 'other' LIMIT 2)").run();
+    await env.DB.prepare("UPDATE events SET referrer = NULL WHERE id = (SELECT id FROM events WHERE referrer = 'other')").run();
+    const { series, referrers } = await getBreakdown(env.DB, 'example.com', '7d', null, now);
     expect(series.points.find(({ bucket }) => bucket === '2026-12-17')?.top_source).toEqual({
-      name: 'Direct',
-      channel: 'direct',
-      views: 2,
+      name: 'Other websites',
+      channel: 'other',
+      views: 4,
     });
+    expect(referrers.map(({ name, views: count }) => [name, count])).toEqual([['other', 4], ['Google', 3]]);
+    const filtered = await getBreakdown(env.DB, 'example.com', '7d', null, now, 0, { referrer: 'other' });
+    expect(filtered.summary.views).toBe(4);
   });
 });
 
