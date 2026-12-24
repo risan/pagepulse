@@ -30,7 +30,7 @@ import {
   sqlDateTime,
 } from './utils';
 
-const SITE_COLUMNS = 'id, name, domain, created_at, popular';
+const SITE_COLUMNS = 'id, name, domain, created_at, popular, public_stats';
 
 /**
  * Creates the tables of a new install. A database that already holds a table is left alone: it belongs to
@@ -69,7 +69,7 @@ export async function insertSite(db: D1Database, domain: string, name: string): 
   const sameDomain = "lower(domain) IN (?1, 'www.' || ?1)";
   const restored = await db
     .prepare(
-      `UPDATE sites SET removed_at = NULL, popular = 0, name = CASE WHEN ?2 = '' THEN name ELSE ?2 END
+      `UPDATE sites SET removed_at = NULL, popular = 0, public_stats = 0, name = CASE WHEN ?2 = '' THEN name ELSE ?2 END
       WHERE id = (SELECT id FROM sites WHERE ${sameDomain} AND removed_at IS NOT NULL ORDER BY created_at LIMIT 1)
         AND NOT EXISTS (SELECT 1 FROM sites WHERE ${sameDomain} AND removed_at IS NULL)
       RETURNING ${SITE_COLUMNS}`,
@@ -103,22 +103,26 @@ export async function findSite(db: D1Database, site: string): Promise<Site | nul
 export async function updateSite(
   db: D1Database,
   id: string,
-  name: string | null,
-  popular: boolean | null,
+  changes: { name: string | null; popular: boolean | null; publicStats: boolean | null },
 ): Promise<Site | null> {
+  const flag = (value: boolean | null) => (value === null ? null : Number(value));
   return await db
     .prepare(
-      `UPDATE sites SET name = COALESCE(?2, name), popular = COALESCE(?3, popular)
+      `UPDATE sites SET name = COALESCE(?2, name), popular = COALESCE(?3, popular),
+        public_stats = COALESCE(?4, public_stats)
       WHERE id = ?1 AND removed_at IS NULL RETURNING ${SITE_COLUMNS}`,
     )
-    .bind(id, name, popular === null ? null : Number(popular))
+    .bind(id, changes.name, flag(changes.popular), flag(changes.publicStats))
     .first<Site>();
 }
 
 /** Only marks the site: every lookup skips it, so collecting stops and the data stays. */
 export async function removeSite(db: D1Database, id: string): Promise<void> {
   await db
-    .prepare("UPDATE sites SET removed_at = datetime('now'), popular = 0 WHERE id = ?1 AND removed_at IS NULL")
+    .prepare(
+      `UPDATE sites SET removed_at = datetime('now'), popular = 0, public_stats = 0
+      WHERE id = ?1 AND removed_at IS NULL`,
+    )
     .bind(id)
     .run();
 }
@@ -860,7 +864,7 @@ export async function searchPages(db: D1Database, site: string, query: string, o
 
 // All matcher values here are fixed application definitions. Inlining the escaped
 // constants leaves D1's bound parameter budget for the user's report filters.
-function referrerLabelSql(): string {
+export function knownReferrerLabelSql(otherwise: string): string {
   function literal(value: string | number) {
     return "'" + String(value).replaceAll("'", "''") + "'";
   }
@@ -870,7 +874,11 @@ function referrerLabelSql(): string {
     const condition = predicate.sql.replace(/\?(\d+)/g, (_, index) => literal(predicate.params[Number(index) - 1]));
     return `WHEN ${condition} THEN ${literal(name)}`;
   });
-  return `CASE ${cases.join(' ')} ELSE COALESCE(referrer, 'other') END`;
+  return `CASE ${cases.join(' ')} ELSE ${otherwise} END`;
+}
+
+function referrerLabelSql(): string {
+  return knownReferrerLabelSql("COALESCE(referrer, 'other')");
 }
 
 // A missing page was reached from a page on the site itself (kept as it is), from a website, or unknown.

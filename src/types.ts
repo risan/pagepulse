@@ -25,6 +25,8 @@ export interface Site {
   created_at: string;
   /** 1 when the public list of popular pages is on. */
   popular: number;
+  /** 1 when the public statistics page is on. */
+  public_stats: number;
 }
 
 export interface SiteActivity {

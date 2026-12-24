@@ -166,6 +166,10 @@ The Worker also has a `*.workers.dev` address. If you do not use it, add `"worke
 site that had no views for more than 48 hours. The gear icon opens the settings of a site:
 
 - **Name**: the name shown in the dashboard and in emails.
+- **Public statistics page**: off by default. It opens a page such as
+  `https://stats.example.com/public/example.com`, which anyone can read without a login. Your site's name and
+  address, and its last 7 days, 30 days, or 12 months are on it: views, visitors, likes, top pages, traffic
+  sources, countries, and devices. See [what stays private](./metrics.md#the-public-statistics-page).
 - **Public list of popular pages**: off by default. It opens
   [`GET /api/v1/popular`](./api.md#popular-pages) for this site.
 - **Remove site**: stops counting and hides the reports. The data stays in the database. Add the domain

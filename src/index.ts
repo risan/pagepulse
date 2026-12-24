@@ -58,6 +58,7 @@ import {
 import { serveDashboardAsset } from './dashboard';
 import { BACKUP_CRON, runBackup } from './backup';
 import { sendDueEmails } from './emails';
+import { loadPublicReport, noPublicPage, PUBLIC_PERIODS, type PublicPeriod, publicStatsPage } from './public-page';
 import { TRACKER_JS } from '../generated/dashboard-assets.generated';
 
 const MAX_ENGAGED_MS = 30 * 60 * 1000;
@@ -394,6 +395,32 @@ async function handlePopular(request: Request, url: URL, env: Env, ctx: Executio
   return publicJson({ site: site.id, pages: pages.slice(0, limit) });
 }
 
+/** The statistics page of a site that switched it on. The setting is read on every request, as above. */
+async function handlePublicPage(request: Request, url: URL, env: Env): Promise<Response> {
+  const { success } = await env.EVENT_LIMITER.limit({ key: `public:${clientIp(request)}` });
+  if (!success) {
+    return noPublicPage(429);
+  }
+
+  let id: string;
+  try {
+    id = decodeURIComponent(url.pathname.split('/')[2]);
+  } catch {
+    return noPublicPage();
+  }
+
+  const site = await findSite(env.DB, id);
+  // Only by id: another site can have this text as its domain.
+  if (site?.id !== id || site.public_stats !== 1) {
+    return noPublicPage();
+  }
+
+  const requested = url.searchParams.get('period') ?? '';
+  const period = Object.hasOwn(PUBLIC_PERIODS, requested) ? (requested as PublicPeriod) : '30d';
+  const report = await loadPublicReport(env.DB, site.id, period);
+  return report ? publicStatsPage(site, period, report) : noPublicPage(503);
+}
+
 async function routePublic(request: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response> {
   const { pathname } = url;
   const method = request.method;
@@ -450,6 +477,10 @@ async function routePublic(request: Request, env: Env, ctx: ExecutionContext, ur
     const response = await handlePopular(request, url, env, ctx);
     response.headers.set('Cache-Control', 'no-store');
     return response;
+  }
+
+  if (method === 'GET' && /^\/public\/[^/]+\/?$/.test(pathname)) {
+    return handlePublicPage(request, url, env);
   }
 
   // Legacy aliases: remove after risanb.com moves to /script.js.
@@ -612,12 +643,17 @@ async function handleChangeSite(request: Request, env: Env, url: URL): Promise<R
     return adminJson({ error: 'Invalid public list setting' }, 400);
   }
 
+  if (body.public_stats !== undefined && typeof body.public_stats !== 'boolean') {
+    return adminJson({ error: 'Invalid public page setting' }, 400);
+  }
+
   const popular = body.popular ?? null;
-  if (name === null && popular === null) {
+  const publicStats = body.public_stats ?? null;
+  if (name === null && popular === null && publicStats === null) {
     return adminJson({ error: 'Nothing to change' }, 400);
   }
 
-  const updated = await updateSite(env.DB, site.id, name, popular);
+  const updated = await updateSite(env.DB, site.id, { name, popular, publicStats });
   return updated ? adminJson({ site: updated }) : adminJson({ error: 'Unknown site' }, 404);
 }
 

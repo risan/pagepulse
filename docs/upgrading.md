@@ -21,6 +21,7 @@ Run the files that your database does not have yet, in this order:
 | [`0003_scroll_and_slug_index.sql`](../migrations/0003_scroll_and_slug_index.sql) | to `events`: `scroll_depth` and the index `idx_events_site_slug_time` |
 | [`0004_sites.sql`](../migrations/0004_sites.sql) | to `sites`: `popular` and `removed_at` |
 | [`0005_notifications.sql`](../migrations/0005_notifications.sql) | the table `notifications` |
+| [`0006_public_stats.sql`](../migrations/0006_public_stats.sql) | to `sites`: `public_stats`; the table `public_reports` |
 
 See which columns, indexes, and tables you have. An empty answer means that a table does not exist:
 
@@ -30,12 +31,13 @@ npx wrangler d1 execute DB --remote --command "PRAGMA index_list(events)"
 npx wrangler d1 execute DB --remote --command "PRAGMA table_info(salts)"
 npx wrangler d1 execute DB --remote --command "PRAGMA table_info(sites)"
 npx wrangler d1 execute DB --remote --command "PRAGMA table_info(notifications)"
+npx wrangler d1 execute DB --remote --command "PRAGMA table_info(public_reports)"
 ```
 
 Run each missing file **once**:
 
 ```bash
-npx wrangler d1 execute DB --remote --file=migrations/0005_notifications.sql
+npx wrangler d1 execute DB --remote --file=migrations/0006_public_stats.sql
 ```
 
 If a run fails with "duplicate column name", a part of that file is already there. Run the lines for the
@@ -43,6 +45,9 @@ missing columns one by one, then all `CREATE` and `DROP` statements, each up to 
 
 After you remove a site in the dashboard, do not go back to a version without `0004_sites.sql`. It would
 start counting that site again.
+
+Going back to a version without `0006_public_stats.sql` hides the public statistics pages. If you remove a site and
+add it again with that older version, its page is public again after you upgrade. Check it in the site's settings.
 
 ## Page IDs with symbols
 

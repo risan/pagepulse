@@ -21,7 +21,7 @@ filters, and recently opened pages in your browser. Anyone can ask for the views
 
 **Keep personal data out of your addresses.** Pagepulse removes the part after `?`, but stores the path, the
 campaign tags, and the website that a visitor came from. A page such as `/invite/jane@example.com` would be in your reports, and in the
-public list of popular pages if you switch it on.
+public list of popular pages if you switch it on. The public statistics page can show it too, after 5 views.
 
 **The visitor hash** is made from a random daily value, the site, the IP address, and the user agent. The
 random value changes every day at midnight UTC. The old one is deleted when the first visit of the new day
@@ -78,6 +78,24 @@ Several open tabs or a shared network can mix up these estimates.
 - **Views** count each visitor once per page and UTC day, so reloading a page does not raise them.
 - **Likes** count every like, up to 10 per visitor, page, and UTC day.
 
+## The public statistics page
+
+You can [switch on a page](./setup.md#manage-sites) that anyone can read. It holds totals only, and leaves out more
+than your dashboard does:
+
+- Each list names up to 10 rows, and only rows with at least 5 views. The rest is one row, "Other".
+- Traffic sources have a name only if Pagepulse knows the website, such as Google or GitHub. Every other
+  website counts as "Other websites", so a private address never shows. Visits that count in the
+  [Campaigns channel](./tracking.md#campaigns) show as "Campaigns", without their tags.
+- A page shows its address. If one page ID stands for several addresses, it shows only the ID. Views from the first
+  version of Pagepulse with a `?` in the address count as "Other pages".
+- Cities, campaign names, button clicks, outbound links, missing pages, reading time, and live visitors are
+  never on it.
+
+Days are in UTC there, so its numbers can differ a little from your dashboard. They are made again after one
+hour or more, and at least once a day while people open the page. The page shows the time. Switching it off works at
+once. The page asks search engines not to list it.
+
 ## Limits
 
 - Time on page is lost when a visit goes past midnight UTC, or when the visitor's IP address changes, for
@@ -88,6 +106,8 @@ Several open tabs or a shared network can mix up these estimates.
   14,000 page views. Likes, link clicks, and missing pages write rows too.
 - **Reads**: the free plan allows 5 million rows a day. A report reads the rows of its period and of the
   period before, several times. All time reads every event of the site, so it needs the most.
+  A public statistics page reads the rows of its period three times, whoever opens it and however often. A busy site
+  gets new numbers less often, so each period reads about 200,000 rows a day, or its rows three times once a day.
   With emails on, a check every hour reads the 28 days before, for each site that had at least 50 views in the
   last 24 hours, had its first view at least 14 days ago, and got no traffic email in the last 48 hours. With
   steady traffic, this alone reaches the limit at roughly 7,000 page views a day.

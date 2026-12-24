@@ -19,6 +19,7 @@ const emit = defineEmits<{ close: [] }>();
 // that state can be old, and another tab may have changed the rest.
 const editedName = ref<string>();
 const editedPopular = ref<boolean>();
+const editedPublicStats = ref<boolean>();
 const name = computed({
   get: () => editedName.value ?? props.site.name,
   set: (value) => {
@@ -31,12 +32,19 @@ const popular = computed({
     editedPopular.value = value;
   },
 });
+const publicStats = computed({
+  get: () => editedPublicStats.value ?? props.site.public_stats === 1,
+  set: (value) => {
+    editedPublicStats.value = value;
+  },
+});
 const removing = ref(false);
 const typedDomain = ref('');
 const busy = ref(false);
 const ready = ref(false);
 const error = ref('');
 const popularUrl = `${window.location.origin}/api/v1/popular?site=${encodeURIComponent(props.site.id)}`;
+const publicPageUrl = `${window.location.origin}/public/${encodeURIComponent(props.site.id)}`;
 
 /** The tracker on the site reads the parameter and remembers the choice in this browser. */
 function ownVisitsUrl(host: string, choice: 'ignore' | 'count'): string {
@@ -51,6 +59,7 @@ async function load(): Promise<void> {
   // An edit from before this read would hide what the server has.
   editedName.value = undefined;
   editedPopular.value = undefined;
+  editedPublicStats.value = undefined;
   ready.value = true;
 }
 
@@ -92,12 +101,16 @@ async function send(method: string, body: object): Promise<void> {
 }
 
 async function save() {
-  if (editedName.value === undefined && editedPopular.value === undefined) {
+  if ([editedName, editedPopular, editedPublicStats].every(({ value }) => value === undefined)) {
     emit('close');
     return;
   }
 
-  await send('PATCH', { name: editedName.value, popular: editedPopular.value });
+  await send('PATCH', {
+    name: editedName.value,
+    popular: editedPopular.value,
+    public_stats: editedPublicStats.value,
+  });
 }
 
 async function remove() {
@@ -111,6 +124,24 @@ async function remove() {
     <fieldset v-if="ready" class="contents" :disabled="busy">
       <form class="form" @submit.prevent="save">
         <label>Name <input v-model.trim="name" type="text" maxlength="64" autocomplete="off" required /></label>
+        <label class="switch">
+          <input v-model="publicStats" type="checkbox" />
+          <span>
+            Public statistics page
+            <small>
+              Anyone with the address can then see this site’s views, visitors, likes, top pages, traffic sources,
+              countries, and devices. Cities, campaigns, and clicks stay private.
+            </small>
+          </span>
+        </label>
+        <a
+          v-if="site.public_stats && publicStats"
+          class="address"
+          :href="publicPageUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          >{{ publicPageUrl }}</a
+        >
         <label class="switch">
           <input v-model="popular" type="checkbox" />
           <span>
