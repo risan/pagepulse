@@ -62,7 +62,9 @@ watch(
         @update:page-index="page = $event"
       />
     </template>
-    <p v-else class="empty">{{ empty }}</p>
+    <p v-else class="empty">
+      <slot name="empty">{{ empty }}</slot>
+    </p>
 
     <GridDataDialog
       v-if="expanded && !unavailable"

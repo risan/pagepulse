@@ -56,10 +56,20 @@ function shareLabel(value: unknown): string {
         <div class="track"><div :style="{ width: (row.clicks / data.buttons[0].clicks) * 100 + '%' }" /></div>
       </div>
     </template>
+    <template #empty>
+      No button clicks in this period. Pagepulse counts only buttons that you gave a name.
+      <a href="https://pagepulse.risanb.com/docs/tracking/#button-clicks" target="_blank" rel="noopener noreferrer"
+        >How to name a button</a
+      >
+    </template>
   </ReaderCard>
 </template>
 
 <style scoped>
+a {
+  color: var(--accent);
+  text-decoration: underline;
+}
 .line {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 4rem 4.5rem 3.7rem;
