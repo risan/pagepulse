@@ -791,13 +791,15 @@ function reportScope(site: string): { events: string; ofSite: string } {
     return { events: 'events', ofSite: 'site = ?1' };
   }
 
+  // A row added by hand can hold the domain with "www." or capitals.
+  const name = "CASE WHEN s.domain LIKE 'www.%' THEN lower(substr(s.domain, 5)) ELSE lower(s.domain) END";
   return {
     events: `(
       SELECT e.id, e.type, e.created_at, e.value, e.visitor_hash, e.engaged_ms, e.scroll_depth, e.source_group,
         e.country, e.city, e.browser, e.os, e.device, e.utm_source, e.utm_medium, e.utm_campaign,
-        s.domain || '/' || e.slug AS slug,
-        CASE WHEN e.type IN ('outbound', 'click') THEN e.path ELSE s.domain || e.path END AS path,
-        CASE WHEN e.type = 'missing' AND e.referrer LIKE '/%' THEN s.domain || e.referrer ELSE e.referrer END AS referrer
+        ${name} || '/' || e.slug AS slug,
+        CASE WHEN e.type IN ('outbound', 'click') THEN e.path ELSE ${name} || e.path END AS path,
+        CASE WHEN e.type = 'missing' AND e.referrer LIKE '/%' THEN ${name} || e.referrer ELSE e.referrer END AS referrer
       FROM sites AS s CROSS JOIN events AS e ON e.site = s.id
       WHERE s.removed_at IS NULL
     )`,

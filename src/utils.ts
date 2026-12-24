@@ -457,7 +457,8 @@ export function parsePageParam(raw: string | null): PageParam | null {
 }
 
 /**
- * Parses a ?page= value of a report over all sites: `example.com/<slug>`, or a pasted address.
+ * Parses a ?page= value of a report over all sites, with the site in front: a path or an address such as
+ * `example.com/blog/hello/`, or `slug:example.com/<slug>` for exactly that page.
  */
 export function parseSitePageParam(raw: string | null): PageParam | null {
   const value = raw?.trim();
@@ -465,15 +466,20 @@ export function parseSitePageParam(raw: string | null): PageParam | null {
     return null;
   }
 
-  const pasted = /^https?:\/\//i.test(value) ? parsePageParam(value) : null;
-  if (pasted) {
-    const domain = new URL(value).hostname.replace(/^www\./, '');
-    return { slug: `${domain}/${pasted.slug}`, path: domain + pasted.path };
+  const exact = /^slug:([^/]+)\/(.+)$/.exec(value);
+  if (exact) {
+    return { slug: `${stripWww(exact[1])}/${sanitizeSlug(exact[2])}`, path: null };
   }
 
-  // Without a site, no page has this name, so the report is empty and not one of all pages.
-  const [, domain, slug] = /^(?:slug:)?([^/]+)\/(.+)$/.exec(value) ?? [null, '', value];
-  return { slug: `${domain.toLowerCase()}/${sanitizeSlug(slug)}`, path: null };
+  const address = `https://${value.replace(/^https?:\/\//i, '')}`;
+  const page = parsePageParam(address);
+  if (!page) {
+    // No page has this name, so the report is empty, and not one of all pages.
+    return { slug: sanitizeSlug(value), path: null };
+  }
+
+  const domain = stripWww(new URL(address).hostname);
+  return { slug: `${domain}/${page.slug}`, path: domain + page.path };
 }
 
 export function sanitizeUtm(val: unknown): string | null {

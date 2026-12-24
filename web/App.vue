@@ -239,6 +239,17 @@ function countryName(code: string): string {
   return new Intl.DisplayNames(['en'], { type: 'region' }).of(normalized) ?? normalized;
 }
 
+/** The names of pages differ between one site and all projects, so filters on them cannot stay. */
+function siteQuery(siteId: string) {
+  const patch: Record<string, string | null> = { site: siteId, view: null };
+  if ((siteId === ALL_SITES) !== (queryString(route.query, 'site') === ALL_SITES)) {
+    patch.page = null;
+    patch.excludePage = null;
+  }
+
+  return patchQuery(route.query, patch);
+}
+
 function siteQueryIsCanonical(): boolean {
   const requestedSite = queryString(route.query, 'site');
 
@@ -253,7 +264,7 @@ function siteQueryIsCanonical(): boolean {
   const selected = activeSite.value ?? sites.value[0];
 
   if (requestedSite !== selected.id) {
-    void router.replace({ path: '/dashboard', query: patchQuery(route.query, { site: selected.id, view: null }) });
+    void router.replace({ path: '/dashboard', query: siteQuery(selected.id) });
     return false;
   }
 
@@ -355,7 +366,8 @@ async function initialize(): Promise<void> {
 
 function updateFilter(patch: Record<string, string | null>) {
   // Page selections carry stored slugs. A leading or trailing slash would otherwise be parsed as a pasted path.
-  if (patch.page && (patch.page.startsWith('/') || patch.page.endsWith('/'))) {
+  // Over all projects, every name looks like a path.
+  if (patch.page && (activeSite.value?.id === ALL_SITES || patch.page.startsWith('/') || patch.page.endsWith('/'))) {
     patch = { ...patch, page: 'slug:' + patch.page };
   }
 
@@ -398,23 +410,14 @@ function clearAllFilters() {
 }
 
 function selectSite(siteId: string) {
-  const patch: Record<string, string | null> = { site: siteId, view: null };
-  // The names of pages differ between one site and all projects.
-  if ((siteId === ALL_SITES) !== (activeSite.value?.id === ALL_SITES)) {
-    patch.page = null;
-    patch.excludePage = null;
-  }
-
-  const query = patchQuery(route.query, patch);
-
-  void router.push({ path: '/dashboard', query });
+  void router.push({ path: '/dashboard', query: siteQuery(siteId) });
 }
 
 function addSite(site: Site) {
   sites.value = [...sites.value.filter((current) => current.id !== site.id), site].sort((left, right) =>
     left.domain.localeCompare(right.domain),
   );
-  void router.replace({ path: '/dashboard/sites', query: patchQuery(route.query, { site: site.id, view: null }) });
+  void router.replace({ path: '/dashboard/sites', query: siteQuery(site.id) });
   // The new site is already in the list, so a failure here loses nothing.
   void reloadSites().catch(() => {});
 }

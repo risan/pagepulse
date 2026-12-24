@@ -350,7 +350,7 @@ test('all projects show one report, with the site in front of each page', async 
   await expect(picker).toContainText('2 sites');
   const pages = page.getByRole('region', { name: 'Pages', exact: true });
   await pages.getByRole('button', { name: /example\.com\/posts\// }).first().click();
-  await expect.poll(() => new URL(page.url()).searchParams.get('page')).toMatch(/^example\.com\/[a-z]/);
+  await expect.poll(() => new URL(page.url()).searchParams.get('page')).toMatch(/^slug:example\.com\/[a-z]/);
   await expect(page.locator('.filter-chip').first()).toContainText('example.com/');
   await expect(page.locator('.filter-chip').first()).not.toContainText('/example.com');
   await page.reload();
@@ -360,6 +360,15 @@ test('all projects show one report, with the site in front of each page', async 
   await page.getByRole('option', { name: 'Docs' }).click();
   await expect(page).toHaveURL(/site=docs\.example\.com/);
   await expect(page).not.toHaveURL(/page=/);
+
+  await page.route(base + '/dashboard/api/sites', async (route) => {
+    const response = await route.fetch();
+    const { sites } = await response.json();
+    await route.fulfill({ json: { sites: sites.slice(0, 1) } });
+  });
+  await page.goto(base + '/dashboard?site=all&page=slug:example.com/a&excludePage=example.com/b');
+  await expect(page).not.toHaveURL(/site=all/);
+  await expect(page).not.toHaveURL(/page=/i);
 });
 
 test('keyboard cannot open stale quality data while the filtered report is pending', async ({ page }) => {

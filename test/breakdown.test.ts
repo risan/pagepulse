@@ -991,14 +991,19 @@ describe('GET /dashboard/api/breakdown', () => {
 describe('a report over all sites', () => {
   const api = (path: string) => call(new Request(`${BASE}/dashboard/api/${path}`), devAccess());
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 20, 12) });
     await resetDb();
     await env.DB.prepare(
       `INSERT INTO sites (id, name, domain, removed_at) VALUES ('a.com', 'A', 'a.com', NULL), ('b.com', 'B', 'b.com', NULL),
         ('gone.com', 'Gone', 'gone.com', '2026-01-01 00:00:00')`,
     ).run();
-    // The ID and the domain of a site can differ.
-    await env.DB.prepare("UPDATE sites SET domain = 'new-b.com' WHERE id = 'b.com'").run();
+    // The ID and the domain of a site can differ, and a row added by hand can have "www." and capitals.
+    await env.DB.prepare("UPDATE sites SET domain = 'www.New-B.com' WHERE id = 'b.com'").run();
     await seed([
       { site: 'a.com', slug: 'index', path: '/', hash: 'a1', ago: 3 * MINUTE, referrer: 't.co', group: 'social' },
       { site: 'a.com', slug: 'about', path: '/about/', hash: 'a1', ago: 2 * MINUTE, referrer: 'internal', group: 'internal' },
@@ -1033,11 +1038,20 @@ describe('a report over all sites', () => {
   });
 
   it('filters by a page of one site, by ID or by address, and by other values', async () => {
-    for (const page of ['new-b.com/index', 'slug:new-b.com/index', 'https://www.new-b.com/']) {
+    for (const page of ['new-b.com/index', 'new-b.com/', 'slug:new-b.com/index', 'https://www.new-b.com/']) {
       const report = await breakdown(`site=all&period=7d&page=${encodeURIComponent(page)}`);
       expect(report.page, page).toBe('new-b.com/index');
       expect(report.summary, page).toMatchObject({ views: 2, visitors: 2 });
     }
+
+    await seed([
+      { site: 'a.com', slug: 'hello', path: '/blog/about/', hash: 'a2' },
+      { site: 'a.com', slug: 'blog/about', path: '/elsewhere/', hash: 'a3' },
+    ]);
+    expect((await breakdown('site=all&period=7d&page=a.com/blog/about/')).page).toBe('a.com/hello');
+    expect((await breakdown('site=all&period=7d&page=slug:a.com/blog/about')).page).toBe('a.com/blog/about');
+    expect((await breakdown('site=all%20&period=7d&page=a.com/about')).page).toBe('a.com/about');
+    await env.DB.prepare("DELETE FROM events WHERE visitor_hash IN ('a2', 'a3')").run();
 
     expect((await breakdown('site=all&period=7d&page=index')).summary.views).toBe(0);
     expect((await breakdown('site=all&period=7d&excludePage=new-b.com/index')).summary.views).toBe(2);

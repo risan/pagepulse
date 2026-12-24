@@ -676,6 +676,10 @@ function breakdownResponse(body: BodyInit | null): Response {
   return new Response(body, { headers: { ...ADMIN_HEADERS, 'Content-Type': 'application/json' } });
 }
 
+function isAllSites(url: URL): boolean {
+  return sanitizeString(url.searchParams.get('site'), 253) === ALL_SITES;
+}
+
 function reportFilters(url: URL): BreakdownFilters | Response {
   const channel = parseChannelFilter(url.searchParams.get('channel'));
   if (!channel.valid) {
@@ -715,7 +719,7 @@ function reportFilters(url: URL): BreakdownFilters | Response {
   const excludePage = parseBreakdownDimensionFilter(
     url.searchParams.get('excludePage'),
     // The name of a page then starts with its site.
-    url.searchParams.get('site') === ALL_SITES ? 382 : 128,
+    isAllSites(url) ? 382 : 128,
   );
   if (!excludePage.valid) {
     return adminJson({ error: 'Unknown page exclusion' }, 400);
@@ -793,19 +797,18 @@ function reportFilters(url: URL): BreakdownFilters | Response {
 
 /** The site of a report, or ALL_SITES. `version` keeps saved reports of other sites and other lists of sites apart. */
 async function reportSite(env: Env, url: URL): Promise<{ id: string; version: string } | null> {
-  const param = sanitizeString(url.searchParams.get('site'), 253);
-  if (param === ALL_SITES) {
+  if (isAllSites(url)) {
     const sites = await listSites(env.DB);
-    return sites.length === 0 ? null : { id: ALL_SITES, version: `${ALL_SITES}:${sites.map((site) => site.id).join()}` };
+    return sites.length === 0 ? null : { id: ALL_SITES, version: `${ALL_SITES}:${sites.map((site) => site.domain).join()}` };
   }
 
-  const site = await findSite(env.DB, param);
+  const site = await findSite(env.DB, sanitizeString(url.searchParams.get('site'), 253));
   return site && { id: site.id, version: site.id };
 }
 
 function pageParam(url: URL): PageParam | null {
   const raw = url.searchParams.get('page');
-  return url.searchParams.get('site') === ALL_SITES ? parseSitePageParam(raw) : parsePageParam(raw);
+  return isAllSites(url) ? parseSitePageParam(raw) : parsePageParam(raw);
 }
 
 /** A pasted path selects the slug it was last stored with: a page can set its own slug. */
