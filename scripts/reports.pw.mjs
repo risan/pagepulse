@@ -371,6 +371,23 @@ test('all projects show one report, with the site in front of each page', async 
   await expect(page).not.toHaveURL(/page=/i);
 });
 
+test('the list of projects opens the report of one, with the same period and filters', async ({ page }) => {
+  await start(page, 'period=90d');
+  await expect(page.getByRole('region', { name: 'Projects' })).toHaveCount(0);
+  await page.goto(base + '/dashboard?site=all&period=90d&device=desktop&page=slug:example.com/index');
+  const card = page.getByRole('region', { name: 'Projects' });
+  await expect(card.getByRole('row')).toHaveCount(3);
+  await card.getByRole('button', { name: 'View data' }).click();
+  await expect(dialog(page)).toContainText('Docs (docs.example.com)');
+  await page.keyboard.press('Escape');
+  await card.getByRole('button', { name: /^Docs/ }).click();
+  await expect(page).toHaveURL(/site=docs\.example\.com/);
+  expect(Object.fromEntries(new URL(page.url()).searchParams)).toMatchObject({ period: '90d', device: 'desktop' });
+  await expect(page).not.toHaveURL(/page=/);
+  await expect(card).toHaveCount(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
 test('keyboard cannot open stale quality data while the filtered report is pending', async ({ page }) => {
   await start(page);
   await page.locator('#source-tab-campaigns').click();

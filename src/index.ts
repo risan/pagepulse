@@ -799,7 +799,9 @@ function reportFilters(url: URL): BreakdownFilters | Response {
 async function reportSite(env: Env, url: URL): Promise<{ id: string; version: string } | null> {
   if (isAllSites(url)) {
     const sites = await listSites(env.DB);
-    return sites.length === 0 ? null : { id: ALL_SITES, version: `${ALL_SITES}:${sites.map((site) => site.domain).join()}` };
+    return sites.length === 0
+      ? null
+      : { id: ALL_SITES, version: `${ALL_SITES}:${JSON.stringify(sites.map(({ domain, name }) => [domain, name]))}` };
   }
 
   const site = await findSite(env.DB, sanitizeString(url.searchParams.get('site'), 253));

@@ -740,6 +740,7 @@ onBeforeUnmount(() => {
               :data="data"
               :loading="loading"
               @filter="updateFilter"
+              @select="selectSite"
             />
           </RouterView>
         </template>

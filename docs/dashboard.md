@@ -17,6 +17,8 @@ in [Metrics and privacy](./metrics.md).
 
 With two or more sites, choose **All projects** in the list of sites to see one report over all of them.
 
+- **Projects** lists every site with its visitors, views, and change. Choose one to open its own report; the
+  period and the filters stay, except filters on a page.
 - Pages start with the domain of their site, such as `example.com/blog/`, so two homepages stay apart.
 - Someone who visits two of your sites counts as two visitors. Pagepulse cannot recognize one person on two
   sites, by design.
