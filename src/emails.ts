@@ -1,4 +1,4 @@
-import { EFFECTIVE_SOURCE_GROUP_SQL, rankedSources } from './db';
+import { rankedSources, sourceViewsSql } from './db';
 import {
   backupEmail,
   spikeEmail,
@@ -26,8 +26,6 @@ const SAVE_ATTEMPTS = 3;
 // and each spike email up to 4 (one claim and three attempts to save). The rest follow an hour later.
 const MAX_SPIKES_PER_RUN = 9;
 const LIST_LENGTH = 5;
-// More rows than shown, because hosts such as t.co and x.com become one name.
-const SOURCE_ROWS = 500;
 const ACTIVE_SITES = 'SELECT id FROM sites WHERE removed_at IS NULL';
 
 interface Mailer {
@@ -163,8 +161,8 @@ interface PageRow extends TopPage {
 
 interface SourceRow {
   site: string;
-  referrer: string | null;
-  source_group: SourceGroup;
+  name: string;
+  channel: SourceGroup;
   views: number;
 }
 
@@ -177,7 +175,7 @@ interface SlotRow {
 /** For each active site: the most viewed pages, the sources with the most views, and the views between each two times. */
 function detailQueries(db: D1Database, times: Date[]): D1PreparedStatement[] {
   const [from, end] = [times[0], times[times.length - 1]];
-  const views = `FROM events WHERE site IN (${ACTIVE_SITES}) AND created_at >= ?1 AND created_at < ?2 AND type = 'view'`;
+  const views = `events WHERE site IN (${ACTIVE_SITES}) AND created_at >= ?1 AND created_at < ?2 AND type = 'view'`;
   const bounds = [sqlDateTime(from), sqlDateTime(end)];
   return [
     db
@@ -185,23 +183,22 @@ function detailQueries(db: D1Database, times: Date[]): D1PreparedStatement[] {
         `SELECT site, slug, path, views FROM (
           SELECT site, slug, MAX(path) AS path, COUNT(*) AS views,
             ROW_NUMBER() OVER (PARTITION BY site ORDER BY COUNT(*) DESC, slug) AS position
-          ${views} GROUP BY site, slug
+          FROM ${views} GROUP BY site, slug
         ) WHERE position <= ${LIST_LENGTH} ORDER BY site, position`,
       )
       .bind(...bounds),
     db
       .prepare(
-        `SELECT site, referrer, source_group, views FROM (
-          SELECT site, referrer, ${EFFECTIVE_SOURCE_GROUP_SQL} AS source_group, COUNT(*) AS views,
-            ROW_NUMBER() OVER (PARTITION BY site ORDER BY COUNT(*) DESC, referrer) AS position
-          ${views} AND source_group <> 'internal' GROUP BY 1, 2, 3
-        ) WHERE position <= ${SOURCE_ROWS}`,
+        `SELECT part AS site, name, channel, views FROM (
+          SELECT *, RANK() OVER (PARTITION BY part ORDER BY views DESC) AS position
+          FROM (${sourceViewsSql(`${views} AND source_group <> 'internal'`, 'site')})
+        ) WHERE position <= ${LIST_LENGTH}`,
       )
       .bind(...bounds),
     db
       .prepare(
         `SELECT site, (SELECT MAX(key) FROM json_each(?3) WHERE value <= created_at) AS slot, COUNT(*) AS views
-        ${views} GROUP BY 1, 2`,
+        FROM ${views} GROUP BY 1, 2`,
       )
       .bind(...bounds, JSON.stringify(times.map(sqlDateTime))),
   ];
