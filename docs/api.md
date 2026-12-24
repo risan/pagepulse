@@ -180,7 +180,8 @@ any filter.
 - `series`: the chart, with `series.previous`. For `all`, there is no comparison.
 - `pages`, `entry_pages`, `journeys`, `exits`, `outbound`, `buttons`, `missing`: ranked lists, with at most 50 rows each.
   Websites have at most 20 rows and campaigns 10. `reader_totals` has the full counts for reading, transitions,
-  exits, link clicks (`clicks`), and button clicks (`button_clicks`), and `missing_hits` for missing pages.
+  exits, link clicks (`clicks`), and button clicks (`button_clicks`), and `missing_hits` for missing pages
+  (`null` while a filter is on).
 - `timed_views` and `scroll_views`: how many views reported a time and a depth. Averages use only those.
 - `hours`, `engagement`, `scroll`: views by weekday and hour, by time on page, and by scroll depth.
 - `insights`: the short sentences.

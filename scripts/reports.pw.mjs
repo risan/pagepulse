@@ -331,8 +331,12 @@ test('missing pages stay visible without data, and do not claim zero while a fil
   const card = page.getByRole('region', { name: 'Missing pages' });
   await page.goto(base + '/dashboard?site=docs.example.com');
   await expect(card).toContainText('No missing pages in this period.');
+  await page.goto(base + '/dashboard?site=example.com&period=90d');
+  await expect(card).toContainText('No missing pages in this period.');
+  await expect(card).toContainText('0 visits');
   await page.goto(base + '/dashboard?site=example.com&period=90d&device=desktop');
   await expect(card).toContainText('Clear all filters to see them.');
+  await expect(card.getByRole('button', { name: 'View data' })).toHaveCount(0);
   await expect(card).toContainText('—');
 });
 

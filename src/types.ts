@@ -190,7 +190,8 @@ export interface Breakdown {
   buttons: { name: string; clicks: number; visitors: number }[];
   /** Visits to the site's 404 page; empty while a page or another filter is on. */
   missing: { path: string; source: string | null; hits: number }[];
-  missing_hits: number;
+  /** Null while a page or another filter is on. */
+  missing_hits: number | null;
   entry_pages: PageBreakdown[];
   channels: {
     channel: SourceGroup;

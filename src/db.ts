@@ -1478,7 +1478,7 @@ export async function getBreakdown(
     outbound: outbound.map(({ slug, destination, clicks }) => ({ slug, destination, clicks })),
     buttons: buttons.map(({ name, clicks, visitors }) => ({ name, clicks, visitors })),
     missing: missing.map(({ path, source, hits }) => ({ path, source, hits })),
-    missing_hits: missing[0]?.total ?? 0,
+    missing_hits: page || cohortFiltersApplied ? null : (missing[0]?.total ?? 0),
     reader_totals: {
       reading_views: engagementRow.reading_views,
       completed_reads: engagementRow.completed_reads,
