@@ -24,6 +24,9 @@ function websiteLink(url, file) {
 function rewriteLinks(node, file) {
   if (node.type === 'link') {
     node.url = websiteLink(node.url, file);
+    if (node.url.startsWith('https://deploy.workers.cloudflare.com/')) {
+      node.data = { ...node.data, hProperties: { dataPagepulseClick: 'Deploy to Cloudflare' } };
+    }
   }
 
   (node.children ?? []).forEach((child) => rewriteLinks(child, file));
