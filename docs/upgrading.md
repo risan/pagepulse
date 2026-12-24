@@ -1,10 +1,12 @@
 # Upgrading
 
 You need [Node.js](https://nodejs.org) 24 and Git on your computer. If you used the deploy button, first clone
-your copy from GitHub or GitLab, and run `npx wrangler login` in its folder.
+your copy from GitHub or GitLab, and run
+`npm ci` and `npx cf auth login` in its folder.
 
-1. Get the new code, and keep your own values in `wrangler.jsonc`: the Worker's `name`, the `database_id`,
-   `previews`, and `vars`.
+1. Get the new code, and keep your own values in `cloudflare.config.ts`: the Worker's `name`, the three values for
+   the emails, and the ID of the database if you put one there.
+   Do you still have a `wrangler.jsonc`? Then [move to `cf`](#from-wrangler-to-cf) first.
 2. Run `npm ci`.
 3. Change the database, if the new version needs it. Do this **before** you deploy, and before you push if
    Cloudflare deploys your pushes.
@@ -23,21 +25,24 @@ Run the files that your database does not have yet, in this order:
 | [`0005_notifications.sql`](../migrations/0005_notifications.sql) | the table `notifications` |
 | [`0006_public_stats.sql`](../migrations/0006_public_stats.sql) | to `sites`: `public_stats`; the table `public_reports` |
 
-See which columns, indexes, and tables you have. An empty answer means that a table does not exist:
+Find the ID of your database with `npx cf d1 list`. It is the `uuid` of `pagepulse-db`, or of `cf-analytics` in
+older installs. Then see which columns, indexes, and tables you have. An empty answer means that a table does not
+exist:
 
 ```bash
-npx wrangler d1 execute DB --remote --command "PRAGMA table_info(events)"
-npx wrangler d1 execute DB --remote --command "PRAGMA index_list(events)"
-npx wrangler d1 execute DB --remote --command "PRAGMA table_info(salts)"
-npx wrangler d1 execute DB --remote --command "PRAGMA table_info(sites)"
-npx wrangler d1 execute DB --remote --command "PRAGMA table_info(notifications)"
-npx wrangler d1 execute DB --remote --command "PRAGMA table_info(public_reports)"
+DB=the-id-of-your-database
+npx cf d1 query $DB --sql "PRAGMA table_info(events)"
+npx cf d1 query $DB --sql "PRAGMA index_list(events)"
+npx cf d1 query $DB --sql "PRAGMA table_info(salts)"
+npx cf d1 query $DB --sql "PRAGMA table_info(sites)"
+npx cf d1 query $DB --sql "PRAGMA table_info(notifications)"
+npx cf d1 query $DB --sql "PRAGMA table_info(public_reports)"
 ```
 
 Run each missing file **once**:
 
 ```bash
-npx wrangler d1 execute DB --remote --file=migrations/0006_public_stats.sql
+npx cf d1 query $DB --sql="$(cat migrations/0006_public_stats.sql)"
 ```
 
 If a run fails with "duplicate column name", a part of that file is already there. Run the lines for the
@@ -48,6 +53,22 @@ start counting that site again.
 
 Going back to a version without `0006_public_stats.sql` hides the public statistics pages. If you remove a site and
 add it again with that older version, its page is public again after you upgrade. Check it in the site's settings.
+
+## From Wrangler to cf
+
+Older versions used the tool Wrangler and the file `wrangler.jsonc`. Now Pagepulse uses Cloudflare's newer tool
+`cf` and the file `cloudflare.config.ts`. Your database, secrets, and address stay.
+
+1. Copy your own values from `wrangler.jsonc` into `cloudflare.config.ts`: the Worker's `name`, and
+   `REPORT_FROM`, `REPORT_TIME_ZONE`, and `DASHBOARD_URL`. The name must be the same as before. With another name,
+   you get a second Worker with an empty database.
+2. You do not need the `database_id`. A deploy keeps the database that is connected to the Worker.
+3. Do your websites load the script from a `*.workers.dev` address? Then change `workersDev` in
+   `cloudflare.config.ts` to `true`. Otherwise the next deploy switches that address off, and counting stops.
+4. Delete `wrangler.jsonc`, and run `npm ci`.
+5. Does Cloudflare deploy your pushes? Then open **Workers & Pages** → your Worker → **Settings** → **Builds**
+   before you push. Leave the build command empty. The deploy command is `npm run deploy`, or
+   `npm run deploy:backups` if you use [backups](./setup.md#backups).
 
 ## Page IDs with symbols
 

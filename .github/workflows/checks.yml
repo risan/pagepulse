@@ -28,6 +28,8 @@ jobs:
       - run: npm run typecheck
       # typecheck has already built the assets that the tests read.
       - run: npx vitest run
+      # Builds what `npm run deploy:backups` publishes, without a login or an upload.
+      - run: npm run deploy:backups -- --dry-run
 
   website:
     runs-on: ubuntu-latest
@@ -46,3 +48,4 @@ jobs:
           cache-dependency-path: website/package-lock.json
       - run: npm ci
       - run: npm run build
+      - run: npx cf deploy ./dist --dry-run

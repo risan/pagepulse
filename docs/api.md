@@ -94,7 +94,7 @@ Some requests get a normal answer, but change nothing:
 To test on your computer, add `example.com` in your local dashboard. Then send the headers of a browser:
 
 ```bash
-curl http://localhost:8787/api/v1/views \
+curl http://localhost:5173/api/v1/views \
   -H "Origin: https://example.com" -H "User-Agent: Mozilla/5.0 Firefox/140.0" \
   -d '{"site": "example.com", "path": "/hello/"}'
 ```
