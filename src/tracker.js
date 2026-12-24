@@ -317,16 +317,20 @@
       document.addEventListener('auxclick', outbound, { passive: true });
     }
 
-    // In the capture phase, so a page that stops the event cannot hide the click.
-    document.addEventListener('click', function (event) {
+    var named = function (event) {
       try {
         var button = event.target.closest('[data-pagepulse-click]');
-        if (button) {
+        // The middle mouse button opens links, but does not press buttons.
+        if (button && (event.type === 'click' || (event.button === 1 && event.target.closest('a[href]')))) {
           click(button.getAttribute('data-pagepulse-click'));
         }
       } catch (error) {
       }
-    }, { capture: true, passive: true });
+    };
+
+    // In the capture phase, so a page that stops the event cannot hide the click.
+    document.addEventListener('click', named, { capture: true, passive: true });
+    document.addEventListener('auxclick', named, { capture: true, passive: true });
 
     if (script.getAttribute('data-auto') === 'false') {
       return;

@@ -93,9 +93,10 @@ async function readIngest(
   env: Env,
   limiter: RateLimit,
   legacy: boolean,
+  limitPrefix = '',
 ): Promise<IngestRequest | Response> {
   const ip = clientIp(request);
-  const { success } = await limiter.limit({ key: ip });
+  const { success } = await limiter.limit({ key: limitPrefix + ip });
   if (!success) {
     return publicJson({ error: 'Rate limit exceeded' }, 429);
   }
@@ -267,12 +268,14 @@ function buttonName(value: unknown): string | null {
 }
 
 async function handleViewUpdate(request: Request, env: Env, kind: 'engagement' | 'outbound' | 'click'): Promise<Response> {
-  const ingest = await readIngest(request, env, env.EVENT_LIMITER, false);
+  // Many clicks must not use up the limit of the page views.
+  const ingest = await readIngest(request, env, env.EVENT_LIMITER, false, kind === 'click' ? 'click:' : '');
   if (ingest instanceof Response) {
     return ingest;
   }
 
-  const id = Number(ingest.body.id);
+  const { id: sentId } = ingest.body;
+  const id = typeof sentId === 'number' || typeof sentId === 'string' ? Number(sentId) : NaN;
   if (!Number.isSafeInteger(id) || id <= 0) {
     return publicJson({ error: 'Invalid id' }, 400);
   }

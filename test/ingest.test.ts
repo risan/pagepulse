@@ -493,6 +493,24 @@ describe('POST /api/v1/engagement', () => {
     });
     expect(rows[2].path).toBe('🎉'.repeat(64));
     expect(await pageStat('post')).toEqual({ views: 1, likes: 0 });
+    for (const wrong of [true, [id], { toString: null }, null, 'x']) {
+      expect((await post(route, { ...body, id: wrong })).status).toBe(400);
+    }
+  });
+
+  it('has a separate limit for clicks, so they cannot stop the page views', async () => {
+    const keys: string[] = [];
+    const limits = { EVENT_LIMITER: { limit: async ({ key }: { key: string }) => {
+      keys.push(key);
+      return { success: !key.startsWith('click:') };
+    } } };
+    const send = (route: string) => call(new Request(BASE + route, {
+      method: 'POST', headers: { Origin: 'https://example.com', 'CF-Connecting-IP': '192.0.2.1' },
+      body: JSON.stringify({ site: 'example.com', path: '/', id: 1, name: 'Sign up' }),
+    }), undefined, limits);
+    expect((await send('/api/v1/clicks')).status).toBe(429);
+    expect((await send('/api/v1/views')).status).toBe(200);
+    expect(keys).toEqual(['click:192.0.2.1', '192.0.2.1']);
   });
 
   it('keeps the max engaged time, capped at 30 minutes, for the same visitor only (AC7)', async () => {

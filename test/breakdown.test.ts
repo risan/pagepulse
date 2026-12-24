@@ -18,7 +18,7 @@ const DAY = 24 * HOUR;
 interface Seed {
   ago?: number;
   at?: string;
-  type?: 'view' | 'like' | 'outbound' | 'missing';
+  type?: 'view' | 'like' | 'outbound' | 'click' | 'missing';
   slug?: string;
   path?: string;
   hash?: string | null;
@@ -603,9 +603,30 @@ describe('GET /dashboard/api/breakdown', () => {
     }
 
     const signUps = [{ name: 'Sign up', clicks: 2, visitors: 1 }];
-    for (const filter of ['page=pricing', 'utm_source=newsletter', 'channel=campaign', 'excludePage=index']) {
+    for (const filter of ['page=pricing', 'utm_source=newsletter', 'utm_medium=email', 'channel=campaign', 'excludePage=index']) {
       expect((await breakdown('site=example.com&period=7d&' + filter)).buttons).toEqual(signUps);
     }
+
+    // The click has all the details of its view.
+    const { results } = await env.DB.prepare(
+      `SELECT DISTINCT referrer, source_group, country, city, browser, os, device, visitor_hash, utm_source, utm_medium,
+        utm_campaign, slug FROM events WHERE slug = 'pricing'`,
+    ).all();
+    expect(results).toHaveLength(1);
+  });
+
+  it('puts a click into the report of its page view, and counts names beyond the list', async () => {
+    const site = 'example.com';
+    const { id } = await (await post('/api/v1/views', { site, path: '/' })).json<{ id: number }>();
+    await env.DB.prepare("UPDATE events SET created_at = datetime('now', '-2 days')").run();
+    await post('/api/v1/clicks', { site, id, name: 'Sign up' });
+    expect((await breakdown('site=example.com&period=24h')).buttons).toEqual([]);
+    expect((await breakdown('site=example.com&period=7d')).buttons).toEqual([{ name: 'Sign up', clicks: 1, visitors: 1 }]);
+
+    await seed(Array.from({ length: 55 }, (_, index) => ({ type: 'click' as const, path: 'Button ' + index, ago: HOUR })));
+    const report = await breakdown('site=example.com&period=24h');
+    expect(report.buttons).toHaveLength(50);
+    expect(report.reader_totals.button_clicks).toBe(55);
   });
 
   it('counts reader activity across the filtered window before limiting each ranked list', async () => {

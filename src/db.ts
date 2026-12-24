@@ -389,7 +389,8 @@ export async function recordOutbound(
 }
 
 // Unlike outbound clicks, these keep the visitor hash and the campaign tags of the view: the owner needs
-// to know how many people clicked, and which campaign brought them.
+// to know how many people clicked, and which campaign brought them. They also keep its time, so a click
+// and its visitor are always in the same report.
 export async function recordClick(
   db: D1Database,
   view: { site: string; id: number; visitorHash: string },
@@ -398,9 +399,9 @@ export async function recordClick(
   await db
     .prepare(
       `INSERT INTO events (site, type, slug, path, referrer, source_group, country, city, browser, os, device,
-        visitor_hash, utm_source, utm_medium, utm_campaign)
+        visitor_hash, utm_source, utm_medium, utm_campaign, created_at)
       SELECT site, 'click', slug, ?1, referrer, source_group, country, city, browser, os, device,
-        visitor_hash, utm_source, utm_medium, utm_campaign
+        visitor_hash, utm_source, utm_medium, utm_campaign, created_at
       FROM events WHERE id = ?2 AND site = ?3 AND visitor_hash = ?4 AND type = 'view'`,
     )
     .bind(name, view.id, view.site, view.visitorHash)

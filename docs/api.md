@@ -103,7 +103,8 @@ curl http://localhost:8787/api/v1/views \
 
 | Requests | Limit for each IP address |
 | :--- | :--- |
-| `views`, `engagement`, `outbound`, `clicks`, `missing` together | 120 a minute |
+| `views`, `engagement`, `outbound`, `missing` together | 120 a minute |
+| `clicks` | 120 a minute |
 | `likes` | 30 a minute |
 | `popular` | 120 a minute |
 

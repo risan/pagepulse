@@ -46,7 +46,7 @@ class FakeCustomEvent {
  */
 function runTracker(source: string, options: FakeOptions = {}) {
   const hostname = options.hostname ?? 'example.com';
-  const listeners: Record<string, ((event?: unknown) => void)[]> = {};
+  const listeners: Record<string, { fn: (event?: unknown) => void; capture: boolean }[]> = {};
   const dispatched: FakeCustomEvent[] = [];
   const beacons: { url: string; body: string }[] = [];
   const requests: { url: string; body: unknown }[] = [];
@@ -94,8 +94,8 @@ function runTracker(source: string, options: FakeOptions = {}) {
 
       return options.slugMeta ? { getAttribute: () => options.slugMeta } : null;
     },
-    addEventListener: (type: string, fn: () => void) => {
-      (listeners[`document:${type}`] ??= []).push(fn);
+    addEventListener: (type: string, fn: () => void, options?: { capture?: boolean }) => {
+      (listeners[`document:${type}`] ??= []).push({ fn, capture: options?.capture === true });
     },
     dispatchEvent: (event: FakeCustomEvent) => {
       dispatched.push(event);
@@ -107,7 +107,7 @@ function runTracker(source: string, options: FakeOptions = {}) {
     innerHeight: options.scroll ? options.scroll.view : 0,
     scrollY: options.scroll ? options.scroll.top : 0,
     addEventListener: (type: string, fn: () => void) => {
-      (listeners[`window:${type}`] ??= []).push(fn);
+      (listeners[`window:${type}`] ??= []).push({ fn, capture: false });
     },
   };
 
@@ -185,9 +185,12 @@ function runTracker(source: string, options: FakeOptions = {}) {
     last: Promise<unknown>;
   };
 
+  /** When the page stops the event, only the listeners of the capture phase get it. */
   const fire = (key: string, event?: unknown) => {
-    for (const fn of listeners[key] ?? []) {
-      fn(event);
+    for (const { fn, capture } of listeners[key] ?? []) {
+      if (capture || !(event as { stopped?: boolean } | undefined)?.stopped) {
+        fn(event);
+      }
     }
   };
 
@@ -211,7 +214,7 @@ describe('GET /script.js (AC10)', () => {
     expect(() => new Function(body)).not.toThrow();
     expect(body).not.toContain('http://localhost');
     expect(body).not.toMatch(/sessionStorage|document\.cookie|indexedDB|setInterval/);
-    expect(body.length).toBeLessThan(5300);
+    expect(body.length).toBeLessThan(5500);
   });
 
   it('does nothing outside a browser', async () => {
@@ -567,16 +570,17 @@ describe('tracker behavior (R6)', () => {
     expect(tracker.requests).toHaveLength(1);
   });
 
+  const clickOn = (match: object | null, type = 'click', button = 0, link = false) => ({
+    type, button, stopped: true, defaultPrevented: true,
+    target: { closest: (selector: string) => (selector === '[data-pagepulse-click]' ? match : link || null) },
+  });
+  const signUp = { getAttribute: () => 'Sign up' };
+
   it('counts clicks on named buttons, also when the page stops the event or outbound links are off', async () => {
     const tracker = runTracker(await loadScript(), { outbound: 'false' });
     const { id } = await tracker.api.last as { id: number };
-    const button = { getAttribute: () => 'Sign up' };
-    const on = (match: object | null) => ({
-      type: 'click', button: 0, defaultPrevented: true,
-      target: { closest: (selector: string) => (selector === '[data-pagepulse-click]' ? match : null) },
-    });
-    tracker.fire('document:click', on(null));
-    tracker.fire('document:click', on(button));
+    tracker.fire('document:click', clickOn(null));
+    tracker.fire('document:click', clickOn(signUp));
     tracker.api.click('Form sent');
     await nextTick();
     expect(tracker.beacons.map(({ url, body }) => [url, JSON.parse(body)])).toEqual([
@@ -585,12 +589,29 @@ describe('tracker behavior (R6)', () => {
     ]);
   });
 
+  it('counts the middle mouse button only on named links', async () => {
+    const tracker = runTracker(await loadScript());
+    await tracker.api.last;
+    tracker.fire('document:auxclick', clickOn(signUp, 'auxclick', 1));
+    tracker.fire('document:auxclick', clickOn(signUp, 'auxclick', 2, true));
+    await nextTick();
+    expect(tracker.beacons).toHaveLength(0);
+    tracker.fire('document:auxclick', clickOn(signUp, 'auxclick', 1, true));
+    await nextTick();
+    expect(tracker.beacons).toHaveLength(1);
+  });
+
   it('sends no clicks for ignored visits, on localhost, or on the 404 page', async () => {
     for (const options of [{ stored: { pagepulse: 'ignore' } }, { hostname: 'localhost' }, { missing: true }]) {
-      const tracker = runTracker(await loadScript(), options);
-      await tracker.api.last;
-      await tracker.api.click('Sign up');
-      expect(tracker.beacons).toHaveLength(0);
+      for (const beaconAccepted of [true, false]) {
+        const tracker = runTracker(await loadScript(), { ...options, beaconAccepted });
+        await tracker.api.last;
+        tracker.fire('document:click', clickOn(signUp));
+        await tracker.api.click('Sign up');
+        await nextTick();
+        expect(tracker.beacons).toHaveLength(0);
+        expect(tracker.requests.filter(({ url }) => url.includes('/clicks'))).toHaveLength(0);
+      }
     }
   });
 

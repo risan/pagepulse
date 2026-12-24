@@ -45,10 +45,10 @@ A click on a "Send" button does not tell if the form was really sent. To count s
 call this from your code:
 
 ```js
-window.cfAnalytics?.click('Form sent');
+window.cfAnalytics?.click?.('Form sent');
 ```
 
-A click counts only after the page view was counted. With `data-auto="false"`, call `cfAnalytics.pageview()` first.
+A click counts only after the page view was counted, and at the time of that view. With `data-auto="false"`, call `cfAnalytics.pageview()` first.
 
 ## Ignore your own visits
 

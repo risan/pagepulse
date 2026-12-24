@@ -22,8 +22,7 @@ const columns: GridColumn<Button>[] = [
 
 function share(row: Button): number | null {
   const { visitors } = props.data.summary;
-  // A click just after the start of the period can belong to a view before it.
-  return visitors ? Math.min(1, row.visitors / visitors) : null;
+  return visitors ? row.visitors / visitors : null;
 }
 
 function shareLabel(value: unknown): string {
