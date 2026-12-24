@@ -149,7 +149,7 @@ dashboard, and can change between versions.
 
 | Parameter | Meaning |
 | :--- | :--- |
-| `site` | The site's domain |
+| `site` | The site's domain, or `all` for all sites together. Page IDs and paths then start with the domain, such as `example.com/blog/hello` |
 | `period` | `24h`, `7d`, `30d`, `90d`, `12mo`, `custom`, or `all` |
 | `from`, `to` | Dates for `custom`, as `YYYY-MM-DD`. Both days are included, up to 366 days, and not after today |
 | `back` | Steps back in time: `1` is the period before. Not for `custom` and `all` |

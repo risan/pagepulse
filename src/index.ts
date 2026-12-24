@@ -1,4 +1,5 @@
 import { dateRangeError, localDate, maxBack } from './report-dates';
+import { ALL_SITES } from './all-sites';
 import { breakdownCacheKey } from './cache';
 import type { BreakdownFilters, Env, Period, Site } from './types';
 import {
@@ -16,6 +17,7 @@ import {
   parseChannelFilter,
   parsePageParam,
   parsePeriod,
+  parseSitePageParam,
   parseReferrerFilter,
   parseTzOffset,
   parseUserAgent,
@@ -710,7 +712,11 @@ function reportFilters(url: URL): BreakdownFilters | Response {
     return adminJson({ error: 'Unknown city' }, 400);
   }
 
-  const excludePage = parseBreakdownDimensionFilter(url.searchParams.get('excludePage'));
+  const excludePage = parseBreakdownDimensionFilter(
+    url.searchParams.get('excludePage'),
+    // The name of a page then starts with its site.
+    url.searchParams.get('site') === ALL_SITES ? 382 : 128,
+  );
   if (!excludePage.valid) {
     return adminJson({ error: 'Unknown page exclusion' }, 400);
   }
@@ -785,6 +791,23 @@ function reportFilters(url: URL): BreakdownFilters | Response {
   };
 }
 
+/** The site of a report, or ALL_SITES. `version` keeps saved reports of other sites and other lists of sites apart. */
+async function reportSite(env: Env, url: URL): Promise<{ id: string; version: string } | null> {
+  const param = sanitizeString(url.searchParams.get('site'), 253);
+  if (param === ALL_SITES) {
+    const sites = await listSites(env.DB);
+    return sites.length === 0 ? null : { id: ALL_SITES, version: `${ALL_SITES}:${sites.map((site) => site.id).join()}` };
+  }
+
+  const site = await findSite(env.DB, param);
+  return site && { id: site.id, version: site.id };
+}
+
+function pageParam(url: URL): PageParam | null {
+  const raw = url.searchParams.get('page');
+  return url.searchParams.get('site') === ALL_SITES ? parseSitePageParam(raw) : parsePageParam(raw);
+}
+
 /** A pasted path selects the slug it was last stored with: a page can set its own slug. */
 async function selectedPage(
   env: Env,
@@ -806,19 +829,18 @@ async function handleLive(url: URL, env: Env): Promise<Response> {
     return filters;
   }
 
-  const site = await findSite(env.DB, sanitizeString(url.searchParams.get('site'), 253));
+  const site = await reportSite(env, url);
   if (!site) {
     return adminJson({ error: 'Unknown site' }, 404);
   }
 
   const recent = periodWindow('30d', new Date(), 0);
-  const page = await selectedPage(env, site.id, parsePageParam(url.searchParams.get('page')), recent);
+  const page = await selectedPage(env, site.id, pageParam(url), recent);
   return adminJson({ live: await getLiveVisitors(env.DB, site.id, filters, page) });
 }
 
 async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
-  const siteParam = sanitizeString(url.searchParams.get('site'), 253);
-  if (!siteParam) {
+  if (!sanitizeString(url.searchParams.get('site'), 253)) {
     return adminJson({ error: 'Missing site' }, 400);
   }
 
@@ -868,20 +890,23 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
     return filters;
   }
 
-  const pageParam = parsePageParam(url.searchParams.get('page'));
-  const cachePage = pageParam ? (pageParam.path ?? (pageParam.slug.startsWith('/') ? 'slug:' + pageParam.slug : pageParam.slug)) : null;
+  const chosenPage = pageParam(url);
+  // A path starts with a slash here, and a slug never does.
+  const cachePage = chosenPage
+    ? (chosenPage.path?.replace(/^(?!\/)/, '/') ?? (chosenPage.slug.startsWith('/') ? 'slug:' + chosenPage.slug : chosenPage.slug))
+    : null;
   if (quality !== null && (bucket !== null || (quality !== 'channels' && quality !== 'referrers' && quality !== 'campaigns'))) {
     return adminJson({ error: 'Invalid traffic quality request' }, 400);
   }
 
   // Before the cache: a removed site must not show an older report.
-  const site = await findSite(env.DB, siteParam);
+  const site = await reportSite(env, url);
   if (!site) {
     return adminJson({ error: 'Unknown site' }, 404);
   }
 
   const cache = quality !== null || bucket !== null || typeof caches === 'undefined' ? null : caches.default;
-  const cacheKey = breakdownCacheKey(url.origin, site.id, period, cachePage, tzOffset, filters, dates, back);
+  const cacheKey = breakdownCacheKey(url.origin, site.version, period, cachePage, tzOffset, filters, dates, back);
   const cached = await cache?.match(cacheKey);
   if (cached) {
     return breakdownResponse(cached.body);
@@ -892,7 +917,7 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
     return adminJson({ error: 'This interval is outside the current report. Refresh the report and select a point again.' }, 400);
   }
 
-  const page = await selectedPage(env, site.id, pageParam, window);
+  const page = await selectedPage(env, site.id, chosenPage, window);
 
   if (quality) {
     return adminJson(await sourceQuality(env.DB, site.id, { from: window.from, end: window.currentLimit }, page, filters, quality));
@@ -916,12 +941,12 @@ async function handleBreakdown(url: URL, env: Env, ctx: ExecutionContext): Promi
   return breakdownResponse(body);
 }
 
-function parseBreakdownDimensionFilter(raw: string | null): { value: string | null; valid: boolean } {
+function parseBreakdownDimensionFilter(raw: string | null, maxLength = 128): { value: string | null; valid: boolean } {
   if (raw === null || raw === '') {
     return { value: null, valid: true };
   }
 
-  if (raw.length > 128 || /[\u0000-\u001f\u007f-\u009f]/.test(raw)) {
+  if (raw.length > maxLength || /[\u0000-\u001f\u007f-\u009f]/.test(raw)) {
     return { value: null, valid: false };
   }
 
@@ -1025,7 +1050,7 @@ async function routeAdmin(
       return adminJson({ error: 'Enter a page path or slug and a valid offset.' }, 400);
     }
 
-    const site = await findSite(env.DB, sanitizeString(url.searchParams.get('site'), 253));
+    const site = await reportSite(env, url);
     if (!site) {
       return adminJson({ error: 'Unknown site' }, 404);
     }

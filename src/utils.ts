@@ -456,6 +456,26 @@ export function parsePageParam(raw: string | null): PageParam | null {
   return slug ? { slug, path: null } : null;
 }
 
+/**
+ * Parses a ?page= value of a report over all sites: `example.com/<slug>`, or a pasted address.
+ */
+export function parseSitePageParam(raw: string | null): PageParam | null {
+  const value = raw?.trim();
+  if (!value) {
+    return null;
+  }
+
+  const pasted = /^https?:\/\//i.test(value) ? parsePageParam(value) : null;
+  if (pasted) {
+    const domain = new URL(value).hostname.replace(/^www\./, '');
+    return { slug: `${domain}/${pasted.slug}`, path: domain + pasted.path };
+  }
+
+  // Without a site, no page has this name, so the report is empty and not one of all pages.
+  const [, domain, slug] = /^(?:slug:)?([^/]+)\/(.+)$/.exec(value) ?? [null, '', value];
+  return { slug: `${domain.toLowerCase()}/${sanitizeSlug(slug)}`, path: null };
+}
+
 export function sanitizeUtm(val: unknown): string | null {
   const str = sanitizeString(val, 64).toLowerCase();
   return str === '' ? null : str;

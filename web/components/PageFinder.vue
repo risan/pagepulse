@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, computed, ref, watch, onMounted, onBeforeUnmount } from 'vue';
 import { SearchIcon, HistoryIcon, XIcon } from '@lucide/vue';
+import { ALL_SITES } from '../../src/all-sites';
 import type { Breakdown } from '../../src/types';
 import { api } from '../api';
 import { useLocalList, validPage, type RecentPage } from '../local-reports';
@@ -33,7 +34,8 @@ watch(
   ([slug, path]) => {
     if (slug) {
       const fallback =
-        recent.value.find((item) => item.slug === slug)?.path ?? (slug.startsWith('/') ? slug : '/' + slug);
+        recent.value.find((item) => item.slug === slug)?.path ??
+        (slug.startsWith('/') || props.data.site === ALL_SITES ? slug : '/' + slug);
       remember({ slug, path: path ?? fallback });
     }
   },

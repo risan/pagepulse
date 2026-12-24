@@ -5,6 +5,7 @@ import {
   knownReferrerGroupMatchers,
   parseChannelFilter,
   parsePageParam,
+  parseSitePageParam,
   parseReferrerFilter,
   parseUserAgent,
   sanitizePath,
@@ -405,6 +406,18 @@ describe('page IDs', () => {
   it('ignores case and spaces in a slug the page sets itself', () => {
     expect(sanitizeSlug(' My Post ')).toBe('mypost');
     expect(sanitizeSlug('Жук')).toBe(sanitizeSlug('жук'));
+  });
+});
+
+describe('parseSitePageParam', () => {
+  it('splits the site from the page, and never turns a wrong name into no filter', () => {
+    expect(parseSitePageParam(null)).toBeNull();
+    expect(parseSitePageParam(' ')).toBeNull();
+    expect(parseSitePageParam('a.com/blog/Hello')).toEqual({ slug: 'a.com/blog/hello', path: null });
+    expect(parseSitePageParam('slug:a.com//x/')).toEqual({ slug: 'a.com//x/', path: null });
+    expect(parseSitePageParam('https://www.a.com/x/?q=1')).toEqual({ slug: 'a.com/x', path: 'a.com/x/' });
+    expect(parseSitePageParam('hello')).toEqual({ slug: '/hello', path: null });
+    expect(parseSitePageParam('http://[invalid')).not.toBeNull();
   });
 });
 

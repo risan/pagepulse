@@ -988,6 +988,95 @@ describe('GET /dashboard/api/breakdown', () => {
   });
 });
 
+describe('a report over all sites', () => {
+  const api = (path: string) => call(new Request(`${BASE}/dashboard/api/${path}`), devAccess());
+
+  beforeEach(async () => {
+    await resetDb();
+    await env.DB.prepare(
+      `INSERT INTO sites (id, name, domain, removed_at) VALUES ('a.com', 'A', 'a.com', NULL), ('b.com', 'B', 'b.com', NULL),
+        ('gone.com', 'Gone', 'gone.com', '2026-01-01 00:00:00')`,
+    ).run();
+    // The ID and the domain of a site can differ.
+    await env.DB.prepare("UPDATE sites SET domain = 'new-b.com' WHERE id = 'b.com'").run();
+    await seed([
+      { site: 'a.com', slug: 'index', path: '/', hash: 'a1', ago: 3 * MINUTE, referrer: 't.co', group: 'social' },
+      { site: 'a.com', slug: 'about', path: '/about/', hash: 'a1', ago: 2 * MINUTE, referrer: 'internal', group: 'internal' },
+      { site: 'b.com', slug: 'index', path: '/', hash: 'b1', ago: MINUTE, device: 'mobile' },
+      { site: 'b.com', slug: 'index', path: '/', hash: 'b2', ago: MINUTE },
+      { site: 'b.com', slug: 'index', type: 'like', path: '/', hash: 'b2', value: 3, ago: MINUTE },
+      { site: 'b.com', slug: 'index', type: 'click', path: 'Buy', hash: 'b2', ago: MINUTE },
+      { site: 'b.com', slug: 'index', type: 'outbound', path: 'github.com/a/b', hash: null, ago: MINUTE },
+      { site: 'a.com', slug: 'missing', type: 'missing', path: '/old/', hash: null, referrer: '/about/', group: 'internal', ago: MINUTE },
+      { site: 'b.com', slug: 'missing', type: 'missing', path: '/old/', hash: null, referrer: 't.co', group: 'social', ago: MINUTE },
+      { site: 'gone.com', slug: 'index', path: '/', hash: 'g1', ago: MINUTE },
+    ]);
+  });
+
+  it('adds the sites up, keeps equal pages apart and leaves removed sites out', async () => {
+    const report = await breakdown('site=all&period=7d');
+    expect(report.site).toBe('all');
+    expect(report.summary).toMatchObject({ views: 4, visitors: 3, likes: 3, pages: 3 });
+    expect(report.pages.map(({ slug, path, views }) => [slug, path, views])).toEqual([
+      ['new-b.com/index', 'new-b.com/', 2],
+      ['a.com/about', 'a.com/about/', 1],
+      ['a.com/index', 'a.com/', 1],
+    ]);
+    expect(report.journeys).toMatchObject([{ path: 'a.com/', next_path: 'a.com/about/', transitions: 1 }]);
+    expect(report.buttons).toMatchObject([{ name: 'Buy', clicks: 1 }]);
+    expect(report.outbound).toMatchObject([{ slug: 'new-b.com/index', destination: 'github.com/a/b' }]);
+    expect(report.missing).toEqual([
+      { path: 'a.com/old/', source: 'a.com/about/', hits: 1 },
+      { path: 'new-b.com/old/', source: 'X', hits: 1 },
+    ]);
+    expect(await (await api('live?site=all')).json()).toEqual({ live: 3 });
+  });
+
+  it('filters by a page of one site, by ID or by address, and by other values', async () => {
+    for (const page of ['new-b.com/index', 'slug:new-b.com/index', 'https://www.new-b.com/']) {
+      const report = await breakdown(`site=all&period=7d&page=${encodeURIComponent(page)}`);
+      expect(report.page, page).toBe('new-b.com/index');
+      expect(report.summary, page).toMatchObject({ views: 2, visitors: 2 });
+    }
+
+    expect((await breakdown('site=all&period=7d&page=index')).summary.views).toBe(0);
+    expect((await breakdown('site=all&period=7d&excludePage=new-b.com/index')).summary.views).toBe(2);
+    expect((await breakdown('site=all&period=7d&device=mobile')).summary.views).toBe(1);
+  });
+
+  it('works in the page search, chart details and source quality', async () => {
+    const search = await (await api('pages?site=all&q=new-b')).json();
+    expect(search).toEqual({ pages: [{ slug: 'new-b.com/index', path: 'new-b.com/' }], more: false });
+
+    const { series, generated_at } = await breakdown('site=all&period=24h');
+    const bucket = series.points.filter((point) => point.views > 0).at(-1)!.bucket;
+    const details = await (
+      await api(`breakdown?site=all&period=24h&bucket=${encodeURIComponent(bucket)}&asOf=${generated_at}`)
+    ).json<BucketDetails>();
+    expect(details.pages[0]).toMatchObject({ slug: 'new-b.com/index', path: 'new-b.com/' });
+
+    const quality = await (await api(`breakdown?site=all&period=7d&quality=channels&asOf=${generated_at}`)).json();
+    expect(quality).toMatchObject([{ name: 'Direct', views: 2 }, { name: 'Social', views: 1 }]);
+  });
+
+  it('makes a new report when the list of sites changes', async () => {
+    const views = async () => (await (await api('breakdown?site=all&period=30d')).json<Breakdown>()).summary.views;
+    expect(await views()).toBe(4);
+    await env.DB.prepare("UPDATE sites SET removed_at = datetime('now') WHERE id = 'a.com'").run();
+    expect(await views()).toBe(2);
+    await env.DB.prepare('UPDATE sites SET removed_at = datetime(\'now\')').run();
+    expect((await api('breakdown?site=all&period=30d')).status).toBe(404);
+  });
+
+  it('stays behind the login', async () => {
+    expect((await call(new Request(`${BASE}/dashboard/api/breakdown?site=all`))).status).toBe(403);
+    expect((await call(new Request(`${BASE}/public/all`))).status).toBe(404);
+    for (const path of ['stats?site=all&slug=index', 'stats/batch?site=all&slugs=index', 'popular?site=all']) {
+      expect(await (await call(new Request(`${BASE}/api/v1/${path}`))).json(), path).toEqual({ error: 'Unknown site' });
+    }
+  });
+});
+
 describe('series', () => {
   const now = new Date('2026-12-20T12:00:00Z');
 

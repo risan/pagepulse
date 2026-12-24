@@ -34,7 +34,7 @@ so check your own rules.
 
 | Number | Meaning |
 | :--- | :--- |
-| **Visitors** | Different people per day. Someone who visits on 3 days of a week counts as 3 visitors. |
+| **Visitors** | Different people per day. Someone who visits on 3 days of a week counts as 3 visitors. In **All projects**, someone who visits 2 sites counts as 2. |
 | **Page views** | Pages opened, also inside single-page apps. Bots and prefetched links are not counted. |
 | **Views per visitor** | Page views divided by visitors. Only views with a visitor hash. |
 | **Bounce rate** | The share of visitors with exactly one page view on the whole site, within the period. |

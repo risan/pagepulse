@@ -340,6 +340,28 @@ test('missing pages stay visible without data, and do not claim zero while a fil
   await expect(card).toContainText('—');
 });
 
+test('all projects show one report, with the site in front of each page', async ({ page }) => {
+  await start(page, 'period=90d&page=index');
+  const picker = page.getByRole('combobox', { name: 'Choose a site' });
+  await picker.click();
+  await page.getByRole('option', { name: 'All projects' }).click();
+  await expect(page).toHaveURL(/site=all/);
+  await expect(page).not.toHaveURL(/page=/);
+  await expect(picker).toContainText('2 sites');
+  const pages = page.getByRole('region', { name: 'Pages', exact: true });
+  await pages.getByRole('button', { name: /example\.com\/posts\// }).first().click();
+  await expect.poll(() => new URL(page.url()).searchParams.get('page')).toMatch(/^example\.com\/[a-z]/);
+  await expect(page.locator('.filter-chip').first()).toContainText('example.com/');
+  await expect(page.locator('.filter-chip').first()).not.toContainText('/example.com');
+  await page.reload();
+  await page.getByLabel('Page path or slug').click();
+  await expect(page.locator('.match')).toContainText('example.com/posts/');
+  await picker.click();
+  await page.getByRole('option', { name: 'Docs' }).click();
+  await expect(page).toHaveURL(/site=docs\.example\.com/);
+  await expect(page).not.toHaveURL(/page=/);
+});
+
 test('keyboard cannot open stale quality data while the filtered report is pending', async ({ page }) => {
   await start(page);
   await page.locator('#source-tab-campaigns').click();
