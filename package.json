@@ -3,18 +3,19 @@
   "version": "1.0.0",
   "description": "Self-hostable, privacy-friendly web analytics and reaction engine on Cloudflare Workers and D1",
   "main": "src/index.ts",
+  "type": "module",
   "scripts": {
-    "build": "vite build && node scripts/embed-dashboard-assets.mjs",
-    "dev": "wrangler dev",
-    "preview": "wrangler deploy --dry-run",
-    "deploy": "wrangler deploy",
-    "deploy:backups": "node scripts/deploy-with-backups.mjs",
-    "db:init:local": "wrangler d1 execute DB --local --file=schema.sql",
-    "typecheck": "npm run build && tsc --noEmit && tsc --noEmit -p test && vue-tsc --noEmit -p tsconfig.web.json",
+    "build": "cf build",
+    "build:dashboard": "vite build web && node scripts/embed-dashboard-assets.mjs",
+    "dev": "cf dev",
+    "preview": "cf deploy --dry-run",
+    "deploy": "cf deploy",
+    "deploy:backups": "cf deploy --mode backups",
+    "typecheck": "npm run build:dashboard && tsc --noEmit && tsc --noEmit -p test && vue-tsc --noEmit -p tsconfig.web.json",
     "lint": "oxlint --vue-plugin web",
     "format": "oxfmt web",
     "format:check": "oxfmt --check web",
-    "test": "npm run build && vitest run",
+    "test": "npm run build:dashboard && vitest run",
     "db:seed:local": "node scripts/seed-dev.mjs"
   },
   "keywords": [
@@ -27,20 +28,8 @@
   ],
   "author": "Risan Bagja",
   "license": "MIT",
-  "cloudflare": {
-    "bindings": {
-      "REPORT_FROM": {
-        "description": "Only for emails, which are off at first. The sender, on a domain in your Cloudflare account. [You can change it later](https://pagepulse.risanb.com/docs/setup/#emails)."
-      },
-      "REPORT_TIME_ZONE": {
-        "description": "Only for emails. Your time zone, such as `Europe/Berlin`."
-      },
-      "DASHBOARD_URL": {
-        "description": "Only for emails. The address of your dashboard, such as `https://stats.example.com`."
-      }
-    }
-  },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.3",
     "@cloudflare/vitest-plugin": "^1.13.0",
     "@cloudflare/workers-types": "^5.20261217.1",
     "@tailwindcss/vite": "^4.3.5",
@@ -48,14 +37,14 @@
     "@types/topojson-client": "^3.1.5",
     "@vitejs/plugin-vue": "^6.1.2",
     "all-the-cities": "^3.1.0",
+    "cf": "^1.4.0",
     "oxfmt": "^0.83.0",
     "oxlint": "^1.98.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.8.2",
     "vite": "^8.4.4",
     "vitest": "^4.1.12",
-    "vue-tsc": "^3.4.4",
-    "wrangler": "^4.176.0"
+    "vue-tsc": "^3.4.4"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",

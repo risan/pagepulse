@@ -42,13 +42,11 @@ free plan for most personal sites. **[See what it looks like](https://pagepulse.
 
 1. Open **[Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/risan/pagepulse)** and sign in.
 2. Connect your GitHub or GitLab account.
-3. Under **Select D1 database**, choose **Create new**.
-4. Turn off **Enable Preview builds**. Keep the other values, and deploy.
+3. Turn off **Enable Preview builds**. Keep the other values, and deploy.
 
-Cloudflare copies the code to your account, creates the database, and puts the Worker online. The three
-values that start with `REPORT_` and `DASHBOARD_` are only for emails. You can change them later.
+Cloudflare copies the code to your account, creates the database, and puts the Worker online.
 
-The dashboard answers "403" until you finish step 3.
+It has no address yet. After step 2, the dashboard answers "403" until you finish step 3.
 
 ### 2. Add your domain
 
@@ -78,6 +76,9 @@ database.
 1. Open the application again and copy its **Application Audience (AUD) Tag**.
 2. In **Workers & Pages** → `pagepulse` → **Settings** → **Variables and Secrets**, add a **Secret** with the
    name `ACCESS_AUD` and the tag as its value.
+
+Also recommended: [fix the ID of your database](./docs/setup.md#fix-the-database-id), so that an update can never
+connect another one.
 
 ### 4. Add your first site
 
@@ -136,9 +137,8 @@ Cloudflare account.
 
 ```bash
 npm ci
-npm run db:init:local   # create the local database
-npm run db:seed:local   # optional: replace all local data with made-up traffic
-npm run dev             # then open http://localhost:8787/dashboard
+npm run dev             # then open http://localhost:5173/dashboard
+npm run db:seed:local   # optional, in a second shell: replace all local data with made-up traffic
 ```
 
 You are signed in as `dev@localhost`; only local runs do this. The script does not count `localhost`, so
@@ -154,15 +154,18 @@ npm test
 npm run preview         # builds a deployment without publishing it
 ```
 
-`npm run build` bundles the Vue dashboard into `dist/` and embeds it in one generated file. The Worker
-serves those files only after the Access check.
+`npm run build` first bundles the Vue dashboard into `dist/` and embeds it in one generated file, then builds
+the Worker. The Worker serves those files only after the Access check. The settings are in
+[`cloudflare.config.ts`](./cloudflare.config.ts), for Cloudflare's command line tool
+[`cf`](https://developers.cloudflare.com/cf/).
 
-The optional browser tests need Playwright, which `npm ci` does not install. With the made-up traffic
-loaded, start the app in one shell, and run the tests in a second one:
+The optional browser tests need Playwright, which `npm ci` does not install. Start the app in one shell, and
+run the rest in a second one:
 
 ```bash
-npm run dev -- --local --ip 127.0.0.1 --port 8896
+npm run dev -- --host 127.0.0.1 --port 8896
 
+npm run db:seed:local -- 8896
 npm install --no-save playwright && npx playwright install chromium
 npx playwright test --config scripts/playwright.config.mjs
 ```
