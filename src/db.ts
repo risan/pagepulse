@@ -1,3 +1,4 @@
+import schema from '../schema.sql';
 import { DAY_MS, type ReportDates } from './report-dates';
 import type {
   Breakdown,
@@ -30,6 +31,26 @@ import {
 } from './utils';
 
 const SITE_COLUMNS = 'id, name, domain, created_at, popular';
+
+/**
+ * Creates the tables of a new install. A database that already holds a table is left alone: it belongs to
+ * something else, or it is damaged. Every statement skips what exists, so two requests at the same time
+ * do no harm.
+ */
+export async function createTablesIfNew(db: D1Database): Promise<void> {
+  const used = await db
+    .prepare("SELECT 1 FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' LIMIT 1")
+    .first();
+  if (used) {
+    return;
+  }
+
+  const statements = schema
+    .replace(/^\s*--.*$/gm, '')
+    .split(';')
+    .filter((statement) => statement.trim() !== '');
+  await db.batch(statements.map((statement) => db.prepare(statement)));
+}
 
 export async function getRegisteredSites(db: D1Database): Promise<Site[]> {
   const { results } = await db

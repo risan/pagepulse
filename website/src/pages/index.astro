@@ -9,7 +9,7 @@ import Field from '../components/Field.astro';
 import Reader from '../components/Reader.astro';
 import Page from '../layouts/Page.astro';
 import { alert, hours, week, weekly } from '../lib/demo';
-import { REPO } from '../lib/site';
+import { DEPLOY, REPO } from '../lib/site';
 
 const title = 'Pagepulse: free, cookieless web analytics on Cloudflare';
 const description =
@@ -69,15 +69,6 @@ const everything = [
     ],
   },
 ];
-
-const create = `git clone https://github.com/risan/pagepulse.git
-cd pagepulse
-npm ci
-npx wrangler login
-npx wrangler d1 create cf-analytics`;
-
-const deploy = `npm run db:init:remote
-npm run deploy`;
 
 const tag = `<script
   defer
@@ -260,27 +251,23 @@ const data = {
     <div class="wrap">
       <div class="head">
         <h2>Set it up in four steps</h2>
-        <p>You need Node.js, Git, and a free Cloudflare account with a domain. <a href="/docs/">The full guide</a> explains every step.</p>
+        <p>You need a free Cloudflare account with a domain. The button also needs a GitHub or GitLab account. <a href="/docs/">The full guide</a> explains every step.</p>
       </div>
       <ol class="steps">
         <li>
-          <h3>Create the database</h3>
-          <p>Get the code, sign in to Cloudflare, and create a database.</p>
-          <div class="codes"><Code code={create} lang="bash" theme="github-light-high-contrast" /></div>
+          <h3>Deploy it</h3>
+          <p>Cloudflare copies the code to your GitHub or GitLab account, creates the database, and puts Pagepulse online.</p>
+          <p class="actions"><a class="button" href={DEPLOY}>Deploy to Cloudflare</a> <a class="button plain" href="/docs/setup/#deploy-from-your-own-computer">Use your own computer</a></p>
         </li>
         <li>
-          <h3>Deploy</h3>
-          <p>
-            In <code>wrangler.jsonc</code>, put the printed <code>database_id</code> under <code>d1_databases</code>, and replace
-            the <code>previews</code> block with <code>"previews": {'{}'}</code>. Then run:
-          </p>
-          <div class="codes"><Code code={deploy} lang="bash" theme="github-light-high-contrast" /></div>
+          <h3>Give it an address</h3>
+          <p>In Cloudflare, add an address on your domain to the new Worker, such as <code>stats.example.com</code>.</p>
         </li>
         <li>
-          <h3>Give it an address and a login</h3>
+          <h3>Put a login in front</h3>
           <p>
-            In Cloudflare, give Pagepulse an address, such as <code>stats.example.com</code>. Then put a Cloudflare Access login on
-            the path <code>dashboard</code> only, and allow only your email address. This login is free for up to 50 people.
+            Protect the path <code>dashboard</code> with Cloudflare Access, and allow only your email address. This login is free for
+            up to 50 people.
           </p>
           <p class="lock"><LockKeyholeIcon size={18} fill="var(--sky-2)" aria-hidden="true" /> <span>stats.example.com/dashboard</span> <small>Only you can open it</small></p>
         </li>

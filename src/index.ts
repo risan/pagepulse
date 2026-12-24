@@ -41,6 +41,7 @@ import {
   getSiteActivity,
   getDailySalt,
   getPageStats,
+  createTablesIfNew,
   getRegisteredSites,
   insertSite,
   recordEngagement,
@@ -524,6 +525,17 @@ async function readAdminBody(request: Request, url: URL): Promise<Record<string,
   return parsed.body;
 }
 
+/** The dashboard asks for the sites first, so this is where a new install gets its tables. */
+async function listSites(db: D1Database): Promise<Site[]> {
+  try {
+    return await getRegisteredSites(db);
+  } catch {
+    // Any other problem is still there on the second try.
+    await createTablesIfNew(db);
+    return await getRegisteredSites(db);
+  }
+}
+
 async function handleAddSite(request: Request, env: Env, url: URL): Promise<Response> {
   const body = await readAdminBody(request, url);
   if (body instanceof Response) {
@@ -927,7 +939,7 @@ async function routeAdmin(
   }
 
   if (method === 'GET' && pathname === '/dashboard/api/sites') {
-    return adminJson({ sites: await getRegisteredSites(env.DB) });
+    return adminJson({ sites: await listSites(env.DB) });
   }
 
   if (method === 'POST' && pathname === '/dashboard/api/sites') {

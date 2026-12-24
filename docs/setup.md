@@ -1,7 +1,7 @@
 # Setup
 
 The [README](../README.md#set-it-up) has the steps for a new install. This guide covers the rest: emails,
-automatic deploys, and every setting.
+other ways to deploy, and every setting.
 
 ## Emails
 
@@ -16,7 +16,8 @@ Pagepulse can send two kinds of email to one address:
 Sending to your own verified address is free on every Workers plan. Nothing is sent until you finish
 these steps:
 
-1. In `wrangler.jsonc`, change the three values under `vars`, then run `npm run deploy`:
+1. In `wrangler.jsonc`, change the three values under `vars`. If you used the deploy button, change the file in
+   your copy on GitHub or GitLab, and Cloudflare deploys it. On your own computer, run `npm run deploy`.
    - `REPORT_FROM`: the sender, on a domain in your Cloudflare account, such as `pagepulse@example.com`.
    - `REPORT_TIME_ZONE`: your time zone, such as `Europe/Berlin`.
    - `DASHBOARD_URL`: the address of your dashboard, such as `https://stats.example.com`.
@@ -26,35 +27,66 @@ these steps:
 3. Add your own address as a
    [destination address](https://developers.cloudflare.com/email-service/configuration/destination-addresses/)
    and open the link that Cloudflare sends you.
-4. Store your address as a secret, so that it stays out of the code:
-
-   ```bash
-   npx wrangler secret put REPORT_EMAIL
-   ```
+4. Store your address as a secret, so that it stays out of the code. In **Workers & Pages** → `pagepulse` →
+   **Settings** → **Variables and Secrets**, add a **Secret** with the name `REPORT_EMAIL`.
 
 The Worker checks once an hour. If you have a site, the latest report that was not sent yet arrives with the next check. When
 an email cannot be sent, the next check tries again, and the Worker's logs show why. A traffic email is
-dropped when the traffic is back to normal by then. To stop all emails, run
-`npx wrangler secret delete REPORT_EMAIL`.
+dropped when the traffic is back to normal by then. To stop all emails, delete
+the secret `REPORT_EMAIL`.
 
 ### When is a day a spike?
 
 The usual day is the median of the 28 days before, or of the days since the first view when the site is
 younger. Days without views count as 0. A site needs 14 days of history first.
 
+## Deploy from your own computer
+
+You need [Node.js](https://nodejs.org) 24 and Git.
+
+1. Get the code, and sign in to Cloudflare:
+
+   ```bash
+   git clone https://github.com/risan/pagepulse.git
+   cd pagepulse
+   npm ci
+   npx wrangler login
+   ```
+
+   The last command opens your browser. Choose the Cloudflare account that has your domain.
+
+2. Open `wrangler.jsonc`. Under the first `d1_databases`, delete the line with `database_id`. It is the author's
+   database.
+3. Does your account already have a Worker with the name `pagepulse`, or a database with the name `cf-analytics`?
+   Then change `name` or `database_name` in the same file. Otherwise the next step uses the existing one.
+4. Deploy. The command creates your own database, and writes its ID into `wrangler.jsonc`. In a new account it
+   also asks for a `workers.dev` name: say yes and choose one.
+
+   ```bash
+   npm run deploy
+   ```
+
+Then continue with [your domain](../README.md#2-add-your-domain).
+
 ## Automatic deploys
 
-Instead of `npm run deploy`, Cloudflare can deploy each push to your repository:
+With the **Deploy to Cloudflare** button, Cloudflare deploys each push to your copy of the code. To get the
+same after a deploy from your own computer:
 
 1. Push the code, with your own `wrangler.jsonc`, to a repository of yours.
 2. In the Cloudflare dashboard, open **Workers & Pages** → `pagepulse` → **Settings** → **Builds** and
    connect the repository.
 
+In both cases, open **Settings** → **Builds** → **Branch control** and turn off **Enable Preview Builds**. The
+`previews` part of `wrangler.jsonc` points to the author's test database, so previews of other branches do not
+work for you. If you want them, create a second database, put its ID under `previews`, and keep the command
+`npx wrangler preview`.
+
 When a new version changes the database, [run its migration](./upgrading.md) before you push.
 
 ## Settings
 
-Add these with `npx wrangler secret put <name>`, or in the dashboard with the type **Secret**. A deploy
+Add these as a **Secret** in the Cloudflare dashboard, or with `npx wrangler secret put <name>`. A deploy
 removes plain-text variables that are not in `wrangler.jsonc`.
 
 | Name | What it does |

@@ -1,11 +1,14 @@
 # Upgrading
 
+You need [Node.js](https://nodejs.org) 24 and Git on your computer. If you used the deploy button, first clone
+your copy from GitHub or GitLab, and run `npx wrangler login` in its folder.
+
 1. Get the new code, and keep your own values in `wrangler.jsonc`: the Worker's `name`, the `database_id`,
    `previews`, and `vars`.
 2. Run `npm ci`.
 3. Change the database, if the new version needs it. Do this **before** you deploy, and before you push if
    Cloudflare deploys your pushes.
-4. Run `npm run deploy`.
+4. Push the change if Cloudflare deploys your pushes. Otherwise run `npm run deploy`.
 
 ## Change the database
 
@@ -21,17 +24,17 @@ Run the files that your database does not have yet, in this order:
 See which columns, indexes, and tables you have. An empty answer means that a table does not exist:
 
 ```bash
-npx wrangler d1 execute cf-analytics --remote --command "PRAGMA table_info(events)"
-npx wrangler d1 execute cf-analytics --remote --command "PRAGMA index_list(events)"
-npx wrangler d1 execute cf-analytics --remote --command "PRAGMA table_info(salts)"
-npx wrangler d1 execute cf-analytics --remote --command "PRAGMA table_info(sites)"
-npx wrangler d1 execute cf-analytics --remote --command "PRAGMA table_info(notifications)"
+npx wrangler d1 execute DB --remote --command "PRAGMA table_info(events)"
+npx wrangler d1 execute DB --remote --command "PRAGMA index_list(events)"
+npx wrangler d1 execute DB --remote --command "PRAGMA table_info(salts)"
+npx wrangler d1 execute DB --remote --command "PRAGMA table_info(sites)"
+npx wrangler d1 execute DB --remote --command "PRAGMA table_info(notifications)"
 ```
 
 Run each missing file **once**:
 
 ```bash
-npx wrangler d1 execute cf-analytics --remote --file=migrations/0005_notifications.sql
+npx wrangler d1 execute DB --remote --file=migrations/0005_notifications.sql
 ```
 
 If a run fails with "duplicate column name", a part of that file is already there. Run the lines for the

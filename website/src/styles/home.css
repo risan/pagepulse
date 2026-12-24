@@ -1248,6 +1248,10 @@ body:has(.hero) .top {
   margin-top: 0.25rem;
 }
 
+.steps .actions {
+  margin-top: 0.75rem;
+}
+
 .steps .lock {
   display: flex;
   flex-wrap: wrap;

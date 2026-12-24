@@ -378,7 +378,7 @@ mkdirSync(OUT_DIR, { recursive: true });
 writeFileSync(OUT_FILE, statements.join('\n') + '\n');
 console.log(`Wrote ${rows.length} events to ${OUT_FILE}`);
 
-execFileSync('npx', ['wrangler', 'd1', 'execute', 'cf-analytics', '--local', `--file=${OUT_FILE}`], {
+execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', `--file=${OUT_FILE}`], {
   stdio: ['ignore', 'ignore', 'inherit'],
 });
 console.log('Loaded into the local D1 database.');
