@@ -1,5 +1,5 @@
 -- cf-analytics v1 -> v2 upgrade.
--- Run ONCE in the D1 Console (or `wrangler d1 execute`) BEFORE deploying v2.
+-- Run ONCE in the D1 Console (or with `cf d1 query`) BEFORE deploying v2.
 -- ALTER TABLE ... ADD COLUMN is not idempotent: a second run fails with "duplicate column name".
 -- Old rows keep value = 1 and have no visitor_hash: like totals before the upgrade stay
 -- as event counts, and visitor numbers start from the upgrade day.

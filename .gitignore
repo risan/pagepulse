@@ -1,11 +1,12 @@
 node_modules
 .wrangler
+.cloudflare
 /wrangler.backups.json
 *.sql.gz
 /backup.sql
 dist
 /generated/dashboard-assets.generated.ts
-.env
-.dev.vars
+.env*
+.dev.vars*
 .DS_Store
 .astro

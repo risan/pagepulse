@@ -1,17 +1,15 @@
 // Fills the LOCAL dev database with made-up but realistic traffic, so the dashboard can be
 // designed and checked with real-looking numbers. It never touches a remote database.
 //
-//   npm run db:seed:local
+//   npm run db:seed:local            while `npm run dev` runs
+//   npm run db:seed:local -- 8896    when it runs on another port
 //
-// The data is random but repeatable (fixed seed). It writes .wrangler/seed/seed.sql, then runs it
-// with `wrangler d1 execute --local`.
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+// The data is random but repeatable (fixed seed).
+import { readFileSync } from 'node:fs';
 
 const SITE = 'example.com';
 const DAYS = 400;
-const OUT_DIR = '.wrangler/seed';
-const OUT_FILE = `${OUT_DIR}/seed.sql`;
+const PORT = Number(process.argv[2] ?? 5173);
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 let seed = 20261220;
@@ -350,6 +348,7 @@ for (let daysAgo = DAYS - 1; daysAgo >= 0; daysAgo--) {
 rows.sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
 
 const statements = [
+  readFileSync('schema.sql', 'utf8'),
   'DELETE FROM events;',
   'DELETE FROM page_stats;',
   'DELETE FROM sites;',
@@ -380,11 +379,31 @@ for (const [slug, total] of pageTotals) {
   );
 }
 
-mkdirSync(OUT_DIR, { recursive: true });
-writeFileSync(OUT_FILE, statements.join('\n') + '\n');
-console.log(`Wrote ${rows.length} events to ${OUT_FILE}`);
+// The local database explorer of `cf dev`. A deployed Worker does not have it.
+const databases = `http://localhost:${PORT}/cdn-cgi/local/explorer/api/d1/database`;
 
-execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', `--file=${OUT_FILE}`], {
-  stdio: ['ignore', 'ignore', 'inherit'],
+async function explorer(url, options) {
+  const response = await fetch(url, options);
+  const body = await response.json();
+  if (!body.success) {
+    throw new Error(`The local database answered ${response.status}: ${JSON.stringify(body.errors)}`);
+  }
+
+  return body.result;
+}
+
+const list = await explorer(databases, { signal: AbortSignal.timeout(5000) }).catch((cause) => {
+  throw new Error(`Start the app with "npm run dev" first. Nothing usable answers on port ${PORT}.`, { cause });
 });
-console.log('Loaded into the local D1 database.');
+// The local ID of the binding DB of the Worker `pagepulse`: another project can run on this port.
+const uuid = 'DB-pagepulse';
+if (!list.some((database) => database.uuid === uuid)) {
+  throw new Error(`Port ${PORT} belongs to another project. Nothing was changed.`);
+}
+
+await explorer(`${databases}/${encodeURIComponent(uuid)}/raw`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ batch: statements.map((sql) => ({ sql })) }),
+});
+console.log(`Loaded ${rows.length} events into the local database.`);

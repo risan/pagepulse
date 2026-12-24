@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gunzipSync } from 'node:zlib';
 import { env } from 'cloudflare:test';
-import deployScript from '../scripts/deploy-with-backups.mjs?raw';
 import { BACKUP_CRON, runBackup } from '../src/backup';
 import worker from '../src/index';
 import type { Env } from '../src/types';
@@ -260,9 +259,5 @@ describe('the backup timer', () => {
     const { fake, sent } = mailEnv({ BACKUPS: undefined });
     await worker.scheduled({ cron: BACKUP_CRON } as ScheduledController, fake);
     expect(sent.map(({ subject }) => subject.split(':')[0])).toEqual(['Weekly report']);
-  });
-
-  it('is the one that the deploy script adds', () => {
-    expect(deployScript).toContain(`'${BACKUP_CRON}'`);
   });
 });

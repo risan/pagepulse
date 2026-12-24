@@ -2,9 +2,9 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { extname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { build } from 'vite';
+import { build, loadEnv } from 'vite';
 import cities from 'all-the-cities';
-import { publishMaps } from '../web/vendor/ooops/upload-maps.mjs';
+import { buildRelease, publishMaps } from '../web/vendor/ooops/upload-maps.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const distDirectory = join(root, 'dist');
@@ -26,9 +26,6 @@ const contentTypes = new Map([
   ['.woff2', 'font/woff2'],
 ]);
 
-// The dashboard may send its errors to this address. Empty when error reports are off.
-const errorOrigin = process.env.VITE_OOOPS_ENDPOINT ? new URL(process.env.VITE_OOOPS_ENDPOINT).origin : '';
-
 async function collectFiles(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
   const files = [];
@@ -48,6 +45,10 @@ async function collectFiles(directory) {
 
 // Before the files are collected, because source maps are not public.
 await publishMaps(distDirectory, { prefix: '/dashboard/' });
+
+// The dashboard may send its errors to this address. Empty when error reports are off, as in web/errors.ts.
+const { VITE_OOOPS_ENDPOINT: endpoint, VITE_OOOPS_KEY: key } = loadEnv('production', join(root, 'web'), 'VITE_');
+const errorOrigin = endpoint && key && buildRelease() ? new URL(endpoint).origin : '';
 
 // Keep the embedded Worker small. Reports only identify a city by country and
 // name, so prefer the most populous match when multiple cities share a name.

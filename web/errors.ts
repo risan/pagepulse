@@ -1,16 +1,17 @@
 import { captureException, init, type Client } from './vendor/ooops/index.js';
 
-// Off unless the build has both variables, so a copy of Pagepulse reports to nobody (see docs/setup.md).
+// Off unless the build has both variables, so a copy of Pagepulse reports to nobody (see docs/setup.md). Only a build
+// in Cloudflare has a release, so a build on somebody's own computer never reports.
 export function startErrorReports(
-  endpoint: string | undefined = import.meta.env.VITE_OOOPS_ENDPOINT,
-  key: string | undefined = import.meta.env.VITE_OOOPS_KEY,
-  release?: string,
+  endpoint: string | undefined,
+  key: string | undefined,
+  release: string | undefined,
 ): Client | null {
-  if (!endpoint || !key) {
+  if (!endpoint || !key || !release) {
     return null;
   }
 
-  return init({ endpoint, key, release, environment: 'production' });
+  return init({ endpoint, key, release, environment: 'production', redact: true });
 }
 
 export function reportError(error: unknown): void {

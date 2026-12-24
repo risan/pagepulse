@@ -1,1 +1,3 @@
 src/fonts.generated.ts -diff linguist-generated
+# A test compares these files with their hashes.
+web/vendor/ooops/** -text

@@ -17,7 +17,7 @@ Pagepulse can send these emails to one address:
 Sending to your own verified address is free on every Workers plan. Nothing is sent until you finish
 these steps:
 
-1. In `wrangler.jsonc`, change the three values under `vars`. If you used the deploy button, change the file in
+1. In `cloudflare.config.ts`, change the three values below. If you used the deploy button, change the file in
    your copy on GitHub or GitLab, and Cloudflare deploys it. On your own computer, run `npm run deploy`, or
    `npm run deploy:backups` if you use backups.
    - `REPORT_FROM`: the sender, on a domain in your Cloudflare account, such as `pagepulse@example.com`.
@@ -52,34 +52,49 @@ You need [Node.js](https://nodejs.org) 24 and Git.
    git clone https://github.com/risan/pagepulse.git
    cd pagepulse
    npm ci
-   npx wrangler login
+   npx cf auth login
    ```
 
    The last command opens your browser. Choose the Cloudflare account that has your domain.
 
-2. Open `wrangler.jsonc`. Under the first `d1_databases`, delete the line with `database_id`. It is the author's
-   database.
-3. Does your account already have a Worker with the name `pagepulse`, or a database with the name `cf-analytics`?
-   Then change `name` or `database_name` in the same file. Otherwise the next step uses the existing one.
-4. Deploy. The command creates your own database, and writes its ID into `wrangler.jsonc`. In a new account it
-   also asks for a `workers.dev` name: say yes and choose one.
+2. Does your account already have a Worker with the name `pagepulse`? Then change `name` in
+   `cloudflare.config.ts`. Otherwise the next step replaces that Worker.
+3. Deploy. The first deploy creates your database, named `pagepulse-db` after your Worker. Later deploys keep
+   using it.
 
    ```bash
    npm run deploy
    ```
 
+4. [Fix the ID of your database](#fix-the-database-id).
+
 Then continue with [your domain](../README.md#2-add-your-domain).
+
+## Fix the database ID
+
+A deploy asks Cloudflare which database the Worker uses. If Cloudflare does not answer at that moment, the deploy can
+connect a new, empty database. Your data is then still in the old one. To rule this out, set the ID once after the
+first deploy:
+
+1. In the Cloudflare dashboard, open **Workers & Pages** → `pagepulse` → **Bindings**, and open the database behind
+   `DB`. Copy its ID.
+2. Does Cloudflare deploy your pushes? Then open **Settings** → **Builds** → **Build variables and secrets**, and add
+   a variable with the name `DATABASE_ID` and the ID as its value.
+3. Do you deploy from your own computer? Then put the ID into `cloudflare.config.ts`: change
+   `process.env.DATABASE_ID` to `'the-id'`.
 
 ## Error reports
 
 Off by default. The dashboard can send its own errors to [Ooops!](https://github.com/risan/ooops), an error
-tracker that you host yourself. The tracking script on your websites never does this.
+tracker that you host yourself. The tracking script on your websites never does this. Quoted text,
+links, email addresses and numbers are removed from error messages.
 
 1. In your copy of Pagepulse, replace the files in `web/vendor/ooops`. They belong to one tracker. Empty the
    folder, then run `npm run export:app -- <Pagepulse folder>/web/vendor/ooops` in your Ooops! folder.
 2. Set two variables for the build: `VITE_OOOPS_ENDPOINT`, such as `https://errors.example.com/api/ingest`, and
    `VITE_OOOPS_KEY`, the public key of the project. The build adds the address to the Content Security Policy
-   of the dashboard.
+   of the dashboard. Set them only for production builds. Only a build in Cloudflare sends errors, never one
+   from your own computer.
 3. For readable stack traces, also set the build secret `OOOPS_UPLOAD_TOKEN`, only for production builds. A
    build of `main` in Cloudflare then uploads the source maps. Every build deletes them.
 
@@ -88,14 +103,14 @@ tracker that you host yourself. The tracking script on your websites never does 
 With the **Deploy to Cloudflare** button, Cloudflare deploys each push to your copy of the code. To get the
 same after a deploy from your own computer:
 
-1. Push the code, with your own `wrangler.jsonc`, to a repository of yours.
+1. Push the code, with your own `cloudflare.config.ts`, to a repository of yours.
 2. In the Cloudflare dashboard, open **Workers & Pages** → `pagepulse` → **Settings** → **Builds** and
-   connect the repository.
+   connect the repository. Leave the build command empty, and enter `npm run deploy` as the deploy command.
 
 In both cases, open **Settings** → **Builds** → **Branch control** and turn off **Enable Preview Builds**. The
-`previews` part of `wrangler.jsonc` points to the author's test database, so previews of other branches do not
-work for you. If you want them, create a second database, put its ID under `previews`, and keep the command
-`npx wrangler preview`.
+`isPreview` part of `cloudflare.config.ts` points to the author's test database, so previews of other branches do
+not work for you. If you want them, create a second database, put its name and ID there, set
+`previewUrls` to `true`, and use the command `npx cf previews deploy`.
 
 When a new version changes the database, [run its migration](./upgrading.md) before you push.
 
@@ -132,11 +147,20 @@ A backup goes into a new, empty database. Your current database does not change.
 2. Create a database with a name that you never used before:
 
    ```bash
-   npx wrangler d1 create pagepulse-restored-1
+   npx cf d1 create --name pagepulse-restored-1
    ```
 
-   If it says that the name exists, stop and choose another one. If it offers to change `wrangler.jsonc`, say no.
-3. Fill the new database, and count its page views:
+   If it says that the name exists, stop and choose another one. The answer holds the new database's `uuid`: this
+   is its ID.
+3. Fill the new database, and count its page views. `cf` cannot load a large file yet, so this step uses
+   Cloudflare's older tool, Wrangler. It has its own login:
+
+   ```bash
+   npx wrangler login
+   npx wrangler d1 info pagepulse-restored-1
+   ```
+
+   The second command must show the ID from step 2. If not, you are signed in to another account: stop here.
 
    ```bash
    npx wrangler d1 execute pagepulse-restored-1 --remote --file ../2026-12-24.sql
@@ -144,16 +168,18 @@ A backup goes into a new, empty database. Your current database does not change.
    ```
 
 4. If the file is older than your last update of Pagepulse, run the
-   [database changes](./upgrading.md) since then with the new name in place of `DB`.
-5. In `wrangler.jsonc`, put the new name and ID under the first `d1_databases`. Then deploy with
-   `npm run deploy:backups`.
+   [database changes](./upgrading.md) since then with the new ID.
+5. [Set the new ID](#fix-the-database-id) in place of the old one. Then deploy with `npm run deploy:backups`, or start
+   a new build in Cloudflare.
 
-Keep the old database until the dashboard shows what you expect. To go back, put its name and ID in again.
+Keep the old database until the dashboard shows what you expect. To go back, set the old ID again. `npx cf d1 list`
+shows the IDs of all databases.
 
 ## Settings
 
-Add these as a **Secret** in the Cloudflare dashboard, or with `npx wrangler secret put <name>`. A deploy
-removes plain-text variables that are not in `wrangler.jsonc`.
+Add these as a **Secret** in the Cloudflare dashboard, or with
+`npx cf workers secrets update <name> --worker pagepulse`. A deploy removes plain-text variables that are not in
+`cloudflare.config.ts`.
 
 | Name | What it does |
 | :--- | :--- |
@@ -161,7 +187,7 @@ removes plain-text variables that are not in `wrangler.jsonc`.
 | `REPORT_EMAIL` | The address that receives the emails. Without it, no email is sent. |
 | `DEFAULT_SITE` | Only for the old `/api/views`, `/api/likes`, and `/api/stats` routes, when a request names no site. The default is `risanb.com`. |
 
-`wrangler.jsonc` holds everything else the Worker needs: the database, the hourly timer for the emails,
+`cloudflare.config.ts` holds everything else the Worker needs: the database, the hourly timer for the emails,
 and the [request limits](./api.md#limits). Logs keep errors only. Request
 logs are off on purpose, because they would store IP addresses.
 
@@ -170,8 +196,8 @@ logs are off on purpose, because they would store IP addresses.
 Do not turn on **Enable Cloudflare Access** for the whole Worker. It puts `/script.js` and `/api` behind
 the login, and counting stops. Use an application for the path `dashboard`, as in the README.
 
-The Worker also has a `*.workers.dev` address. If you do not use it, add `"workers_dev": false` and
-`"preview_urls": false` to `wrangler.jsonc`.
+Cloudflare can also give the Worker a `*.workers.dev` address. It is off, because the login page needs your own
+domain. To switch it on, change `workersDev` in `cloudflare.config.ts` to `true`.
 
 ## Manage sites
 

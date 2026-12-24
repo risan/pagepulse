@@ -4,7 +4,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   plugins: [
     cloudflareTest({
-      wrangler: { configPath: './wrangler.jsonc' },
+      config: true,
+      remoteBindings: false,
       miniflare: { r2Buckets: ['BACKUPS'] },
     }),
   ],
