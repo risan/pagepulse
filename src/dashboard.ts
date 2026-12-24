@@ -1,4 +1,4 @@
-import { dashboardAssets } from '../generated/dashboard-assets.generated';
+import { ERROR_ORIGIN, dashboardAssets } from '../generated/dashboard-assets.generated';
 
 const DASHBOARD_PREFIX = '/dashboard';
 
@@ -8,7 +8,7 @@ const HTML_CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
   "font-src 'self' data:",
-  "connect-src 'self'",
+  `connect-src 'self' ${ERROR_ORIGIN}`.trim(),
   "base-uri 'none'",
   "form-action 'self'",
   "frame-ancestors 'none'",

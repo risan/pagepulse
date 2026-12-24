@@ -83,6 +83,22 @@ first deploy:
 3. Do you deploy from your own computer? Then put the ID into `cloudflare.config.ts`: change
    `process.env.DATABASE_ID` to `'the-id'`.
 
+## Error reports
+
+Off by default. The dashboard can send its own errors to [Ooops!](https://github.com/risan/ooops), an error
+tracker that you host yourself. The tracking script on your websites never does this. Quoted text,
+links, email addresses and numbers are removed from error messages. A name without quotes is not recognised, so
+it can be in a report.
+
+1. In your copy of Pagepulse, replace the files in `web/vendor/ooops`. They belong to one tracker. Empty the
+   folder, then run `npm run export:app -- <Pagepulse folder>/web/vendor/ooops` in your Ooops! folder.
+2. Set two variables for the build: `VITE_OOOPS_ENDPOINT`, such as `https://errors.example.com/api/ingest`, and
+   `VITE_OOOPS_KEY`, the public key of the project. The build adds the address to the Content Security Policy
+   of the dashboard. Set them only for production builds. Only a build in Cloudflare sends errors, never one
+   from your own computer.
+3. For readable stack traces, also set the build secret `OOOPS_UPLOAD_TOKEN`, only for production builds. A
+   build of `main` in Cloudflare then uploads the source maps. Every build deletes them.
+
 ## Automatic deploys
 
 With the **Deploy to Cloudflare** button, Cloudflare deploys each push to your copy of the code. To get the

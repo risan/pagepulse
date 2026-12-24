@@ -1,4 +1,5 @@
 {
+  "ignorePatterns": ["web/vendor/**"],
   "plugins": ["vue"],
   "rules": {
     "no-debugger": "error"
