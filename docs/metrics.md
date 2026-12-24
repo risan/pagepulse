@@ -13,7 +13,8 @@ For each page view, Pagepulse stores:
 
 It has no field for the IP address or the full browser name (user agent), and it sets no cookies. The data is
 in your own database, for as long as you want. Some of it is also used in other places: reports are cached at Cloudflare for up
-to 10 minutes, the optional emails hold the top pages and sources, and the dashboard keeps your notes, saved
+to 10 minutes, the optional emails hold the top pages and sources, the optional
+[backups](./setup.md#backups) hold copies of the last 3 months, and the dashboard keeps your notes, saved
 filters, and recently opened pages in your browser. Anyone can ask for the views and likes of a page ID that they know.
 
 **Keep personal data out of your addresses.** Pagepulse removes the part after `?`, but stores the path, the
@@ -22,7 +23,7 @@ public list of popular pages if you switch it on.
 
 **The visitor hash** is made from a random daily value, the site, the IP address, and the user agent. The
 random value changes every day at midnight UTC. The old one is deleted when the first visit of the new day
-arrives. From then on, hashes cannot be calculated again, and the same person has a different hash each day.
+arrives. No backup holds these values. From then on, hashes cannot be calculated again, and the same person has a different hash each day.
 
 This page explains the technology. Whether you need consent or a privacy notice depends on your country,
 so check your own rules.

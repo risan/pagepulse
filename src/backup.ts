@@ -1,0 +1,212 @@
+import { sendBackupAlert } from './emails';
+import { DAY_MS } from './report-dates';
+import type { Env } from './types';
+
+export const BACKUP_CRON = '*/5 * * * *';
+
+const KEEP_DAILY = 14;
+const KEEP_MONTHLY = 3;
+const LATE_MS = 2 * DAY_MS;
+// A free Worker has 10 ms of computing time in one run, and this many rows take about 4 ms.
+const PART_ROWS = 1500;
+const DAILY_KEY = /^daily\/\d{4}-\d{2}-\d{2}\.sql\.gz$/;
+const MONTHLY_KEY = /^monthly\/\d{4}-\d{2}\.sql\.gz$/;
+const PARTS = 'parts/';
+const REQUIRED_TABLES = ['events', 'page_stats', 'sites'];
+// A saved salt could turn a visitor hash back into a person, so the backup has the table without its rows.
+const TABLE_WITHOUT_ROWS = 'salts';
+
+interface SchemaObject {
+  name: string;
+  sql: string;
+  /** A JSON list; empty for an index. */
+  columns: string;
+}
+
+/** What a part saved last. The next run goes on from here. */
+interface Position {
+  schema: string;
+  table: string;
+  row: number;
+  done: boolean;
+}
+
+interface Row {
+  position: number;
+  id: number;
+  line: string;
+}
+
+const quoteName = (name: string) => `"${name.replaceAll('"', '""')}"`;
+const sqlLines = (objects: SchemaObject[]) => objects.map(({ sql }) => `${sql};\n`).join('');
+
+async function readSchema(db: D1Database) {
+  const { results: objects } = await db
+    .prepare(
+      `SELECT name, sql, (SELECT json_group_array(name) FROM pragma_table_info(schema.name) WHERE schema.type = 'table') AS columns
+      FROM sqlite_master AS schema
+      WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' ORDER BY name`,
+    )
+    .all<SchemaObject>();
+  const tables = objects.filter(({ columns }) => columns !== '[]');
+  const missing = REQUIRED_TABLES.filter((name) => !tables.some((table) => table.name === name));
+  if (missing.length > 0) {
+    throw new Error(`the database has no table ${missing.join(', ')}`);
+  }
+
+  const indexes = objects.filter((object) => !tables.includes(object));
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sqlLines(objects)));
+  return { tables, indexes, id: [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, '0')).join('') };
+}
+
+/** One query for all tables, so rows that belong together are from the same moment in a small database. */
+async function readRows(db: D1Database, tables: SchemaObject[], last: Position | null): Promise<Row[]> {
+  const position = last ? tables.findIndex(({ name }) => name === last.table) : 0;
+  const selects = tables.slice(position).flatMap(({ name, columns }, index) => {
+    if (name.toLowerCase() === TABLE_WITHOUT_ROWS) {
+      return [];
+    }
+
+    const values = (JSON.parse(columns) as string[]).map((column) => `quote(${quoteName(column)})`).join(` || ',' || `);
+    const after = last && index === 0 ? `WHERE rowid > ${last.row}` : '';
+    return `SELECT * FROM (SELECT ${position + index} AS position, rowid AS id,
+      ${`'INSERT INTO ${quoteName(name)} VALUES('`} || ${values} || ');' AS line
+      FROM ${quoteName(name)} ${after} ORDER BY rowid LIMIT ${PART_ROWS})`;
+  });
+  const { results } = await db
+    .prepare(`${selects.join(' UNION ALL ')} ORDER BY position, id LIMIT ${PART_ROWS}`)
+    .all<Row>();
+  return results;
+}
+
+async function compress(text: string): Promise<ArrayBuffer> {
+  return new Response(new Response(text).body!.pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+}
+
+async function listKeys(bucket: R2Bucket, prefix: string): Promise<{ key: string; size: number }[]> {
+  return (await bucket.list({ prefix })).objects;
+}
+
+/** Joined gzip files are one valid gzip file, so the Worker does not have to open the parts. */
+async function join(bucket: R2Bucket, parts: { key: string; size: number }[], target: string): Promise<void> {
+  const { readable, writable } = new FixedLengthStream(parts.reduce((sum, { size }) => sum + size, 0));
+  const write = async () => {
+    try {
+      for (const { key } of parts) {
+        const part = await bucket.get(key);
+        if (!part) {
+          throw new Error('a part of the backup is missing');
+        }
+
+        await part.body.pipeTo(writable, { preventClose: true });
+      }
+
+      await writable.close();
+    } catch (error) {
+      await writable.abort(error).catch(() => {});
+      throw error;
+    }
+  };
+  await Promise.all([bucket.put(target, readable, { httpMetadata: { contentType: 'application/gzip' } }), write()]);
+}
+
+async function deleteOld(bucket: R2Bucket, prefix: string, pattern: RegExp, keep: number): Promise<void> {
+  const keys = (await listKeys(bucket, prefix)).map(({ key }) => key).filter((key) => pattern.test(key));
+  if (keys.length > keep) {
+    await bucket.delete(keys.slice(0, -keep));
+  }
+}
+
+/** One small step: save the next part, or join the parts when all are there. True when today's backup is ready. */
+async function nextStep(db: D1Database, bucket: R2Bucket, today: string): Promise<boolean> {
+  const dailyKey = `daily/${today}.sql.gz`;
+  if (await bucket.head(dailyKey)) {
+    return true;
+  }
+
+  const found = await listKeys(bucket, PARTS);
+  const parts = found.filter(({ key }) => key.startsWith(`${PARTS}${today}/`));
+  const lastPart = parts.length > 0 ? await bucket.head(parts[parts.length - 1].key) : null;
+  const last = lastPart ? (JSON.parse(lastPart.customMetadata!.position) as Position) : null;
+  if (last?.done) {
+    const monthlyKey = `monthly/${today.slice(0, 7)}.sql.gz`;
+    if (!(await bucket.head(monthlyKey))) {
+      await join(bucket, parts, monthlyKey);
+    }
+
+    await join(bucket, parts, dailyKey);
+    await deleteOld(bucket, 'daily/', DAILY_KEY, KEEP_DAILY);
+    await deleteOld(bucket, 'monthly/', MONTHLY_KEY, KEEP_MONTHLY);
+    await bucket.delete(found.map(({ key }) => key));
+    return true;
+  }
+
+  const schema = await readSchema(db);
+  if (last && last.schema !== schema.id) {
+    // An update changed the tables in between. The next run starts again.
+    await bucket.delete(parts.map(({ key }) => key));
+    return false;
+  }
+
+  const rows = await readRows(db, schema.tables, last);
+  const done = rows.length < PART_ROWS;
+  const end = rows.at(-1);
+  const position: Position = {
+    schema: schema.id,
+    table: end ? schema.tables[end.position].name : (last?.table ?? schema.tables[0].name),
+    row: end?.id ?? last?.row ?? 0,
+    done,
+  };
+  const text = [
+    last ? '' : sqlLines(schema.tables),
+    ...rows.map(({ line }) => `${line}\n`),
+    done ? sqlLines(schema.indexes) : '',
+  ].join('');
+  const key = `${PARTS}${today}/${String(parts.length).padStart(4, '0')}.sql.gz`;
+  await bucket.put(key, await compress(text), { customMetadata: { position: JSON.stringify(position) } });
+  return false;
+}
+
+/**
+ * Remembers in the database when a backup was last ready, so the owner hears about a run that the platform
+ * stopped and about storage that does not answer. After a break of the backups, the time starts again.
+ */
+async function checkIn(db: D1Database, now: Date): Promise<{ since: string; day: string | null }> {
+  const row = await db
+    .prepare(
+      `INSERT INTO notifications (site, kind, claimed_at, sent_at) VALUES ('', 'backup-state', ?1, ?1)
+      ON CONFLICT(site, kind) DO UPDATE SET
+        claimed_at = CASE WHEN sent_at < ?2 THEN ?1 ELSE claimed_at END, sent_at = ?1
+      RETURNING claimed_at AS since, sent_period AS day`,
+    )
+    .bind(now.toISOString(), new Date(now.getTime() - LATE_MS).toISOString())
+    .first<{ since: string; day: string | null }>();
+  return row!;
+}
+
+/** Saves one backup a day (UTC) in small steps, and keeps the first one of each month for longer. */
+export async function runBackup(env: Env, clock: () => Date = () => new Date()): Promise<void> {
+  const bucket = env.BACKUPS;
+  if (!bucket) {
+    return;
+  }
+
+  try {
+    const now = clock();
+    const today = now.toISOString().slice(0, 10);
+    const { since, day } = await checkIn(env.DB, now);
+    if (since < new Date(now.getTime() - LATE_MS).toISOString()) {
+      await sendBackupAlert(env, clock, day);
+    }
+
+    if ((await nextStep(env.DB, bucket, today)) && day !== today) {
+      await env.DB.prepare(
+        "UPDATE notifications SET sent_period = ?1, claimed_at = ?2 WHERE site = '' AND kind = 'backup-state'",
+      )
+        .bind(today, now.toISOString())
+        .run();
+    }
+  } catch (error) {
+    console.error(`Problem with the backup: ${error instanceof Error ? error.message : 'unknown error'}`);
+  }
+}

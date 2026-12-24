@@ -422,3 +422,18 @@ export function spikeEmail(spike: Spike, end: Date, timeZone: string, dashboard?
     `Counted until ${localTimeLabel(end, timeZone)} (${timeZone} time). You get at most one such email per site in 48 hours. Sent by Pagepulse.`,
   );
 }
+
+/** `lastDay` is the day of the last backup, or null when there is none yet. */
+export function backupEmail(lastDay: string | null): EmailContent {
+  const lines = [
+    lastDay ? `The last backup of your database is from ${dateLabel(lastDay)}.` : 'Your database has no backup yet.',
+    'Pagepulse tries again every 5 minutes.',
+    'To see the reason, open your Worker in the Cloudflare dashboard, then Observability.',
+  ];
+  return render(
+    'Your Pagepulse backups do not work',
+    'Backups do not work',
+    [{ title: 'Backups', domain: '', link: null, lines, intro: lines.join(' '), stats: [], lists: [] }],
+    'You get at most one such email in 7 days. Sent by Pagepulse.',
+  );
+}

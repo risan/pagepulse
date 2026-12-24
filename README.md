@@ -7,6 +7,7 @@ free plan for most personal sites. **[See what it looks like](https://pagepulse.
 - Add one script tag of about 2 KB to each site. One install serves many sites.
 - Show view counts, likes, and popular posts on your pages.
 - Get a weekly report by email, and a message when a site suddenly has much more traffic.
+- Save a small copy of your data every day, if you want.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/risan/pagepulse)
 
@@ -108,7 +109,7 @@ You get a report every Monday, and a message when a site suddenly has much more 
 
 | Guide | What is in it |
 | :--- | :--- |
-| [Setup](./docs/setup.md) | Emails, automatic deploys, all settings |
+| [Setup](./docs/setup.md) | Emails, automatic deploys, backups, all settings |
 | [Tracking](./docs/tracking.md) | Script options, your own visits, missing pages, campaigns, likes and view counts |
 | [Dashboard](./docs/dashboard.md) | Periods, filters, search, notes, and exports |
 | [Metrics and privacy](./docs/metrics.md) | How each number is counted, and what is stored |
