@@ -4,7 +4,6 @@ import {
   spikeEmail,
   weeklyEmail,
   type EmailContent,
-  type LastBackup,
   type SiteWeek,
   type Spike,
   type WeekTotals,
@@ -351,11 +350,11 @@ function createJob(env: Env, clock: () => Date): Job | null {
 }
 
 /** At most one email a week while the backups fail. */
-export async function sendBackupAlert(env: Env, clock: () => Date, last: LastBackup): Promise<void> {
+export async function sendBackupAlert(env: Env, clock: () => Date, lastDay: string | null): Promise<void> {
   const job = createJob(env, clock);
   if (job) {
     await logFailure('backup email', () =>
-      sendOnce(job, { site: '', kind: 'backup', pauseMs: BACKUP_ALERT_PAUSE_MS }, async () => backupEmail(last)),
+      sendOnce(job, { site: '', kind: 'backup', pauseMs: BACKUP_ALERT_PAUSE_MS }, async () => backupEmail(lastDay)),
     );
   }
 }

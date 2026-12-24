@@ -1031,7 +1031,7 @@ export default {
   },
 
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {
-    if (controller.cron === BACKUP_CRON) {
+    if (env.BACKUPS && controller.cron === BACKUP_CRON) {
       await runBackup(env);
       return;
     }

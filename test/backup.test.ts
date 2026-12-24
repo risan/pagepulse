@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { gunzipSync } from 'node:zlib';
 import { env } from 'cloudflare:test';
 import deployScript from '../scripts/deploy-with-backups.mjs?raw';
 import { BACKUP_CRON, runBackup } from '../src/backup';
@@ -7,7 +8,15 @@ import type { Env } from '../src/types';
 import { resetDb } from './helpers';
 
 const bucket = env.BACKUPS!;
-const day = (date: string, time = '00:30') => () => new Date(`${date}T${time}:00Z`);
+const at = (date: string, time = '00:30') => new Date(`${date}T${time}:00Z`);
+const FIVE_MINUTES = 5 * 60 * 1000;
+
+/** The runs of one day, until the backup is ready. */
+async function backUp(fake: Env, start: Date, runs = 8) {
+  for (let run = 0; run < runs; run += 1) {
+    await runBackup(fake, () => new Date(start.getTime() + run * FIVE_MINUTES));
+  }
+}
 
 /** Without a real mail service. */
 function mailEnv(overrides: Partial<Env> = {}) {
@@ -24,12 +33,16 @@ function mailEnv(overrides: Partial<Env> = {}) {
   return { fake, sent };
 }
 
-const brokenDb = { prepare: () => { throw new Error('no database'); } } as unknown as D1Database;
-
 /** The backup fails, and the notifications still work. */
 function failingDump(): D1Database {
   return {
-    prepare: (sql: string) => (sql.includes('pragma_table_info') ? brokenDb.prepare(sql) : env.DB.prepare(sql)),
+    prepare: (sql: string) => {
+      if (sql.includes('pragma_table_info')) {
+        throw new Error('no database');
+      }
+
+      return env.DB.prepare(sql);
+    },
   } as unknown as D1Database;
 }
 
@@ -39,7 +52,7 @@ async function keys(): Promise<string[]> {
 
 async function read(key: string): Promise<string> {
   const file = await bucket.get(key);
-  return new Response(file!.body.pipeThrough(new DecompressionStream('gzip'))).text();
+  return new TextDecoder().decode(gunzipSync(await file!.arrayBuffer()));
 }
 
 const rows = async (table: string) => (await env.DB.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()).results;
@@ -78,11 +91,18 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('the daily backup', () => {
   it('can be restored into an empty database with all tables, indexes and rows', async () => {
-    await addViews(5001);
-    const tables = ['sites', 'page_stats', 'events', 'notifications'];
+    await addViews(3100);
+    // Imported rows can have an ID below 1.
+    await env.DB.prepare(
+      "INSERT INTO events (id, site, type, slug, path, source_group) VALUES (-5, 'example.com', 'view', 'old', '/', 'direct')",
+    ).run();
+    const tables = ['sites', 'page_stats', 'events'];
     const before = { schema: await objects(), rows: await Promise.all(tables.map(rows)) };
-    await runBackup(env, day('2026-12-24'));
+    const put = vi.spyOn(bucket, 'put');
+    await backUp({ ...env, DB: env.DB, BACKUPS: bucket }, at('2026-12-24'));
+    expect(put.mock.calls.filter(([key]) => key.startsWith('parts/'))).toHaveLength(3);
     const sql = await read('daily/2026-12-24.sql.gz');
+    expect(await read('monthly/2026-12.sql.gz')).toBe(sql);
 
     await resetDb('SELECT 1');
     expect(await objects()).toEqual([]);
@@ -93,56 +113,93 @@ describe('the daily backup', () => {
 
     expect(await objects()).toEqual(before.schema);
     expect(await Promise.all(tables.map(rows))).toEqual(before.rows);
-    expect(before.rows[2]).toHaveLength(5002);
+    expect(before.rows[2]).toHaveLength(3102);
+  });
+
+  it('is complete when the rows end with a full part', async () => {
+    // With the site, the counter, the first event and the row of the backup itself, this makes 3,000 rows.
+    await addViews(2996);
+    await backUp(env, at('2026-12-24'));
+    const sql = await read('daily/2026-12-24.sql.gz');
+    expect(sql.match(/^INSERT/gm)).toHaveLength(3000);
+    expect(sql).toContain('CREATE INDEX');
   });
 
   it('never holds the random values behind the visitor hashes', async () => {
-    await runBackup(env, day('2026-12-24'));
+    await env.DB.prepare('ALTER TABLE salts RENAME TO other').run();
+    await env.DB.prepare('ALTER TABLE other RENAME TO Salts').run();
+    await backUp(env, at('2026-12-24'));
     const sql = await read('daily/2026-12-24.sql.gz');
-    expect(sql).toContain('CREATE TABLE salts');
+    expect(sql).toMatch(/CREATE TABLE "?Salts/);
     expect(sql).not.toContain('secret-salt');
   });
 
-  it('is made once a day, and tried again in the next hour after a failure', async () => {
+  it('goes on after a failure, is made once a day, and leaves no parts', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    await runBackup({ ...env, DB: brokenDb }, day('2026-12-24'));
+    await backUp({ ...env, DB: failingDump(), BACKUPS: bucket }, at('2026-12-24'), 2);
     expect(await keys()).toEqual([]);
     expect(log).toHaveBeenCalledWith('Problem with the backup: no database');
 
-    await runBackup(env, day('2026-12-24', '01:30'));
+    await backUp(env, at('2026-12-24', '01:30'));
     expect(await keys()).toEqual(['daily/2026-12-24.sql.gz', 'monthly/2026-12.sql.gz']);
     const put = vi.spyOn(bucket, 'put');
-    await runBackup({ ...env, BACKUPS: bucket }, day('2026-12-24', '02:30'));
+    await backUp({ ...env, DB: env.DB, BACKUPS: bucket }, at('2026-12-24', '05:30'));
     expect(put).not.toHaveBeenCalled();
+  });
+
+  it('starts again when an update changes the tables in between', async () => {
+    await addViews(2000);
+    await backUp(env, at('2026-12-24'), 1);
+    await env.DB.prepare('ALTER TABLE events ADD COLUMN extra TEXT').run();
+    await backUp(env, at('2026-12-24', '01:30'));
+    const sql = await read('daily/2026-12-24.sql.gz');
+    expect(sql.match(/CREATE TABLE events/g)).toHaveLength(1);
+    expect(sql).toContain('extra TEXT');
+  });
+
+  it('starts again on the next day when it was not ready', async () => {
+    await addViews(2000);
+    await backUp(env, at('2026-12-23', '23:55'), 1);
+    expect(await keys()).toEqual(['parts/2026-12-23/0000.sql.gz']);
+    await backUp(env, at('2026-12-24', '00:00'));
+    expect(await keys()).toEqual(['daily/2026-12-24.sql.gz', 'monthly/2026-12.sql.gz']);
+    expect((await read('daily/2026-12-24.sql.gz')).match(/CREATE TABLE events/g)).toHaveLength(1);
   });
 
   it('keeps 14 daily and 3 monthly files, and never deletes other files', async () => {
     await bucket.put('daily/my-own-file.txt', 'x');
-    for (let at = Date.UTC(2026, 7, 20); at <= Date.UTC(2026, 11, 24); at += 24 * 60 * 60 * 1000) {
-      await runBackup(env, () => new Date(at));
-    }
-
-    const all = await keys();
-    expect(all.filter((key) => key.startsWith('monthly/'))).toEqual(['10', '11', '12'].map((month) => `monthly/2026-${month}.sql.gz`));
-    expect(all.filter((key) => key.endsWith('.sql.gz') && key.startsWith('daily/'))).toEqual(
-      Array.from({ length: 14 }, (_, index) => `daily/2026-12-${11 + index}.sql.gz`),
-    );
-    expect(all).toContain('daily/my-own-file.txt');
-  });
-
-  it('keeps the old files when a backup fails', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
     for (let date = 1; date <= 14; date += 1) {
       await bucket.put(`daily/2026-12-${String(date).padStart(2, '0')}.sql.gz`, 'x');
     }
 
-    await runBackup({ ...env, DB: brokenDb }, day('2026-12-15'));
-    expect(await keys()).toHaveLength(14);
+    for (const month of ['09', '10', '11']) {
+      await bucket.put(`monthly/2026-${month}.sql.gz`, 'x');
+    }
+
+    await backUp(env, at('2026-12-15'));
+    const all = await keys();
+    expect(all.filter((key) => key.startsWith('monthly/'))).toEqual(
+      ['10', '11', '12'].map((month) => `monthly/2026-${month}.sql.gz`),
+    );
+    expect(all.filter((key) => key.startsWith('daily/2'))).toEqual(
+      Array.from({ length: 14 }, (_, index) => `daily/2026-12-${String(index + 2).padStart(2, '0')}.sql.gz`),
+    );
+    expect(all).toContain('daily/my-own-file.txt');
+  });
+
+  it('saves nothing and deletes nothing when a table is missing', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await bucket.put('daily/2026-12-01.sql.gz', 'x');
+    await env.DB.prepare('DROP TABLE events').run();
+    await backUp(env, at('2026-12-24'));
+    expect(await keys()).toEqual(['daily/2026-12-01.sql.gz']);
+    expect(log).toHaveBeenCalledWith('Problem with the backup: the database has no table events');
   });
 
   it('does nothing without a bucket', async () => {
-    await runBackup({ ...env, DB: brokenDb, BACKUPS: undefined }, day('2026-12-24'));
+    await backUp({ ...env, DB: env.DB, BACKUPS: undefined }, at('2026-12-24'));
     expect(await keys()).toEqual([]);
+    expect((await env.DB.prepare('SELECT * FROM notifications').all()).results).toEqual([]);
   });
 });
 
@@ -151,43 +208,42 @@ describe('the backup email', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
-  it('comes after two missed days, and at most once a week', async () => {
-    const { fake, sent } = mailEnv({ DB: failingDump() });
-    await bucket.put('daily/2026-12-20.sql.gz', 'x');
-    await runBackup(fake, day('2026-12-22'));
+  /** One run every 12 hours. */
+  async function runDays(fake: Env, from: string, days: number) {
+    for (let run = 0; run < days * 2; run += 1) {
+      await runBackup(fake, () => new Date(at(from).getTime() + run * 12 * 60 * 60 * 1000));
+    }
+  }
+
+  it('comes after two days without a backup, and at most once a week', async () => {
+    const { fake, sent } = mailEnv();
+    await backUp(fake, at('2026-12-20'));
+    fake.DB = failingDump();
+    await runDays(fake, '2026-12-21', 1);
     expect(sent).toHaveLength(0);
-    await runBackup(fake, day('2026-12-23'));
-    await runBackup(fake, day('2026-12-23', '01:30'));
-    await runBackup(fake, day('2026-12-29'));
+    await runDays(fake, '2026-12-22', 7);
     expect(sent).toHaveLength(1);
     expect(sent[0].subject).toBe('Your Pagepulse backups do not work');
     expect(sent[0].text).toContain('The last backup of your database is from Dec 20.');
-    await runBackup(fake, day('2026-12-30'));
+    await runDays(fake, '2026-12-29', 1);
     expect(sent).toHaveLength(2);
   });
 
-  it('comes at once when the first backup fails', async () => {
-    const { fake, sent } = mailEnv({ DB: failingDump() });
-    await runBackup(fake, day('2026-12-24'));
+  it('comes when the platform stops each run, or the storage never answers', async () => {
+    const list = () => Promise.reject(new Error('no bucket'));
+    const { fake, sent } = mailEnv({ BACKUPS: { list, head: list } as unknown as R2Bucket });
+    await runDays(fake, '2026-12-20', 2);
+    expect(sent).toHaveLength(0);
+    await runDays(fake, '2026-12-22', 2);
     expect(sent.map(({ text }) => text).join()).toContain('Your database has no backup yet.');
   });
 
-  it('comes when the storage does not answer, but not after one short problem', async () => {
-    const list = vi.fn().mockRejectedValue(new Error('no bucket'));
-    const { fake, sent } = mailEnv({ BACKUPS: { list } as unknown as R2Bucket });
-    await runBackup(fake, day('2026-12-24'));
-    expect(sent[0].text).toContain('cannot open the storage of your backups');
-
-    const flaky = vi.fn().mockRejectedValueOnce(new Error('busy')).mockResolvedValue({ objects: [{ key: 'daily/2026-12-24.sql.gz' }] });
-    const second = mailEnv({ BACKUPS: { list: flaky } as unknown as R2Bucket });
-    await env.DB.prepare('DELETE FROM notifications').run();
-    await runBackup(second.fake, day('2026-12-24'));
-    expect(second.sent).toHaveLength(0);
-  });
-
-  it('does not come when all is well', async () => {
+  it('does not come when all is well, or when backups start again after a break', async () => {
     const { fake, sent } = mailEnv();
-    await runBackup(fake, day('2026-12-24'));
+    await backUp(fake, at('2026-11-01'));
+    await backUp(fake, at('2026-12-24'));
+    expect(await keys()).toContain('daily/2026-12-24.sql.gz');
+    await backUp(fake, at('2026-12-25'));
     expect(sent).toHaveLength(0);
   });
 });
@@ -197,7 +253,13 @@ describe('the backup timer', () => {
     const { fake, sent } = mailEnv();
     await worker.scheduled({ cron: BACKUP_CRON } as ScheduledController, fake);
     expect(sent).toHaveLength(0);
-    expect(await keys()).toHaveLength(2);
+    expect((await keys())[0]).toMatch(/^parts\//);
+  });
+
+  it('still sends the emails when an install without backups uses the same time', async () => {
+    const { fake, sent } = mailEnv({ BACKUPS: undefined });
+    await worker.scheduled({ cron: BACKUP_CRON } as ScheduledController, fake);
+    expect(sent.map(({ subject }) => subject.split(':')[0])).toEqual(['Weekly report']);
   });
 
   it('is the one that the deploy script adds', () => {

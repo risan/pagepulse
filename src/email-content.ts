@@ -423,23 +423,11 @@ export function spikeEmail(spike: Spike, end: Date, timeZone: string, dashboard?
   );
 }
 
-/** Unknown when the storage of the backups does not answer. */
-export type LastBackup = { day: string } | 'none' | 'unknown';
-
-function lastBackupLine(last: LastBackup): string {
-  if (last === 'unknown') {
-    return 'Pagepulse cannot open the storage of your backups (R2).';
-  }
-
-  return last === 'none'
-    ? 'Your database has no backup yet.'
-    : `The last backup of your database is from ${dateLabel(last.day)}.`;
-}
-
-export function backupEmail(last: LastBackup): EmailContent {
+/** `lastDay` is the day of the last backup, or null when there is none yet. */
+export function backupEmail(lastDay: string | null): EmailContent {
   const lines = [
-    lastBackupLine(last),
-    'Pagepulse tries again every hour.',
+    lastDay ? `The last backup of your database is from ${dateLabel(lastDay)}.` : 'Your database has no backup yet.',
+    'Pagepulse tries again every 5 minutes.',
     'To see the reason, open your Worker in the Cloudflare dashboard, then Observability.',
   ];
   return render(

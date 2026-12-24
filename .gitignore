@@ -1,6 +1,8 @@
 node_modules
 .wrangler
 /wrangler.backups.json
+*.sql.gz
+/backup.sql
 dist
 /generated/dashboard-assets.generated.ts
 .env

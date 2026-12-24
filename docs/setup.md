@@ -5,19 +5,21 @@ other ways to deploy, backups, and every setting.
 
 ## Emails
 
-Pagepulse can send two kinds of email to one address:
+Pagepulse can send these emails to one address:
 
 - **Weekly report**: every Monday from 08:00. It has the views, visitors, and likes of the last full week
   for each site, compared with the week before, and the top pages and sources.
 - **Traffic spike**: when a site had at least 50 views in the last 24 hours, and at least three times its
   usual day. It looks at the whole site, not at single pages. After one such email, the site is quiet for
   48 hours.
+- **Backup problem**: when you use [backups](#backups) and none was saved for two days. At most one a week.
 
 Sending to your own verified address is free on every Workers plan. Nothing is sent until you finish
 these steps:
 
 1. In `wrangler.jsonc`, change the three values under `vars`. If you used the deploy button, change the file in
-   your copy on GitHub or GitLab, and Cloudflare deploys it. On your own computer, run `npm run deploy`.
+   your copy on GitHub or GitLab, and Cloudflare deploys it. On your own computer, run `npm run deploy`, or
+   `npm run deploy:backups` if you use backups.
    - `REPORT_FROM`: the sender, on a domain in your Cloudflare account, such as `pagepulse@example.com`.
    - `REPORT_TIME_ZONE`: your time zone, such as `Europe/Berlin`.
    - `DASHBOARD_URL`: the address of your dashboard, such as `https://stats.example.com`.
@@ -95,35 +97,45 @@ because R2 asks for a payment method. Its [first 10 GB are free](https://develop
 2. Deploy with `npm run deploy:backups` in place of `npm run deploy`. It creates the bucket
    `pagepulse-backups`, named after your Worker. If Cloudflare deploys your pushes, enter this command under
    **Settings** → **Builds** → **Deploy command**, and start a new build.
-3. After the next half hour (such as 10:30), look into the bucket. It has one file under `daily` and one under
-   `monthly`.
+3. Wait 15 minutes, then look into the bucket. It has one file under `daily` and one under `monthly`.
 
-Always deploy with this command from now on. A normal deploy turns the backups off.
+Always deploy with this command from now on. A normal deploy turns the backups off, and the files stay in the
+bucket until you delete them. Keep the bucket private: the files hold all your data.
 
-Each file is a compressed copy of the whole database. Pagepulse keeps the last 14 days, and the first copy of
-each of the last 3 months. It leaves out the random values behind the
+Each file is a compressed copy of the whole database. A new one starts every day at midnight UTC. Pagepulse
+keeps the last 14 daily files, and the first file of each of the last 3 months. It leaves out the random values behind the
 [visitor hashes](./metrics.md#what-is-stored). With [emails](#emails) on, you get a message when the backups
 stop working. The copies are in the same Cloudflare account, so download one sometimes.
+
+Pagepulse saves up to 1,500 rows every 5 minutes, so that it fits in the free plan. A database with 100,000
+views needs about 6 hours. Views that arrive in that time can be missing in the file, or only in its totals.
 
 ### Restore a backup
 
 A backup goes into a new, empty database. Your current database does not change.
 
-1. Download a file from the bucket and unpack it. In the dashboard, or with these commands:
+1. Open the bucket in the dashboard and choose a file. Download it to a folder outside the project, because it
+   holds all your data. Then unpack it: `gunzip 2026-12-24.sql.gz`.
+2. Create a database with a name that you never used before:
 
    ```bash
-   npx wrangler r2 object get pagepulse-backups/daily/2026-12-24.sql.gz --remote --file backup.sql.gz
-   gunzip backup.sql.gz
+   npx wrangler d1 create pagepulse-restored-1
    ```
 
-2. Create a database and fill it:
+   If it says that the name exists, stop and choose another one. If it offers to change `wrangler.jsonc`, say no.
+3. Fill the new database, and count its page views:
 
    ```bash
-   npx wrangler d1 create pagepulse-restored
-   npx wrangler d1 execute pagepulse-restored --remote --file backup.sql
+   npx wrangler d1 execute pagepulse-restored-1 --remote --file ../2026-12-24.sql
+   npx wrangler d1 execute pagepulse-restored-1 --remote --command "SELECT count(*) FROM events WHERE type = 'view'"
    ```
 
-3. In `wrangler.jsonc`, put the new name and ID under the first `d1_databases`. Then deploy.
+4. If the file is older than your last update of Pagepulse, run the
+   [database changes](./upgrading.md) since then with the new name in place of `DB`.
+5. In `wrangler.jsonc`, put the new name and ID under the first `d1_databases`. Then deploy with
+   `npm run deploy:backups`.
+
+Keep the old database until the dashboard shows what you expect. To go back, put its name and ID in again.
 
 ## Settings
 

@@ -9,8 +9,9 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const { rawConfig: config } = readRawConfig({ config: `${root}wrangler.jsonc` });
 const withBackups = {
   ...config,
-  r2_buckets: [...(config.r2_buckets ?? []), { binding: 'BACKUPS', bucket_name: `${config.name}-backups` }],
-  triggers: { ...config.triggers, crons: [...(config.triggers?.crons ?? []), '30 * * * *'] },
+  // A bucket name may not have underscores, and at most 63 characters.
+  r2_buckets: [...(config.r2_buckets ?? []), { binding: 'BACKUPS', bucket_name: `${config.name.replaceAll('_', '-').slice(0, 55)}-backups` }],
+  triggers: { ...config.triggers, crons: [...(config.triggers?.crons ?? []), '*/5 * * * *'] },
 };
 writeFileSync(`${root}wrangler.backups.json`, `${JSON.stringify(withBackups, null, 2)}\n`);
 
