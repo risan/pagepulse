@@ -7,7 +7,7 @@ free plan for most personal sites. **[See what it looks like](https://pagepulse.
 - Add one script tag of about 2 KB to each site. One install serves many sites.
 - See how many visitors click your buttons, such as "Sign up".
 - Show view counts, likes, and popular posts on your pages.
-- Share a public page with the main numbers of a site, if you want.
+- Share a [public page](./docs/setup.md#manage-sites) with the main numbers of a site, if you want.
 - Get a weekly report by email, and a message when a site suddenly has much more traffic.
 - Save a small copy of your data every day, if you want.
 
