@@ -66,7 +66,22 @@ You need [Node.js](https://nodejs.org) 24 and Git.
    npm run deploy
    ```
 
+4. [Fix the ID of your database](#fix-the-database-id).
+
 Then continue with [your domain](../README.md#2-add-your-domain).
+
+## Fix the database ID
+
+A deploy asks Cloudflare which database the Worker uses. If Cloudflare does not answer at that moment, the deploy can
+connect a new, empty database. Your data is then still in the old one. To rule this out, set the ID once after the
+first deploy:
+
+1. In the Cloudflare dashboard, open **Workers & Pages** → `pagepulse` → **Bindings**, and open the database behind
+   `DB`. Copy its ID.
+2. Does Cloudflare deploy your pushes? Then open **Settings** → **Builds** → **Build variables and secrets**, and add
+   a variable with the name `DATABASE_ID` and the ID as its value.
+3. Do you deploy from your own computer? Then put the ID into `cloudflare.config.ts`: change
+   `process.env.DATABASE_ID` to `'the-id'`.
 
 ## Automatic deploys
 
@@ -79,8 +94,8 @@ same after a deploy from your own computer:
 
 In both cases, open **Settings** → **Builds** → **Branch control** and turn off **Enable Preview Builds**. The
 `isPreview` part of `cloudflare.config.ts` points to the author's test database, so previews of other branches do
-not work for you. If you want them, create a second database, put its name and ID there, and use the command
-`npx cf previews deploy`.
+not work for you. If you want them, create a second database, put its name and ID there, set
+`previewUrls` to `true`, and use the command `npx cf previews deploy`.
 
 When a new version changes the database, [run its migration](./upgrading.md) before you push.
 
@@ -127,16 +142,22 @@ A backup goes into a new, empty database. Your current database does not change.
 
    ```bash
    npx wrangler login
+   npx wrangler d1 info pagepulse-restored-1
+   ```
+
+   The second command must show the ID from step 2. If not, you are signed in to another account: stop here.
+
+   ```bash
    npx wrangler d1 execute pagepulse-restored-1 --remote --file ../2026-12-24.sql
    npx wrangler d1 execute pagepulse-restored-1 --remote --command "SELECT count(*) FROM events WHERE type = 'view'"
    ```
 
 4. If the file is older than your last update of Pagepulse, run the
    [database changes](./upgrading.md) since then with the new ID.
-5. In `cloudflare.config.ts`, change `bindings.d1()` to `bindings.d1({ id: 'the-new-id' })`. Then deploy with
-   `npm run deploy:backups`, and keep the ID there.
+5. [Set the new ID](#fix-the-database-id) in place of the old one. Then deploy with `npm run deploy:backups`, or start
+   a new build in Cloudflare.
 
-Keep the old database until the dashboard shows what you expect. To go back, put the old ID there. `npx cf d1 list`
+Keep the old database until the dashboard shows what you expect. To go back, set the old ID again. `npx cf d1 list`
 shows the IDs of all databases.
 
 ## Settings

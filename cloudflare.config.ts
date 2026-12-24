@@ -45,9 +45,12 @@ export default defineConfig(({ isPreview, mode }) => {
         ...(backups ? [triggers.scheduled({ schedule: '*/5 * * * *' })] : []),
       ],
       env: {
-        // No ID: the first deploy creates the database, and later deploys keep the one that is connected.
-        DB: bindings.d1(),
-        BACKUPS: backups && bindings.r2(),
+        // Without an ID, the first deploy creates the database, and later deploys keep the one that is connected.
+        // When Cloudflare cannot say which one that is, `cf` creates another one, so an install should set its ID
+        // (docs/setup.md). The ID is not in this file, because the deploy button copies the file for other people.
+        DB: bindings.d1({ id: process.env.DATABASE_ID }),
+        // With a name, `cf` finds the bucket again after a time without backups.
+        BACKUPS: backups && bindings.r2({ name: `${worker.name}-backups` }),
         // Never add `dev: { remote: true }` here: local runs and tests would then send real email.
         EMAIL: bindings.sendEmail({}),
         // Emails stay off until the secret REPORT_EMAIL holds the recipient (see docs/setup.md).

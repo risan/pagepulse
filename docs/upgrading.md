@@ -5,7 +5,7 @@ your copy from GitHub or GitLab, and run
 `npm ci` and `npx cf auth login` in its folder.
 
 1. Get the new code, and keep your own values in `cloudflare.config.ts`: the Worker's `name`, the three values for
-   the emails, and the ID of the database if you put one there.
+   the emails, and the ID of your database if you put it there.
    Do you still have a `wrangler.jsonc`? Then [move to `cf`](#from-wrangler-to-cf) first.
 2. Run `npm ci`.
 3. Change the database, if the new version needs it. Do this **before** you deploy, and before you push if
@@ -25,8 +25,9 @@ Run the files that your database does not have yet, in this order:
 | [`0005_notifications.sql`](../migrations/0005_notifications.sql) | the table `notifications` |
 | [`0006_public_stats.sql`](../migrations/0006_public_stats.sql) | to `sites`: `public_stats`; the table `public_reports` |
 
-Find the ID of your database with `npx cf d1 list`. It is the `uuid` of `pagepulse-db`, or of `cf-analytics` in
-older installs. Then see which columns, indexes, and tables you have. An empty answer means that a table does not
+Find the ID of the database that your Worker uses now: in the Cloudflare dashboard, open **Workers & Pages** → your
+Worker → **Bindings**, and open the database behind `DB`. Do not choose it by its name, because an old copy can have
+a similar one. Then see which columns, indexes, and tables you have. An empty answer means that a table does not
 exist:
 
 ```bash
@@ -62,11 +63,15 @@ Older versions used the tool Wrangler and the file `wrangler.jsonc`. Now Pagepul
 1. Copy your own values from `wrangler.jsonc` into `cloudflare.config.ts`: the Worker's `name`, and
    `REPORT_FROM`, `REPORT_TIME_ZONE`, and `DASHBOARD_URL`. The name must be the same as before. With another name,
    you get a second Worker with an empty database.
-2. You do not need the `database_id`. A deploy keeps the database that is connected to the Worker.
+2. Keep the first `database_id`: [set it as the ID of your database](./setup.md#fix-the-database-id).
 3. Do your websites load the script from a `*.workers.dev` address? Then change `workersDev` in
    `cloudflare.config.ts` to `true`. Otherwise the next deploy switches that address off, and counting stops.
-4. Delete `wrangler.jsonc`, and run `npm ci`.
-5. Does Cloudflare deploy your pushes? Then open **Workers & Pages** → your Worker → **Settings** → **Builds**
+4. Did you use previews with your own test database? Then put its name and ID into the `isPreview` part of
+   `cloudflare.config.ts`, and set `previewUrls` to `true`. In Cloudflare, change the preview command to
+   `npx cf previews deploy`. If you did not, turn off **Enable Preview Builds** under **Settings** → **Builds** →
+   **Branch control**.
+5. Delete `wrangler.jsonc`, and run `npm ci`.
+6. Does Cloudflare deploy your pushes? Then open **Workers & Pages** → your Worker → **Settings** → **Builds**
    before you push. Leave the build command empty. The deploy command is `npm run deploy`, or
    `npm run deploy:backups` if you use [backups](./setup.md#backups).
 

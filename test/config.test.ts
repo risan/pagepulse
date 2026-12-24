@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import config from '../cloudflare.config';
 import { BACKUP_CRON } from '../src/backup';
 
@@ -17,7 +17,10 @@ function settings(mode = 'production', isPreview = false) {
   };
 }
 
+const MODES = ['development', 'test', 'production', 'backups'];
 const schedules = (mode?: string) => settings(mode).triggers?.map(({ schedule }) => schedule);
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe('cloudflare.config.ts', () => {
   it('uses the Pagepulse Worker name', () => {
@@ -44,7 +47,7 @@ describe('cloudflare.config.ts', () => {
 
   it('adds the bucket and the timer of the backup only with `npm run deploy:backups`', () => {
     expect(settings().env.BACKUPS).toBe(false);
-    expect(settings('backups').env.BACKUPS).toEqual({ type: 'r2' });
+    expect(settings('backups').env.BACKUPS).toEqual({ type: 'r2', name: 'pagepulse-backups' });
     expect(schedules('backups')).toEqual(['0 * * * *', BACKUP_CRON]);
 
     const { BACKUPS: _off, ...normal } = settings().env;
@@ -52,15 +55,20 @@ describe('cloudflare.config.ts', () => {
     expect(withBackups).toEqual(normal);
   });
 
-  it('holds no database ID, so a deploy keeps the connected database and a new install creates its own', () => {
+  it('takes the database ID only from the environment, so a new install creates its own database', () => {
+    vi.stubEnv('DATABASE_ID', undefined);
     expect(settings().env.DB).toEqual({ type: 'd1' });
-    expect(settings('backups').env.DB).toEqual({ type: 'd1' });
+
+    vi.stubEnv('DATABASE_ID', 'live-id');
+    expect(settings().env.DB).toEqual({ type: 'd1', id: 'live-id' });
+    expect(settings('backups').env.DB).toEqual({ type: 'd1', id: 'live-id' });
   });
 
   it('gives previews their own database and counters, and neither emails nor timers', () => {
+    vi.stubEnv('DATABASE_ID', 'live-id');
     const preview = settings('production', true);
 
-    expect(preview.env.DB).toMatchObject({ type: 'd1', name: 'cf-analytics-preview', id: expect.any(String) });
+    expect(preview.env.DB).toEqual({ type: 'd1', name: 'cf-analytics-preview', id: 'd0157938-5d46-4b00-8f4e-7befcfe747a1' });
     expect(Object.keys(preview.env).sort()).toEqual(['DB', 'EVENT_LIMITER', 'LIKE_LIMITER']);
     expect(preview.env.EVENT_LIMITER).not.toEqual(settings().env.EVENT_LIMITER);
     expect(preview.env.LIKE_LIMITER).not.toEqual(settings().env.LIKE_LIMITER);
@@ -68,8 +76,11 @@ describe('cloudflare.config.ts', () => {
   });
 
   it('never sends email from a local run or a test, and holds no recipient', () => {
-    expect(settings().env.EMAIL).toEqual({ type: 'send-email' });
-    expect(settings().env).not.toHaveProperty('REPORT_EMAIL');
+    for (const mode of MODES) {
+      // Without `dev: { remote: true }`, a local run only writes the email to a file.
+      expect(settings(mode).env.EMAIL).toEqual({ type: 'send-email' });
+      expect(settings(mode).env).not.toHaveProperty('REPORT_EMAIL');
+    }
   });
 
   it('does not route requests through the static asset handler before the Worker', () => {

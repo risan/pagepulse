@@ -392,10 +392,15 @@ async function explorer(url, options) {
   return body.result;
 }
 
-const list = await explorer(databases).catch((cause) => {
+const list = await explorer(databases, { signal: AbortSignal.timeout(5000) }).catch((cause) => {
   throw new Error(`Start the app with "npm run dev" first. Nothing usable answers on port ${PORT}.`, { cause });
 });
-const { uuid } = list.find(({ name }) => name === 'DB');
+// The local ID of the binding DB of the Worker `pagepulse`: another project can run on this port.
+const uuid = 'DB-pagepulse';
+if (!list.some((database) => database.uuid === uuid)) {
+  throw new Error(`Port ${PORT} belongs to another project. Nothing was changed.`);
+}
+
 await explorer(`${databases}/${encodeURIComponent(uuid)}/raw`, {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },

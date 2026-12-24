@@ -77,6 +77,9 @@ database.
 2. In **Workers & Pages** → `pagepulse` → **Settings** → **Variables and Secrets**, add a **Secret** with the
    name `ACCESS_AUD` and the tag as its value.
 
+Also recommended: [fix the ID of your database](./docs/setup.md#fix-the-database-id), so that an update can never
+connect another one.
+
 ### 4. Add your first site
 
 1. In your new dashboard, open **Sites** → **Add site** and enter your website's domain.

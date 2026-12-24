@@ -23,9 +23,16 @@ function dashboard(): Plugin {
       }
     },
     configureServer(server) {
-      server.watcher.on('change', (path) => {
-        if (path.startsWith(web) || path === tracker) {
+      server.watcher.on('all', (_event, path) => {
+        if (!path.startsWith(web) && path !== tracker) {
+          return;
+        }
+
+        try {
           build();
+        } catch {
+          // The build has printed its error. The next change tries again.
+          server.config.logger.error('The dashboard was not rebuilt.');
         }
       });
     },
@@ -35,6 +42,8 @@ function dashboard(): Plugin {
 export default defineConfig({
   // The Worker answers /public/<site>; Vite must not look for files there.
   publicDir: false,
+  // `npm run db:seed:local` replaces the data of the app on this port, so never move to another one silently.
+  server: { strictPort: true },
   plugins: [dashboard(), cloudflare()],
   environments: { ssr: { build: { sourcemap: false } } },
 });
