@@ -248,6 +248,43 @@ describe('POST /api/v1/views', () => {
     expect(await events()).toHaveLength(0);
   });
 
+  it('writes nothing for crawlers that use the name of a browser and say who they are', async () => {
+    const phone =
+      'Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
+    for (const ua of [
+      `${phone} (compatible; GoogleOther)`,
+      `${phone} (compatible; Google-InspectionTool/1.0)`,
+      'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GoogleOther) Chrome/126.0.0.0 Safari/537.36',
+      'Mozilla/5.0 (Linux; Android 11; Pixel 2; DuplexWeb-Google/1.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/86.0.4240.193 Mobile Safari/537.36',
+      `${CHROME} Google Favicon`,
+      `${CHROME} (compatible; meta-webindexer/1.1)`,
+      'meta-externalagent/1.1',
+      'ChatGPT-User/1.0',
+      `${CHROME} ExampleScan/1.0 (+https://example.com/scan)`,
+    ]) {
+      const response = await post('/api/v1/views', { site: 'example.com', path: '/a/' }, { ua });
+      expect(await response.json(), ua).toMatchObject({ id: null, ignored: 'bot' });
+    }
+
+    expect(await events()).toHaveLength(0);
+  });
+
+  it('records views from browsers and apps with similar names', async () => {
+    const agents = [
+      'Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) GSA/320.0.0 Mobile/15E148 Safari/604.1',
+      'Mozilla/5.0 (Linux; Android 14; Google Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+      'Mozilla/5.0 (Linux; Android 15; Pixel 9; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/146.0.0.0 Mobile Safari/537.36 MetaIAB Facebook',
+      'Mozilla/5.0 (compatible; MSIE 10.0; Windows NT 6.2; Trident/6.0)',
+    ];
+    for (const ua of agents) {
+      const response = await post('/api/v1/views', { site: 'example.com', path: '/a/' }, { ua });
+      expect(await response.json(), ua).not.toHaveProperty('ignored');
+    }
+
+    expect(await events()).toHaveLength(agents.length);
+  });
+
   it('credits a tagged assistant link without a referrer to AI assistants', async () => {
     await post('/api/v1/views', { site: 'example.com', path: '/a/', utm_source: 'chatgpt.com' });
 

@@ -348,7 +348,11 @@ export function isBotOrPrefetch(request: Request): boolean {
   const botRegex =
     /(?<!android[^)]*; cu)bot|crawler|spider|crawling|facebookexternalhit|slurp|bingbot|googlebot|duckduckbot|baiduspider|yandex|semrush|ahrefs|sogou|bytespider|exabot|ia_archiver|mj12bot|petalbot|headless|lighthouse|pingdom|uptimerobot|vercel-screenshot|preview|python-requests|curl|wget|go-http-client/i;
 
-  return botRegex.test(ua);
+  // Crawlers such as GoogleOther use the name of a real browser, and add "(compatible; <name>)" or an
+  // address for questions. Of the real browsers, only old ones such as Internet Explorer say "compatible".
+  const declaredRegex = /compatible;(?! ?msie)|\+https?:|google-|-google|google favicon|meta-external|-user\//i;
+
+  return botRegex.test(ua) || declaredRegex.test(ua);
 }
 
 export function sanitizeString(val: unknown, maxLen: number = 256): string {
