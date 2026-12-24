@@ -39,7 +39,8 @@ free plan for most personal sites. **[See what it looks like](https://pagepulse.
 
 1. Open **[Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/risan/pagepulse)** and sign in.
 2. Connect your GitHub or GitLab account.
-3. Keep the suggested values and deploy.
+3. Under **Select D1 database**, choose **Create new**.
+4. Turn off **Enable Preview builds**. Keep the other values, and deploy.
 
 Cloudflare copies the code to your account, creates the database, and puts the Worker online. The three
 values that start with `REPORT_` and `DASHBOARD_` are only for emails. You can change them later.
