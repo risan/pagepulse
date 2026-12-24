@@ -61,6 +61,24 @@ describe('A new install with an empty database', () => {
   });
 
   it.each([
+    ['GET', '/public/example.com', 404],
+    ['GET', '/api/v1/stats?site=example.com&slug=a', 400],
+    ['GET', '/api/v1/stats/batch?site=example.com&slugs=a', 400],
+    ['GET', '/api/v1/popular?site=example.com', 400],
+    ['GET', '/api/stats?slug=a', 400],
+    ['POST', '/api/v1/views', 400],
+    ['POST', '/api/v1/likes', 400],
+    ['POST', '/api/v1/missing', 400],
+  ])('knows no site yet for %s %s', async (method, path, status) => {
+    const body = method === 'POST' ? JSON.stringify({ site: 'example.com', path: '/a', slug: 'a' }) : undefined;
+    const headers = { Origin: 'https://example.com', 'User-Agent': 'Mozilla/5.0 Firefox/140.0' };
+    const response = await call(new Request(`${BASE}${path}`, { method, headers, body }));
+
+    expect(response.status).toBe(status);
+    expect(await objects()).toEqual([]);
+  });
+
+  it.each([
     ['of another app', 'CREATE TABLE customers (id INTEGER)'],
     ['without its sites table', 'CREATE TABLE page_stats (site TEXT, slug TEXT)'],
     ['of an older version', 'CREATE TABLE sites (id TEXT, name TEXT, domain TEXT)'],
@@ -68,6 +86,7 @@ describe('A new install with an empty database', () => {
     await env.DB.prepare(sql).run();
     const before = await objects();
     expect((await call(get('/dashboard/api/sites'), devAccess())).status).toBe(500);
+    expect((await call(get('/public/example.com'))).status).toBe(500);
     expect(await objects()).toEqual(before);
   });
 });
