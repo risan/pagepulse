@@ -48,6 +48,7 @@ stay, but a page that you left out before is no longer left out. The search box 
 - **Button clicks**: how often visitors clicked the buttons that you [gave a name](./tracking.md#button-clicks), and
   the share of visitors who did.
 - **Missing pages**: the most used links to your 404 page, by address and where people came from, if known.
+  To count them, your 404 page needs [its own script tag](./tracking.md#missing-pages). Filters do not apply here, so the list is empty while one is on.
 - **Visitor map**: drag to turn the globe, and use **+** and **−** to zoom. Point at a country or city in
   the lists to fly there. City positions are approximate.
 

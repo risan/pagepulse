@@ -521,7 +521,7 @@ describe('GET /dashboard/api/breakdown', () => {
     for (const filter of ['page=missing', 'device=mobile', 'channel=social']) {
       expect(await breakdown(`site=example.com&period=7d&${filter}`), filter).toMatchObject({
         missing: [],
-        missing_hits: 0,
+        missing_hits: null,
         summary: { views: 0 },
       });
     }
@@ -2188,7 +2188,7 @@ describe('breakdown cache', () => {
   it('puts a version in the cache key so a new JSON shape never meets an old entry', () => {
     const key = breakdownCacheKey(BASE, 'example.com', '7d', null);
 
-    expect(BREAKDOWN_CACHE_VERSION).toBe('v15');
+    expect(BREAKDOWN_CACHE_VERSION).toBe('v16');
     expect(new URL(key.url).pathname).toBe(`/dashboard/api/breakdown/cache/${BREAKDOWN_CACHE_VERSION}`);
   });
 

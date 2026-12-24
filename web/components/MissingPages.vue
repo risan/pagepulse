@@ -28,13 +28,14 @@ function linkedFrom(row: MissingPage): string {
     id="missing-pages"
     title="Missing pages"
     :icon="UnlinkIcon"
-    :headline="number.format(total)"
+    :headline="total === null ? '—' : number.format(total)"
     :caption="total === 1 ? 'visit to a page that does not exist' : 'visits to pages that do not exist'"
     help="Addresses that showed your 404 page, with the website or the page of yours that linked there. Unknown means the browser named no page. These visits are not page views, and they are hidden while a filter is on."
     :rows="data.missing"
     :columns="columns"
     sort="hits"
     :period="data.period"
+    :unavailable="total === null"
     empty="No missing pages in this period."
   >
     <template #head>
@@ -47,10 +48,23 @@ function linkedFrom(row: MissingPage): string {
         <strong>{{ number.format(row.hits) }}</strong>
       </div>
     </template>
+    <template #empty>
+      <template v-if="total === null">Filters do not work on missing pages. Clear all filters to see them.</template>
+      <template v-else>
+        No missing pages in this period. To count them, your 404 page needs its own script tag.
+        <a href="https://pagepulse.risanb.com/docs/tracking/#missing-pages" target="_blank" rel="noopener noreferrer"
+          >How to find missing pages</a
+        >
+      </template>
+    </template>
   </ReaderCard>
 </template>
 
 <style scoped>
+a {
+  color: var(--accent);
+  text-decoration: underline;
+}
 .line {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 4rem;

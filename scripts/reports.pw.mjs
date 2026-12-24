@@ -327,6 +327,19 @@ test('empty reports keep custom dates and metric through site setup', async ({ p
   expect(Object.fromEntries(new URL(page.url()).searchParams)).toMatchObject(filters);
 });
 
+test('missing pages stay visible without data, and do not claim zero while a filter is on', async ({ page }) => {
+  const card = page.getByRole('region', { name: 'Missing pages' });
+  await page.goto(base + '/dashboard?site=docs.example.com');
+  await expect(card).toContainText('No missing pages in this period.');
+  await page.goto(base + '/dashboard?site=example.com&period=90d');
+  await expect(card).toContainText('No missing pages in this period.');
+  await expect(card).toContainText('0 visits');
+  await page.goto(base + '/dashboard?site=example.com&period=90d&device=desktop');
+  await expect(card).toContainText('Clear all filters to see them.');
+  await expect(card.getByRole('button', { name: 'View data' })).toHaveCount(0);
+  await expect(card).toContainText('—');
+});
+
 test('keyboard cannot open stale quality data while the filtered report is pending', async ({ page }) => {
   await start(page);
   await page.locator('#source-tab-campaigns').click();
