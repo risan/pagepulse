@@ -32,16 +32,20 @@ import {
 
 const SITE_COLUMNS = 'id, name, domain, created_at, popular, public_stats';
 
+async function isEmpty(db: D1Database): Promise<boolean> {
+  const used = await db
+    .prepare("SELECT 1 FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' LIMIT 1")
+    .first();
+  return !used;
+}
+
 /**
  * Creates the tables of a new install. A database that already holds a table is left alone: it belongs to
  * something else, or it is damaged. Every statement skips what exists, so two requests at the same time
  * do no harm.
  */
 export async function createTablesIfNew(db: D1Database): Promise<void> {
-  const used = await db
-    .prepare("SELECT 1 FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' LIMIT 1")
-    .first();
-  if (used) {
+  if (!(await isEmpty(db))) {
     return;
   }
 
@@ -92,11 +96,20 @@ export async function insertSite(db: D1Database, domain: string, name: string): 
 }
 
 export async function findSite(db: D1Database, site: string): Promise<Site | null> {
-  return await db
-    .prepare(`SELECT ${SITE_COLUMNS} FROM sites WHERE (id = ?1 OR domain = ?1) AND removed_at IS NULL
-      ORDER BY id = ?1 DESC LIMIT 1`)
-    .bind(site)
-    .first<Site>();
+  try {
+    return await db
+      .prepare(`SELECT ${SITE_COLUMNS} FROM sites WHERE (id = ?1 OR domain = ?1) AND removed_at IS NULL
+        ORDER BY id = ?1 DESC LIMIT 1`)
+      .bind(site)
+      .first<Site>();
+  } catch (err) {
+    // A new install has no tables, so no sites, until the owner opens the dashboard.
+    if (await isEmpty(db)) {
+      return null;
+    }
+
+    throw err;
+  }
 }
 
 /** Null leaves a value as it is, so an old dashboard tab cannot bring back a setting it did not change. */

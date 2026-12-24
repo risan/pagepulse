@@ -103,6 +103,7 @@ You get a report every Monday, and a message when a site suddenly has much more 
 | What you see | What to do |
 | :--- | :--- |
 | The deploy page says "Your GitHub authorization has expired" | [Deploy from your own computer](./docs/setup.md#deploy-from-your-own-computer). Or [uninstall Cloudflare's app on GitHub](https://github.com/settings/installations) and connect again. Uninstalling also stops the automatic deploys of your other Cloudflare projects |
+| The deploy ends with an error about "cron triggers" | Cloudflare's free plan allows 5 timers for all your Workers together, and Pagepulse needs one, or two with [backups](./docs/setup.md#backups). Remove timers from other Workers, then deploy again. |
 | The dashboard answers "403" | Access does not protect this address yet. Check the hostname and the path `dashboard` in step 3. |
 | "403" after signing in | `ACCESS_AUD` holds the tag of another application. Copy it again. |
 | `/script.js` asks you to sign in | Access protects the whole address. Set its path to `dashboard`. |

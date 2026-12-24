@@ -128,6 +128,13 @@ because R2 asks for a payment method. Its [first 10 GB are free](https://develop
    **Settings** → **Builds** → **Deploy command**, and start a new build.
 3. Wait 15 minutes, then look into the bucket. It has one file under `daily` and one under `monthly`.
 
+Cloudflare's free plan allows
+[5 timers (Cron Triggers)](https://developers.cloudflare.com/workers/platform/limits/#account-plan-limits) for all
+Workers in your account together. Pagepulse uses one for the emails, and one more for the backups. When none is
+free, the deploy ends with the error "This account has reached the Workers Free limit of 5 cron triggers". The new
+version is then online, but it makes no backups. Remove a timer from another Worker, or use the paid plan. Then deploy
+again.
+
 Always deploy with this command from now on. A normal deploy turns the backups off, and the files stay in the
 bucket until you delete them. Keep the bucket private: the files hold all your data.
 

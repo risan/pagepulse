@@ -61,6 +61,35 @@ describe('A new install with an empty database', () => {
   });
 
   it.each([
+    ['GET', '/api/v1/stats?site=example.com&slug=a'],
+    ['GET', '/api/v1/stats/batch?site=example.com&slugs=a'],
+    ['GET', '/api/v1/popular?site=example.com'],
+    ['GET', '/api/stats?site=example.com&slug=a'],
+    ['POST', '/api/v1/views'],
+    ['POST', '/api/v1/event'],
+    ['POST', '/api/v1/engagement'],
+    ['POST', '/api/v1/clicks'],
+    ['POST', '/api/v1/outbound'],
+    ['POST', '/api/v1/missing'],
+    ['POST', '/api/v1/likes'],
+    ['POST', '/api/views'],
+    ['POST', '/api/likes'],
+  ])('knows no site yet for %s %s', async (method, path) => {
+    const body = method === 'POST' ? JSON.stringify({ site: 'example.com', path: '/a', slug: 'a' }) : undefined;
+    const headers = { Origin: 'https://example.com', 'User-Agent': 'Mozilla/5.0 Firefox/140.0' };
+    const response = await call(new Request(`${BASE}${path}`, { method, headers, body }));
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'Unknown site' });
+    expect(await objects()).toEqual([]);
+  });
+
+  it('has no public statistics page yet', async () => {
+    expect((await call(get('/public/example.com'))).status).toBe(404);
+    expect(await objects()).toEqual([]);
+  });
+
+  it.each([
     ['of another app', 'CREATE TABLE customers (id INTEGER)'],
     ['without its sites table', 'CREATE TABLE page_stats (site TEXT, slug TEXT)'],
     ['of an older version', 'CREATE TABLE sites (id TEXT, name TEXT, domain TEXT)'],
@@ -68,6 +97,7 @@ describe('A new install with an empty database', () => {
     await env.DB.prepare(sql).run();
     const before = await objects();
     expect((await call(get('/dashboard/api/sites'), devAccess())).status).toBe(500);
+    expect((await call(get('/public/example.com'))).status).toBe(500);
     expect(await objects()).toEqual(before);
   });
 });
