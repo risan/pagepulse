@@ -1,8 +1,10 @@
 import { EFFECTIVE_SOURCE_GROUP_SQL, rankedSources } from './db';
 import {
+  backupEmail,
   spikeEmail,
   weeklyEmail,
   type EmailContent,
+  type LastBackup,
   type SiteWeek,
   type Spike,
   type WeekTotals,
@@ -14,6 +16,7 @@ import { randomHex, sqlDateTime } from './utils';
 
 const CLAIM_MS = 30 * 60 * 1000;
 const SPIKE_PAUSE_MS = 48 * 60 * 60 * 1000;
+const BACKUP_ALERT_PAUSE_MS = 7 * DAY_MS;
 const SPIKE_MIN_VIEWS = 50;
 const SPIKE_FACTOR = 3;
 const SPIKE_BASELINE_DAYS = 28;
@@ -42,7 +45,7 @@ interface Job {
 
 interface Notification {
   site: string;
-  kind: 'weekly' | 'spike';
+  kind: 'weekly' | 'spike' | 'backup';
   /** Skip when this period or a later one was sent. */
   period?: string;
   /** Skip when an email was sent less than this long ago. */
@@ -340,13 +343,29 @@ async function logFailure(what: string, run: () => Promise<void>): Promise<void>
   }
 }
 
-export async function sendDueEmails(env: Env, clock: () => Date = () => new Date()): Promise<void> {
+function createJob(env: Env, clock: () => Date): Job | null {
   const mailer = createMailer(env);
-  if (!mailer) {
+  return (
+    mailer && { db: env.DB, mailer, clock, timeZone: env.REPORT_TIME_ZONE || 'UTC', dashboard: env.DASHBOARD_URL }
+  );
+}
+
+/** At most one email a week while the backups fail. */
+export async function sendBackupAlert(env: Env, clock: () => Date, last: LastBackup): Promise<void> {
+  const job = createJob(env, clock);
+  if (job) {
+    await logFailure('backup email', () =>
+      sendOnce(job, { site: '', kind: 'backup', pauseMs: BACKUP_ALERT_PAUSE_MS }, async () => backupEmail(last)),
+    );
+  }
+}
+
+export async function sendDueEmails(env: Env, clock: () => Date = () => new Date()): Promise<void> {
+  const job = createJob(env, clock);
+  if (!job) {
     return;
   }
 
-  const job = { db: env.DB, mailer, clock, timeZone: env.REPORT_TIME_ZONE || 'UTC', dashboard: env.DASHBOARD_URL };
   await logFailure('weekly email', () => sendWeekly(job));
   await logFailure('spike emails', () => sendSpikes(job));
 }

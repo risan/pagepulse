@@ -8,6 +8,7 @@
     "dev": "wrangler dev",
     "preview": "wrangler deploy --dry-run",
     "deploy": "wrangler deploy",
+    "deploy:backups": "node scripts/deploy-with-backups.mjs",
     "db:init:local": "wrangler d1 execute DB --local --file=schema.sql",
     "typecheck": "npm run build && tsc --noEmit && tsc --noEmit -p test && vue-tsc --noEmit -p tsconfig.web.json",
     "lint": "oxlint --vue-plugin web",

@@ -1,7 +1,7 @@
 # Setup
 
 The [README](../README.md#set-it-up) has the steps for a new install. This guide covers the rest: emails,
-other ways to deploy, and every setting.
+other ways to deploy, backups, and every setting.
 
 ## Emails
 
@@ -83,6 +83,47 @@ work for you. If you want them, create a second database, put its ID under `prev
 `npx wrangler preview`.
 
 When a new version changes the database, [run its migration](./upgrading.md) before you push.
+
+## Backups
+
+Cloudflare can take a D1 database back to any minute of the
+[last 7 days, or 30 days on the paid plan](https://developers.cloudflare.com/d1/reference/time-travel/). For
+older mistakes, Pagepulse can save a copy every day in R2, Cloudflare's file storage. This is off by default,
+because R2 asks for a payment method. Its [first 10 GB are free](https://developers.cloudflare.com/r2/pricing/).
+
+1. In the Cloudflare dashboard, open **R2** and turn it on.
+2. Deploy with `npm run deploy:backups` in place of `npm run deploy`. It creates the bucket
+   `pagepulse-backups`, named after your Worker. If Cloudflare deploys your pushes, enter this command under
+   **Settings** → **Builds** → **Deploy command**, and start a new build.
+3. After the next half hour (such as 10:30), look into the bucket. It has one file under `daily` and one under
+   `monthly`.
+
+Always deploy with this command from now on. A normal deploy turns the backups off.
+
+Each file is a compressed copy of the whole database. Pagepulse keeps the last 14 days, and the first copy of
+each of the last 3 months. It leaves out the random values behind the
+[visitor hashes](./metrics.md#what-is-stored). With [emails](#emails) on, you get a message when the backups
+stop working. The copies are in the same Cloudflare account, so download one sometimes.
+
+### Restore a backup
+
+A backup goes into a new, empty database. Your current database does not change.
+
+1. Download a file from the bucket and unpack it. In the dashboard, or with these commands:
+
+   ```bash
+   npx wrangler r2 object get pagepulse-backups/daily/2026-12-24.sql.gz --remote --file backup.sql.gz
+   gunzip backup.sql.gz
+   ```
+
+2. Create a database and fill it:
+
+   ```bash
+   npx wrangler d1 create pagepulse-restored
+   npx wrangler d1 execute pagepulse-restored --remote --file backup.sql
+   ```
+
+3. In `wrangler.jsonc`, put the new name and ID under the first `d1_databases`. Then deploy.
 
 ## Settings
 

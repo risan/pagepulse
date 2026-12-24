@@ -8,7 +8,8 @@ your copy from GitHub or GitLab, and run `npx wrangler login` in its folder.
 2. Run `npm ci`.
 3. Change the database, if the new version needs it. Do this **before** you deploy, and before you push if
    Cloudflare deploys your pushes.
-4. Push the change if Cloudflare deploys your pushes. Otherwise run `npm run deploy`.
+4. Push the change if Cloudflare deploys your pushes. Otherwise run `npm run deploy`, or
+   `npm run deploy:backups` if you use [backups](./setup.md#backups).
 
 ## Change the database
 

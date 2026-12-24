@@ -14,6 +14,8 @@ export interface Env {
   REPORT_TIME_ZONE?: string;
   // Where the emails link to, such as https://stats.example.com; no links when missing.
   DASHBOARD_URL?: string;
+  // Optional: the bucket for the daily backup. Only `npm run deploy:backups` adds it.
+  BACKUPS?: R2Bucket;
 }
 
 export interface Site {

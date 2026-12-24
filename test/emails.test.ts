@@ -723,7 +723,7 @@ describe('without a complete setup', () => {
   it('runs from the hourly trigger, and the test setup itself has no recipient', async () => {
     expect(env.REPORT_EMAIL).toBeUndefined();
     const { fake, sent } = mailEnv();
-    await worker.scheduled({} as ScheduledController, fake);
+    await worker.scheduled({ cron: '0 * * * *' } as ScheduledController, fake);
     expect(sent.map(({ subject }) => subject.split(':')[0])).toEqual(['Weekly report']);
   });
 });

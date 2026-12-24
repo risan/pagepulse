@@ -55,6 +55,7 @@ import {
   type EventContext,
 } from './db';
 import { serveDashboardAsset } from './dashboard';
+import { BACKUP_CRON, runBackup } from './backup';
 import { sendDueEmails } from './emails';
 import { TRACKER_JS } from '../generated/dashboard-assets.generated';
 
@@ -1029,7 +1030,12 @@ export default {
     return handlePublic(request, env, ctx, url);
   },
 
-  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+  async scheduled(controller: ScheduledController, env: Env): Promise<void> {
+    if (controller.cron === BACKUP_CRON) {
+      await runBackup(env);
+      return;
+    }
+
     await sendDueEmails(env);
   },
 } satisfies ExportedHandler<Env>;
