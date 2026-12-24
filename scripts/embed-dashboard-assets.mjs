@@ -43,12 +43,28 @@ async function collectFiles(directory) {
   return files;
 }
 
-// Before the files are collected, because source maps are not public.
-await publishMaps(distDirectory, { prefix: '/dashboard/' });
-
 // The dashboard may send its errors to this address. Empty when error reports are off, as in web/errors.ts.
 const { VITE_OOOPS_ENDPOINT: endpoint, VITE_OOOPS_KEY: key } = loadEnv('production', join(root, 'web'), 'VITE_');
 const errorOrigin = endpoint && key && buildRelease() ? new URL(endpoint).origin : '';
+
+// Before the files are collected, because source maps are not public. An export of Ooops! belongs to one tracker, and
+// a copy of Pagepulse can still have the author's. The upload token must never go there.
+let wrongTracker = false;
+await publishMaps(distDirectory, {
+  prefix: '/dashboard/',
+  request: async (url, init) => {
+    if (new URL(url).origin !== errorOrigin) {
+      wrongTracker = true;
+      throw new Error('Wrong tracker');
+    }
+
+    return fetch(url, init);
+  },
+});
+
+if (wrongTracker) {
+  console.warn('Warning: web/vendor/ooops belongs to another tracker than VITE_OOOPS_ENDPOINT (see docs/setup.md).');
+}
 
 // Keep the embedded Worker small. Reports only identify a city by country and
 // name, so prefer the most populous match when multiple cities share a name.
