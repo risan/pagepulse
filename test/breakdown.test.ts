@@ -1037,6 +1037,34 @@ describe('a report over all sites', () => {
     expect(await (await api('live?site=all')).json()).toEqual({ live: 3 });
   });
 
+  it('lists every active site with its own numbers', async () => {
+    const day = 24 * 60 * MINUTE;
+    await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('quiet.com', 'Quiet', 'quiet.com')").run();
+    await seed([
+      { site: 'a.com', slug: 'index', path: '/', hash: 'a3', ago: 9 * day },
+      { site: 'quiet.com', slug: 'index', path: '/', hash: 'q1', ago: 9 * day },
+      { site: 'quiet.com', slug: 'index', path: '/', hash: 'q2', ago: 10 * day },
+    ]);
+    const projects = async (query: string) => (await breakdown(query)).projects;
+
+    expect(await projects('site=all&period=7d')).toEqual([
+      { id: 'a.com', name: 'A', domain: 'a.com', views: 2, visitors: 1, previous_views: 1 },
+      { id: 'b.com', name: 'B', domain: 'www.New-B.com', views: 2, visitors: 2, previous_views: 0 },
+      { id: 'quiet.com', name: 'Quiet', domain: 'quiet.com', views: 0, visitors: 0, previous_views: 2 },
+    ]);
+    expect(await projects('site=all&period=7d&device=mobile')).toMatchObject([
+      { id: 'b.com', views: 1, visitors: 1 },
+      { id: 'a.com', views: 0, previous_views: 0 },
+      { id: 'quiet.com', views: 0, previous_views: 0 },
+    ]);
+    expect(await projects('site=all&period=7d&page=a.com/index')).toMatchObject([
+      { id: 'a.com', views: 1, previous_views: 1 },
+      { id: 'quiet.com', views: 0 },
+      { id: 'b.com', views: 0 },
+    ]);
+    expect(await projects('site=a.com&period=7d')).toBeNull();
+  });
+
   it('filters by a page of one site, by ID or by address, and by other values', async () => {
     for (const page of ['new-b.com/index', 'new-b.com/', 'slug:new-b.com/index', 'https://www.new-b.com/']) {
       const report = await breakdown(`site=all&period=7d&page=${encodeURIComponent(page)}`);
@@ -1078,6 +1106,9 @@ describe('a report over all sites', () => {
     expect(await views()).toBe(4);
     await env.DB.prepare("UPDATE sites SET removed_at = datetime('now') WHERE id = 'a.com'").run();
     expect(await views()).toBe(2);
+    await env.DB.prepare("UPDATE sites SET name = 'New name' WHERE id = 'b.com'").run();
+    const report = await (await api('breakdown?site=all&period=30d')).json<Breakdown>();
+    expect(report.projects).toMatchObject([{ id: 'b.com', name: 'New name' }]);
     await env.DB.prepare('UPDATE sites SET removed_at = datetime(\'now\')').run();
     expect((await api('breakdown?site=all&period=30d')).status).toBe(404);
   });
@@ -2373,7 +2404,7 @@ describe('breakdown cache', () => {
   it('puts a version in the cache key so a new JSON shape never meets an old entry', () => {
     const key = breakdownCacheKey(BASE, 'example.com', '7d', null);
 
-    expect(BREAKDOWN_CACHE_VERSION).toBe('v16');
+    expect(BREAKDOWN_CACHE_VERSION).toBe('v17');
     expect(new URL(key.url).pathname).toBe(`/dashboard/api/breakdown/cache/${BREAKDOWN_CACHE_VERSION}`);
   });
 

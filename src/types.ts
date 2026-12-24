@@ -192,6 +192,10 @@ export interface Breakdown {
   missing: { path: string; source: string | null; hits: number }[];
   /** Null while a page or another filter is on. */
   missing_hits: number | null;
+  /** Every active site in a report over all sites; null in the report of one site. */
+  projects:
+    | { id: string; name: string; domain: string; views: number; visitors: number; previous_views: number }[]
+    | null;
   entry_pages: PageBreakdown[];
   channels: {
     channel: SourceGroup;

@@ -59,6 +59,7 @@ function makeData(overrides: Partial<InsightData> = {}): InsightData {
     buttons: [],
     missing: [],
     missing_hits: 0,
+    projects: null,
     pages: [],
     entry_pages: [],
     channels: [],

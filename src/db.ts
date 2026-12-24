@@ -757,7 +757,7 @@ function reportScope(site: string): { events: string; ofSite: string } {
   const name = "CASE WHEN s.domain LIKE 'www.%' THEN lower(substr(s.domain, 5)) ELSE lower(s.domain) END";
   return {
     events: `(
-      SELECT e.id, e.type, e.created_at, e.value, e.visitor_hash, e.engaged_ms, e.scroll_depth, e.source_group,
+      SELECT e.id, e.site, e.type, e.created_at, e.value, e.visitor_hash, e.engaged_ms, e.scroll_depth, e.source_group,
         e.country, e.city, e.browser, e.os, e.device, e.utm_source, e.utm_medium, e.utm_campaign,
         ${name} || '/' || e.slug AS slug,
         CASE WHEN e.type IN ('outbound', 'click') THEN e.path ELSE ${name} || e.path END AS path,
@@ -1356,8 +1356,23 @@ export async function getBreakdown(
       GROUP BY 1 ORDER BY views DESC, 1 ASC LIMIT 10`),
   };
 
+  const projectsQuery = compared(`
+    SELECT s.id, s.name, s.domain, COALESCE(cur.views, 0) AS views, COALESCE(cur.visitors, 0) AS visitors,
+      COALESCE(prev.views, 0) AS previous_views
+    FROM sites AS s
+    LEFT JOIN (
+      SELECT site, COUNT(*) AS views, COUNT(DISTINCT visitor_hash) AS visitors
+      FROM ${events} WHERE ${currentViews} GROUP BY site
+    ) AS cur ON cur.site = s.id
+    LEFT JOIN (
+      SELECT site, COUNT(*) AS views FROM ${events} WHERE ${previousViews} GROUP BY site
+    ) AS prev ON prev.site = s.id
+    WHERE s.removed_at IS NULL
+    ORDER BY views DESC, s.domain ASC`);
+
   const queryNames = Object.keys(queries) as (keyof typeof queries)[];
-  const results = await db.batch(Object.values(queries));
+  const allSites = site === ALL_SITES;
+  const results = await db.batch([...Object.values(queries), ...(allSites ? [projectsQuery] : [])]);
   const rows = <T>(name: keyof typeof queries) => results[queryNames.indexOf(name)].results as T[];
   const [totals] = rows<TotalsRow>('totals');
   const [bounce] = rows<BounceRow>('bounce');
@@ -1483,6 +1498,7 @@ export async function getBreakdown(
       clicks: outbound[0]?.total ?? 0,
       button_clicks: buttons[0]?.total ?? 0,
     },
+    projects: allSites ? (results[queryNames.length].results as NonNullable<Breakdown['projects']>) : null,
     entry_pages: entryPages,
     channels,
     referrers: rows<Breakdown['referrers'][number]>('referrers'),

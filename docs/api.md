@@ -183,6 +183,7 @@ any filter.
   Websites have at most 20 rows and campaigns 10. `reader_totals` has the full counts for reading, transitions,
   exits, link clicks (`clicks`), and button clicks (`button_clicks`), and `missing_hits` for missing pages
   (`null` while a filter is on).
+- `projects`: with `site=all`, every active site with its `views`, `visitors`, and `previous_views`. Otherwise `null`.
 - `timed_views` and `scroll_views`: how many views reported a time and a depth. Averages use only those.
 - `hours`, `engagement`, `scroll`: views by weekday and hour, by time on page, and by scroll depth.
 - `insights`: the short sentences.

@@ -12,6 +12,7 @@ import CardHelp from './components/CardHelp.vue';
 import AnalyticsGrid from './components/AnalyticsGrid.vue';
 import RowActions from './components/RowActions.vue';
 import type { GridColumn, GridSort } from './components/data-grid';
+import { viewsChangeColumn } from './components/views-change';
 
 type PageMode = 'all' | 'entry';
 type SourceMode = 'channels' | 'referrers' | 'campaigns';
@@ -57,7 +58,6 @@ const filterState = computed<Record<string, string | null>>(() => ({
 }));
 
 const pageRows = computed(() => (pageMode.value === 'all' ? props.data.pages : props.data.entry_pages));
-const canCompare = computed(() => props.data.period !== 'all' && props.data.previous.views > 0);
 const canShowLikes = computed(() => likesAvailable(route.query));
 const pageEmpty = computed(() =>
   pageMode.value === 'entry' ? 'No visits began on a page in this period.' : 'No page views in this period.',
@@ -98,23 +98,7 @@ const sourceScope = computed(() => {
     : 'Visits from links with campaign tracking tags.';
 });
 
-type ComparedViews = Pick<PageBreakdown, 'views' | 'previous_views'>;
-const changeColumn: GridColumn<ComparedViews> = {
-  id: 'change',
-  label: 'Change',
-  value: changeValue,
-  format: formatChange,
-  changeHint: (row) => {
-    if (changeValue(row) === null) {
-      return undefined;
-    }
-
-    return `${row.previous_views.toLocaleString('en-US')} → ${row.views.toLocaleString('en-US')} views`;
-  },
-  searchValue: (row) => formatChange(changeValue(row)),
-  align: 'end',
-  width: '5rem',
-};
+const changeColumn = viewsChangeColumn(() => props.data);
 
 const pageColumns = computed<GridColumn<PageBreakdown>[]>(() => {
   const columns: GridColumn<PageBreakdown>[] = [
@@ -333,30 +317,6 @@ function formatDuration(value: unknown): string {
 
 function formatScroll(value: unknown): string {
   return typeof value === 'number' && Number.isFinite(value) ? `${Math.round(value)}%` : '—';
-}
-
-function changeValue(row: ComparedViews): number | null {
-  if (!canCompare.value || !Number.isFinite(row.previous_views)) {
-    return null;
-  }
-
-  if (row.previous_views === 0) {
-    return row.views > 0 ? Number.POSITIVE_INFINITY : null;
-  }
-
-  return ((row.views - row.previous_views) / row.previous_views) * 100;
-}
-
-function formatChange(change: unknown): string {
-  if (change === Number.POSITIVE_INFINITY) {
-    return 'New';
-  }
-
-  if (typeof change !== 'number') {
-    return '—';
-  }
-
-  return `${change > 0 ? '+' : ''}${Math.round(change)}%`;
 }
 
 function campaignSearchValue(row: CampaignRow): string {
