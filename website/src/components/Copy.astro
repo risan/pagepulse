@@ -5,6 +5,10 @@
     box.className = 'copyable';
     button.type = 'button';
     button.textContent = 'Copy';
+    if (/<script[^>]*data-site/.test(pre.innerText)) {
+      button.dataset.pagepulseClick = 'Copy script tag';
+    }
+
     button.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(pre.innerText);
