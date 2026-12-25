@@ -582,6 +582,7 @@ describe('POST /api/v1/engagement', () => {
     ['2001:db8:1:2::1', '2001:db8:1:2'],
     ['2001:db8::1', '2001:db8:0:0'],
     ['::1', '0:0:0:0'],
+    ['2001::1:aaaa:bbbb:cccc:dddd', '2001:0:0:1'],
     ['::ffff:192.0.2.1', '::ffff:192.0.2.1'],
   ])('counts the requests of %s under %s', async (ip, expected) => {
     const keys: string[] = [];
@@ -598,6 +599,15 @@ describe('POST /api/v1/engagement', () => {
     }
 
     expect(keys).toEqual(Object.values(routes));
+  });
+
+  it('counts two IPv6 addresses of one connection as two visitors', async () => {
+    for (const ip of ['2001:db8:1:2::1', '2001:db8:1:2::2']) {
+      await post('/api/v1/views', { site: 'example.com', path: '/a' }, { ip });
+    }
+
+    const [first, second] = await events();
+    expect(first.visitor_hash).not.toBe(second.visitor_hash);
   });
 
   it('keeps the max engaged time, capped at 30 minutes, for the same visitor only (AC7)', async () => {
