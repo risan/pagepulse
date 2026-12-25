@@ -547,6 +547,111 @@ test('a phone shows the whole day in the heatmap, and names the columns of a cam
   expect(await label(first)).toBe(true);
 });
 
+test('the list of sites shows the local day, and sorts by it', async ({ page }) => {
+  const site = (id, created_at) => ({ id, name: id, domain: id + '.example', created_at, popular: 0, public_stats: 0 });
+  const sites = [site('b', '2026-12-01 20:00:00'), site('a', '2027-01-05 01:00:00'), site('c', '2026-02-03 01:00:00')];
+  await page.route(base + '/dashboard/api/sites', (route) => route.fulfill({ json: { sites } }));
+  await page.goto(base + '/dashboard/sites');
+  await page.getByRole('button', { name: 'Sort by Added' }).click();
+  // In Jakarta, 20:00 UTC is already the next day.
+  await expect(page.locator('.analytics-grid-body [data-label=Added]')).toHaveText([
+    'Jan 5, 2027',
+    'Dec 2, 2026',
+    'Feb 3, 2026',
+  ]);
+});
+
+/** The controls with an area for the tap below 44 px, and the pairs that share a part of it. */
+function tapProblems(page, scope = 'body', narrow = '.day') {
+  return page.locator(scope).evaluate((root, narrow) => {
+    const controls = [];
+    const list = (element) =>
+      element && (/auto|scroll/.test(getComputedStyle(element).overflowY) ? element : list(element.parentElement));
+    const name = (element) => element.getAttribute('aria-label') || element.textContent.trim() || element.className;
+    for (const element of root.querySelectorAll(
+      'button, select, input, summary, [role=option], .day, .brand, .nav-link, .sign-out, .period-tab, .site-domain-link, .address',
+    )) {
+      const box = element.getBoundingClientRect();
+      if (!element.checkVisibility({ visibilityProperty: true }) || element.matches('[type=checkbox]') || !box.width) {
+        continue;
+      }
+
+      const area = getComputedStyle(element, '::after');
+      const [w, h] = area.position === 'absolute' ? [parseFloat(area.width), parseFloat(area.height)] : [0, 0];
+      const width = Math.max(box.width, w);
+      const height = Math.max(box.height, h);
+      controls.push({ element, width, height, x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    }
+
+    const small = controls
+      .filter(({ element, width, height }) => height < 43.9 || (width < 43.9 && !element.matches(narrow)))
+      .map(({ element, width, height }) => `${name(element)} ${width}x${height}`);
+    const shared = controls.flatMap((a, index) =>
+      controls.slice(index + 1).flatMap((b) => {
+        const inside = a.element.contains(b.element) || b.element.contains(a.element);
+        const clear = a.element.matches('input') && b.element.matches('.search-clear');
+        // A row that is scrolled out of its list has no area on the screen.
+        const apart = list(a.element) !== list(b.element);
+        const overlap =
+          Math.abs(a.x - b.x) < (a.width + b.width) / 2 - 0.6 && Math.abs(a.y - b.y) < (a.height + b.height) / 2 - 0.6;
+        return overlap && !inside && !clear && !apart ? [`${name(a.element)} / ${name(b.element)}`] : [];
+      }),
+    );
+    return { small, shared, tooWide: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+  }, narrow);
+}
+
+const good = { small: [], shared: [], tooWide: 0 };
+for (const [width, narrow] of [
+  // Seven days and seven periods of 44 px do not fit in the narrowest screen.
+  [320, '.day, .period-tab'],
+  [390, '.day'],
+  [820, '.day'],
+  [1280, '.day'],
+]) {
+  test.describe(`on a touch screen of ${width} px`, () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width, height: 900 } });
+
+    test('each control of the report has its own area, large enough for a finger', async ({ page }) => {
+      await start(page, 'period=30d&device=mobile');
+      await expect(page.locator('.row-action').first()).toBeVisible();
+      expect(await tapProblems(page, 'body', narrow)).toEqual(good);
+
+      const row = page.locator('.audience-table-row').first();
+      await row.locator('.row-action').first().focus();
+      await expect(row.locator('.audience-row-name-cell')).toHaveCSS('padding-right', '96px');
+
+      await page.getByLabel('Page path or slug').fill('css-grid');
+      await expect(page.locator('.match')).toHaveCount(1);
+      expect(await tapProblems(page, '.finder')).toEqual(good);
+      await page.keyboard.press('Escape');
+
+      await page.locator('.grid-pager-size-trigger').first().click();
+      expect(await tapProblems(page, '[role=listbox]:visible')).toEqual(good);
+      await page.keyboard.press('Escape');
+
+      await button(page, 'Custom dates').click();
+      await expect(page.locator('.day').first()).toBeVisible();
+      expect(await tapProblems(page, '[role=dialog]:visible')).toEqual(good);
+      await page.keyboard.press('Escape');
+
+      await page.locator('#source-tabpanel').getByRole('button', { name: 'View data' }).click();
+      expect(await tapProblems(page, 'dialog[open]')).toEqual(good);
+    });
+
+    test('each control of the sites has its own area, large enough for a finger', async ({ page }) => {
+      await page.goto(base + '/dashboard/sites?site=example.com');
+      await expect(page.locator('.site-domain-link').first()).toBeVisible();
+      expect(await tapProblems(page)).toEqual(good);
+      await page
+        .getByRole('button', { name: /^Settings for/ })
+        .first()
+        .click();
+      expect(await tapProblems(page, 'dialog[open]')).toEqual(good);
+    });
+  });
+}
+
 test('audience sorts before pagination and the mobile report fits', async ({ page }) => {
   await start(page);
   for (const kind of ['country', 'city', 'browser', 'os']) {

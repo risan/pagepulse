@@ -273,7 +273,7 @@ function rowRank(index: number): string {
 
 .audience-table-row:hover .audience-row-name-cell,
 .audience-table-row:focus-within .audience-row-name-cell {
-  padding-right: 62px !important;
+  padding-right: var(--actions-width, 62px) !important;
 }
 
 .audience-column-count {
@@ -396,7 +396,19 @@ function rowRank(index: number): string {
 
 @media (hover: none), (pointer: coarse) {
   .audience-row-name-cell {
-    padding-right: 62px !important;
+    padding-right: var(--actions-width, 62px) !important;
+  }
+}
+
+/* Room for the larger buttons, above the bar of the row. */
+@media (pointer: coarse) {
+  .audience-table-row > th,
+  .audience-table-row > td {
+    height: 52px;
+  }
+
+  .audience-table {
+    --actions-width: 96px;
   }
 }
 

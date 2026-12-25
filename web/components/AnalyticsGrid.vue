@@ -549,7 +549,7 @@ function toggleMobileSortDirection(): void {
   @container (width < 545px) {
     [data-columns='6'] .analytics-grid-row {
       gap: 4px;
-      grid-template-columns: minmax(0, 1fr) 46px 60px 38px 51px 49px;
+      grid-template-columns: minmax(0, 1fr) 46px 60px var(--share-width, 38px) 51px 49px;
     }
     [data-columns='5'] .analytics-grid-row {
       grid-template-columns: 1fr 1fr 1fr 46px 60px;
@@ -580,6 +580,16 @@ function toggleMobileSortDirection(): void {
     [data-columns='5'] .analytics-grid-row {
       grid-template-columns: 1fr 1fr 1.25fr 44px 53px;
     }
+  }
+}
+@media (pointer: coarse) {
+  .analytics-grid {
+    --share-width: 44px;
+    --buttons-width: 100px;
+  }
+
+  .analytics-grid-body .analytics-grid-row {
+    min-height: 48px;
   }
 }
 @media (max-width: 760px) {
@@ -681,7 +691,7 @@ function toggleMobileSortDirection(): void {
 
 .has-actions .analytics-grid-search {
   margin-left: auto;
-  width: min(14rem, 100% - 66px);
+  width: min(14rem, 100% - var(--buttons-width, 66px));
 }
 
 .has-actions .analytics-grid-mobile-sort {

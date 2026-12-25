@@ -289,6 +289,11 @@ input {
 input:not(:placeholder-shown) {
   padding-right: 31px;
 }
+@media (pointer: coarse) {
+  input:not(:placeholder-shown) {
+    padding-right: 48px;
+  }
+}
 .search-clear {
   position: absolute;
   right: 4px;

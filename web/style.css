@@ -1027,6 +1027,68 @@ input[type='search']::-webkit-search-cancel-button {
   }
 }
 
+/* A finger needs a larger target than a mouse. The repeated :root wins over the sizes in the components. */
+@media (pointer: coarse) {
+  :root:root:root :is(button, select, .brand, .btn, .nav-link, .sign-out, .period-tab),
+  :root:root:root input:not([type='checkbox'], [type='radio']) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  :root:root:root :is(.day, .address, [role='option']) {
+    min-height: 44px;
+  }
+
+  :root:root:root .address {
+    display: flex;
+    align-items: center;
+  }
+
+  :root:root:root .match {
+    padding-block: 12px;
+  }
+
+  summary {
+    padding-block: 13px;
+  }
+
+  .report-meta {
+    --toolbar-height: 44px;
+  }
+
+  .filter-chip {
+    padding-block: 0;
+  }
+
+  .section-title + .card-help {
+    margin-left: -9px;
+  }
+
+  /* These are part of a text or a row, so they keep their size, and only the area for the tap grows. */
+  :root:root:root :is(.insight-link, .site-domain-link, .view-change) {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  :is(.insight-link, .site-domain-link, .view-change)::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+}
+
+/* Seven tabs of 44 px do not fit here. */
+@media (pointer: coarse) and (max-width: 370px) {
+  :root:root:root .period-tab {
+    min-width: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -3,6 +3,7 @@ import type { MetricKind } from './chart-logic';
 
 const numbers = new Intl.NumberFormat('en-US');
 const rates = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
+const dates = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
 const regions = new Intl.DisplayNames(['en'], { type: 'region' });
 
 export const PERIOD_WORDS: Record<Period, { now: string; before: string }> = {
@@ -71,6 +72,17 @@ export function formatMetric(kind: MetricKind, value: number | null | undefined)
   }
 
   return kind === 'decimal' ? value.toFixed(1) : formatNumber(Math.round(value));
+}
+
+/** The local day of a UTC time from the database, such as `2026-12-25 18:30:00`. */
+export function formatDate(value: unknown): string {
+  const time = typeof value === 'string' ? Date.parse(`${value.replace(' ', 'T')}Z`) : NaN;
+  return Number.isNaN(time) ? '—' : dates.format(time);
+}
+
+/** A local day, such as `2026-12-25`. */
+export function formatDay(day: string): string {
+  return dates.format(new Date(`${day}T00:00`));
 }
 
 export function countryName(code: string): string {

@@ -27,7 +27,7 @@ import {
   type MetricKey,
   type MetricKind,
 } from './chart-logic';
-import { capitalize, formatDuration, formatMetric, formatNumber, formatShare, PERIOD_WORDS } from './format';
+import { capitalize, formatDay, formatDuration, formatMetric, formatNumber, formatShare, PERIOD_WORDS } from './format';
 
 const props = defineProps<{
   data: Breakdown;
@@ -819,7 +819,7 @@ function tickText(value: number, kind: MetricKind): string {
                 }}{{ ongoing && activePoint.index === currentSeries.length - 1 ? ' · so far' : '' }}
               </p>
               <p v-for="(note, i) in markers.get(activePoint.index)?.slice(0, 2)" :key="i" class="chart-note">
-                {{ note.date }} · {{ note.text }}
+                {{ formatDay(note.date) }} · {{ note.text }}
               </p>
               <div class="mt-2 flex items-center justify-between gap-3">
                 <span>{{ metricDefinition.label }}</span>
@@ -867,7 +867,9 @@ function tickText(value: number, kind: MetricKind): string {
 
           <details v-if="markers.size" class="note-list">
             <summary>Notes in this period ({{ Array.from(markers.values()).flat().length }})</summary>
-            <p v-for="(note, i) in Array.from(markers.values()).flat()" :key="i">{{ note.date }} · {{ note.text }}</p>
+            <p v-for="(note, i) in Array.from(markers.values()).flat()" :key="i">
+              {{ formatDay(note.date) }} · {{ note.text }}
+            </p>
           </details>
           <p class="chart-caption">
             <span v-if="chartModel.partialPath">The dashed end is the current {{ granularity }} in progress. </span>
