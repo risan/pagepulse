@@ -11,7 +11,7 @@ const props = withDefaults(
     value: string;
     label?: string;
     channel?: string;
-    filters: Record<string, string | null>;
+    filters: Record<string, string | null | undefined>;
   }>(),
   {
     label: undefined,

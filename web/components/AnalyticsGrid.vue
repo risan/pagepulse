@@ -38,6 +38,7 @@ const props = withDefaults(
 );
 
 interface GridColumnMeta {
+  labelOnPhone?: boolean;
   changeHint?: GridColumn<TData>['changeHint'];
   format?: GridColumn<TData>['format'];
   align?: 'start' | 'end';
@@ -65,6 +66,7 @@ const columns = computed<ColumnDef<typeof tableFeaturesConfig, TData>[]>(() =>
     sortDescFirst: true,
     sortUndefined: 'last',
     meta: {
+      labelOnPhone: column.labelOnPhone,
       changeHint: column.changeHint,
       format: column.format,
       align: column.align,
@@ -236,7 +238,7 @@ function toggleMobileSortDirection(): void {
         <button
           class="analytics-grid-page-button"
           type="button"
-          :aria-label="`Sort ${label} ${activeSortDesc ? 'ascending' : 'descending'}`"
+          :aria-label="`${activeSortDesc ? 'Descending' : 'Ascending'}. Change the order of ${label}`"
           @click="toggleMobileSortDirection"
         >
           <component :is="activeSortDesc ? ArrowDownIcon : ArrowUpIcon" class="size-3.5" aria-hidden="true" />
@@ -293,6 +295,7 @@ function toggleMobileSortDirection(): void {
             :class="{
               'is-numeric': cell.column.columnDef.meta?.align === 'end',
               'analytics-grid-first-cell': cell.column.id === firstColumnId,
+              'has-phone-label': cell.column.columnDef.meta?.labelOnPhone,
               'has-row-fill': cell.column.id === firstColumnId && rowFill,
             }"
             role="cell"
@@ -585,13 +588,14 @@ function toggleMobileSortDirection(): void {
   }
 
   .analytics-grid-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 0.5rem 0.8rem;
     padding: 0.65rem;
   }
 
   .analytics-grid-cell {
     display: flex;
+    grid-column: span 3;
     flex-direction: column;
     align-items: flex-start;
     gap: 0.15rem;
@@ -606,7 +610,11 @@ function toggleMobileSortDirection(): void {
     letter-spacing: 0.02em;
   }
 
-  .analytics-grid-body .analytics-grid-first-cell::before {
+  .analytics-grid-body .analytics-grid-first-cell:not(.has-phone-label)::before {
+    display: none;
+  }
+
+  .analytics-grid-first-cell::before {
     flex-shrink: 0;
   }
 
@@ -618,6 +626,7 @@ function toggleMobileSortDirection(): void {
   }
 
   .analytics-grid-row .analytics-grid-cell.is-numeric {
+    grid-column: span 2;
     text-align: left;
   }
 

@@ -9,6 +9,7 @@ import ViewDataButton from './components/ViewDataButton.vue';
 import ChartDataDialog from './components/ChartDataDialog.vue';
 import { BREAKDOWN_FILTER_KEYS, queryString } from './dashboard-data';
 import { buildHeatmapGrid, heatLevel } from './chart-logic';
+import { formatNumber, formatPercent, formatShare, PERIOD_WORDS } from './format';
 
 const props = defineProps<{
   data: Breakdown;
@@ -47,13 +48,13 @@ const heatRows = computed(() =>
 const heatPeak = computed(() => {
   const peak = heatmap.value.peak;
   return peak
-    ? `Busiest hour: ${dayShort[peak.day]} ${String(peak.hour).padStart(2, '0')}:00, ${integer(peak.views)} ${peak.views === 1 ? 'view' : 'views'}`
+    ? `Busiest hour: ${dayShort[peak.day]} ${String(peak.hour).padStart(2, '0')}:00, ${formatNumber(peak.views)} ${peak.views === 1 ? 'view' : 'views'}`
     : '';
 });
 const activeHeatLabel = computed(() => {
   const { day, hour } = activeHeatCell.value;
   const views = heatmap.value.rows[day]?.[hour] ?? 0;
-  return `${days[day]}, ${String(hour).padStart(2, '0')}:00–${String((hour + 1) % 24).padStart(2, '0')}:00: ${integer(views)} ${views === 1 ? 'page view' : 'page views'}`;
+  return `${days[day]}, ${String(hour).padStart(2, '0')}:00–${String((hour + 1) % 24).padStart(2, '0')}:00: ${formatNumber(views)} ${views === 1 ? 'page view' : 'page views'}`;
 });
 
 const timeBins = computed(() => props.data.engagement.bins ?? []);
@@ -72,21 +73,21 @@ const deepScrollViews = computed(() =>
 );
 
 const timeRows = computed(() =>
-  timeBins.value.map((bin) => [bin.label, integer(bin.views), share(bin.views, timeTotal.value)]),
+  timeBins.value.map((bin) => [bin.label, formatNumber(bin.views), formatShare(bin.views, timeTotal.value)]),
 );
 const scrollRows = computed(() =>
-  scrollBins.value.map((bin) => [bin.label, integer(bin.views), share(bin.views, scrollTotal.value)]),
+  scrollBins.value.map((bin) => [bin.label, formatNumber(bin.views), formatShare(bin.views, scrollTotal.value)]),
 );
 
 const emptyTimeText = computed(() =>
   props.data.period === 'all'
     ? 'No time on page overall. It is measured when a reader leaves or hides the page.'
-    : `No time on page yet in the ${props.data.ongoing ? periodWords[props.data.period] : 'selected range'}. It is measured when a reader leaves or hides the page.`,
+    : `No time on page yet in the ${props.data.ongoing ? PERIOD_WORDS[props.data.period].now : 'selected range'}. It is measured when a reader leaves or hides the page.`,
 );
 const emptyScrollText = computed(() =>
   props.data.period === 'all'
     ? 'No scroll depth overall. It is reported when readers hide or leave the page.'
-    : `No scroll depth yet in the ${props.data.ongoing ? periodWords[props.data.period] : 'selected range'}. It is reported when readers hide or leave the page.`,
+    : `No scroll depth yet in the ${props.data.ongoing ? PERIOD_WORDS[props.data.period].now : 'selected range'}. It is reported when readers hide or leave the page.`,
 );
 
 function onHeatKeydown(event: KeyboardEvent, day: number, hour: number): void {
@@ -120,48 +121,8 @@ function onHeatKeydown(event: KeyboardEvent, day: number, hour: number): void {
   });
 }
 
-function onHeatFocus(day: number, hour: number): void {
+function activateHeatCell(day: number, hour: number): void {
   activeHeatCell.value = { day, hour };
-}
-
-function onHeatPointer(day: number, hour: number): void {
-  activeHeatCell.value = { day, hour };
-}
-
-function integer(value: number): string {
-  return new Intl.NumberFormat('en-US').format(Math.round(value));
-}
-
-function share(part: number, whole: number): string {
-  if (whole <= 0) {
-    return '0%';
-  }
-
-  const percent = (part / whole) * 100;
-  if (percent > 0 && percent < 1) {
-    return '<1%';
-  }
-
-  return `${Math.round(percent)}%`;
-}
-
-function percent(value: number): string {
-  return `${Math.round(value)}%`;
-}
-
-function duration(seconds: number | null): string {
-  if (seconds === null) {
-    return '—';
-  }
-
-  const total = Math.round(seconds);
-  const minutes = Math.floor(total / 60);
-  const remainder = total % 60;
-  if (minutes === 0) {
-    return `${remainder}s`;
-  }
-
-  return remainder === 0 ? `${minutes}m` : `${minutes}m ${String(remainder).padStart(2, '0')}s`;
 }
 
 function barWidth(value: number, maximum: number): string {
@@ -171,16 +132,6 @@ function barWidth(value: number, maximum: number): string {
 
   return `${Math.max(0, Math.min(100, (value / maximum) * 100)).toFixed(1)}%`;
 }
-
-const periodWords: Record<Breakdown['period'], string> = {
-  '24h': 'last 24 hours',
-  '7d': 'last 7 days',
-  '30d': 'last 30 days',
-  '90d': 'last 90 days',
-  '12mo': 'last 12 months',
-  all: 'all time',
-  custom: 'selected range',
-};
 </script>
 
 <template>
@@ -205,57 +156,55 @@ const periodWords: Record<Breakdown['period'], string> = {
           {{
             data.period === 'all'
               ? 'No page views overall.'
-              : `No page views in the ${data.ongoing ? periodWords[data.period] : 'selected range'}.`
+              : `No page views in the ${data.ongoing ? PERIOD_WORDS[data.period].now : 'selected range'}.`
           }}
         </p>
         <div v-else class="heatmap-content">
-          <div class="heatmap-scroll">
-            <table
-              ref="heatTable"
-              class="heatmap-table"
-              role="grid"
-              :aria-label="`Page views by weekday and hour in your local time. Use arrow keys to inspect cells. ${routeScope}`"
-            >
-              <thead>
-                <tr role="row">
-                  <th scope="col" role="columnheader" class="heatmap-day-heading">Day</th>
-                  <th v-for="hour in 24" :key="hour" scope="col" role="columnheader" class="heatmap-hour-heading">
-                    {{ String(hour - 1).padStart(2, '0') }}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="(row, day) in heatmap.rows" :key="day" role="row">
-                  <th scope="row" role="rowheader" class="heatmap-day-heading heatmap-row-heading">
-                    {{ dayShort[day] }}
-                  </th>
-                  <Tip
-                    v-for="(views, hour) in row"
-                    :key="hour"
-                    :text="`${days[day]}, ${String(hour).padStart(2, '0')}:00–${String((hour + 1) % 24).padStart(2, '0')}:00 · ${integer(views)} ${views === 1 ? 'view' : 'views'}`"
-                    :delay="0"
+          <table
+            ref="heatTable"
+            class="heatmap-table"
+            role="grid"
+            :aria-label="`Page views by weekday and hour in your local time. Use arrow keys to inspect cells. ${routeScope}`"
+          >
+            <thead>
+              <tr role="row">
+                <th scope="col" role="columnheader" class="heatmap-day-heading">Day</th>
+                <th v-for="hour in 24" :key="hour" scope="col" role="columnheader" class="heatmap-hour-heading">
+                  {{ String(hour - 1).padStart(2, '0') }}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(row, day) in heatmap.rows" :key="day" role="row">
+                <th scope="row" role="rowheader" class="heatmap-day-heading heatmap-row-heading">
+                  {{ dayShort[day] }}
+                </th>
+                <Tip
+                  v-for="(views, hour) in row"
+                  :key="hour"
+                  :text="`${days[day]}, ${String(hour).padStart(2, '0')}:00–${String((hour + 1) % 24).padStart(2, '0')}:00 · ${formatNumber(views)} ${views === 1 ? 'view' : 'views'}`"
+                  :delay="0"
+                >
+                  <td
+                    role="gridcell"
+                    :data-heat-cell="`${day}-${hour}`"
+                    :tabindex="activeHeatCell.day === day && activeHeatCell.hour === hour ? 0 : -1"
+                    :aria-label="`${days[day]}, ${String(hour).padStart(2, '0')}:00 to ${String((hour + 1) % 24).padStart(2, '0')}:00, ${formatNumber(views)} ${views === 1 ? 'page view' : 'page views'}`"
+                    class="heatmap-cell"
+                    @focus="activateHeatCell(day, hour)"
+                    @pointerenter="activateHeatCell(day, hour)"
+                    @keydown="onHeatKeydown($event, day, hour)"
                   >
-                    <td
-                      role="gridcell"
-                      :data-heat-cell="`${day}-${hour}`"
-                      :tabindex="activeHeatCell.day === day && activeHeatCell.hour === hour ? 0 : -1"
-                      :aria-label="`${days[day]}, ${String(hour).padStart(2, '0')}:00 to ${String((hour + 1) % 24).padStart(2, '0')}:00, ${integer(views)} ${views === 1 ? 'page view' : 'page views'}`"
-                      class="heatmap-cell"
-                      @focus="onHeatFocus(day, hour)"
-                      @pointerenter="onHeatPointer(day, hour)"
-                      @keydown="onHeatKeydown($event, day, hour)"
-                    >
-                      <span
-                        class="heatmap-cell-fill"
-                        :class="`heat-level-${heatLevel(views, heatmap.percentileMax)}`"
-                        aria-hidden="true"
-                      />
-                    </td>
-                  </Tip>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+                    <span
+                      class="heatmap-cell-fill"
+                      :class="`heat-level-${heatLevel(views, heatmap.percentileMax)}`"
+                      aria-hidden="true"
+                    />
+                  </td>
+                </Tip>
+              </tr>
+            </tbody>
+          </table>
           <div class="heatmap-footer">
             <p class="heatmap-peak">{{ heatPeak }}</p>
             <div class="heatmap-legend" aria-hidden="true">
@@ -284,8 +233,8 @@ const periodWords: Record<Breakdown['period'], string> = {
         </header>
 
         <p v-if="data.summary.views" class="engagement-caption">
-          Measured on <strong>{{ integer(timeTotal) }} of {{ integer(data.summary.views) }} views</strong> ({{
-            share(timeTotal, data.summary.views)
+          Measured on <strong>{{ formatNumber(timeTotal) }} of {{ formatNumber(data.summary.views) }} views</strong> ({{
+            formatShare(timeTotal, data.summary.views)
           }}
           coverage)
         </p>
@@ -293,12 +242,12 @@ const periodWords: Record<Breakdown['period'], string> = {
         <template v-else>
           <p class="engagement-note">
             <strong
-              >{{ integer(longReadViews) }} of {{ integer(timeTotal) }} measured views ({{
-                share(longReadViews, timeTotal)
+              >{{ formatNumber(longReadViews) }} of {{ formatNumber(timeTotal) }} measured views ({{
+                formatShare(longReadViews, timeTotal)
               }})</strong
             >
             lasted at least a minute.
-            <span>{{ share(quickViews, timeTotal) }} lasted under 10 seconds.</span>
+            <span>{{ formatShare(quickViews, timeTotal) }} lasted under 10 seconds.</span>
           </p>
           <ol class="distribution-list">
             <li v-for="bin in timeBins" :key="bin.label" class="distribution-row">
@@ -310,8 +259,8 @@ const periodWords: Record<Breakdown['period'], string> = {
                   :style="{ width: barWidth(bin.views, timeMaximum) }"
                 />
               </span>
-              <span class="distribution-count">{{ integer(bin.views) }}</span>
-              <span class="distribution-share">{{ share(bin.views, timeTotal) }}</span>
+              <span class="distribution-count">{{ formatNumber(bin.views) }}</span>
+              <span class="distribution-share">{{ formatShare(bin.views, timeTotal) }}</span>
             </li>
           </ol>
         </template>
@@ -333,8 +282,9 @@ const periodWords: Record<Breakdown['period'], string> = {
         </header>
 
         <p v-if="data.summary.views" class="engagement-caption">
-          Measured on <strong>{{ integer(scrollTotal) }} of {{ integer(data.summary.views) }} views</strong> ({{
-            share(scrollTotal, data.summary.views)
+          Measured on
+          <strong>{{ formatNumber(scrollTotal) }} of {{ formatNumber(data.summary.views) }} views</strong> ({{
+            formatShare(scrollTotal, data.summary.views)
           }}
           coverage)
         </p>
@@ -342,13 +292,13 @@ const periodWords: Record<Breakdown['period'], string> = {
         <template v-else>
           <p class="engagement-note">
             <strong
-              >{{ integer(deepScrollViews) }} of {{ integer(scrollTotal) }} measured views ({{
-                share(deepScrollViews, scrollTotal)
+              >{{ formatNumber(deepScrollViews) }} of {{ formatNumber(scrollTotal) }} measured views ({{
+                formatShare(deepScrollViews, scrollTotal)
               }})</strong
             >
             reached 75% depth.
             <span v-if="data.summary.avg_scroll_depth !== null">
-              Average depth: {{ percent(data.summary.avg_scroll_depth) }}.
+              Average depth: {{ formatPercent(data.summary.avg_scroll_depth) }}.
             </span>
           </p>
           <ol class="distribution-list">
@@ -361,8 +311,8 @@ const periodWords: Record<Breakdown['period'], string> = {
                   :style="{ width: barWidth(bin.views, scrollMaximum) }"
                 />
               </span>
-              <span class="distribution-count">{{ integer(bin.views) }}</span>
-              <span class="distribution-share">{{ share(bin.views, scrollTotal) }}</span>
+              <span class="distribution-count">{{ formatNumber(bin.views) }}</span>
+              <span class="distribution-share">{{ formatShare(bin.views, scrollTotal) }}</span>
             </li>
           </ol>
         </template>
@@ -426,16 +376,12 @@ const periodWords: Record<Breakdown['period'], string> = {
 }
 
 .heatmap-content {
+  container-type: inline-size;
   min-width: 0;
 }
 
-.heatmap-scroll {
-  max-width: 100%;
-  overflow-x: auto;
-}
 .heatmap-table {
   width: 100%;
-  min-width: 480px;
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 2px;
@@ -445,12 +391,8 @@ const periodWords: Record<Breakdown['period'], string> = {
 }
 
 .heatmap-day-heading {
-  position: sticky;
-  left: 0;
-  z-index: 1;
   width: 32px;
   padding: 1px;
-  background: var(--panel);
   color: var(--muted);
   text-align: left;
   font-weight: 550;
@@ -623,9 +565,14 @@ const periodWords: Record<Breakdown['period'], string> = {
   background: var(--chart);
 }
 
-@media (min-width: 1280px) {
+/* The whole day fits on a phone, with a label for every third hour. */
+@container (width < 460px) {
   .heatmap-table {
-    min-width: 0;
+    border-spacing: 1px;
+  }
+
+  .heatmap-hour-heading:not(:nth-child(3n + 2)) {
+    color: transparent;
   }
 }
 </style>

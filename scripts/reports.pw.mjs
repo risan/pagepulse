@@ -250,8 +250,7 @@ test('previous month keeps the first in-range day keyboard accessible', async ({
 test('narrow toolbar keeps the inline controls and popup panels inside the viewport', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await start(page, 'period=90d&device=desktop&country=ID');
-  await expect(page.locator('#report-age')).toBeVisible();
-  await expect(button(page, 'Refresh')).toHaveAccessibleDescription(/just now|ago/);
+  await expect(page.getByRole('button', { name: /^Refresh\. Updated (just now|.* ago)$/ })).toBeVisible();
   const controls = page.locator('.report-meta button, .finder input');
   for (const el of await controls.all()) {
     await expect(el).toHaveCSS('height', '30px');
@@ -349,7 +348,10 @@ test('all projects show one report, with the site in front of each page', async 
   await expect(page).not.toHaveURL(/page=/);
   await expect(picker).toContainText('2 sites');
   const pages = page.getByRole('region', { name: 'Pages', exact: true });
-  await pages.getByRole('button', { name: /example\.com\/posts\// }).first().click();
+  await pages
+    .getByRole('button', { name: /example\.com\/posts\// })
+    .first()
+    .click();
   await expect.poll(() => new URL(page.url()).searchParams.get('page')).toMatch(/^slug:example\.com\/[a-z]/);
   await expect(page.locator('.filter-chip').first()).toContainText('example.com/');
   await expect(page.locator('.filter-chip').first()).not.toContainText('/example.com');
@@ -463,6 +465,29 @@ test('keyboard cannot open stale quality data while the filtered report is pendi
   await expect(dialog(page).locator('.analytics-grid-body')).toBeVisible();
 });
 
+test('a failed refresh keeps the report, and a failed filter does not show the numbers of another one', async ({
+  page,
+}) => {
+  await start(page);
+  await expect(page).toHaveTitle('example.com · Pagepulse');
+  const url = base + '/dashboard/api/breakdown?*';
+  const fail = (route) => route.fulfill({ status: 500, json: { error: 'Database is busy.' } });
+  const visitors = page.getByRole('button', { name: /^Visitors:/ });
+  const alert = page.locator('.error-panel');
+  await page.route(url, fail);
+  await page.getByRole('button', { name: /^Refresh/ }).click();
+  await expect(alert).toContainText('Database is busy.');
+  await expect(visitors).toBeVisible();
+  await page.getByRole('link', { name: '7d', exact: true }).click();
+  await expect(page).toHaveURL(/period=7d/);
+  await expect(alert).toContainText('Database is busy.');
+  await expect(visitors).toHaveCount(0);
+  await page.unroute(url, fail);
+  await button(page, 'Try again').click();
+  await expect(visitors).toBeVisible();
+  await expect(alert).toHaveCount(0);
+});
+
 test('denied clipboard preserves an explicit low-coverage metric on reopening a link', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
   await page.route(base + '/dashboard/api/breakdown?*', async (route) => {
@@ -483,6 +508,43 @@ test('denied clipboard preserves an explicit low-coverage metric on reopening a 
   await page.goto(link);
   await expect(visitors).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.activity-panel')).toContainText('Visitors over time');
+});
+
+test('the arrow keys move between the tabs of the sources', async ({ page }) => {
+  await start(page);
+  const tabs = page.locator('[id^=source-tab-]');
+  const last = (await tabs.count()) - 1;
+  await tabs.first().focus();
+  for (const [key, index] of [
+    ['ArrowRight', 1],
+    ['End', last],
+    ['ArrowRight', 0],
+    ['ArrowLeft', last],
+    ['Home', 0],
+  ]) {
+    await page.keyboard.press(key);
+    await expect(tabs.nth(index)).toBeFocused();
+    await expect(tabs.nth(index)).toHaveAttribute('aria-selected', 'true');
+  }
+});
+
+test('a phone shows the whole day in the heatmap, and names the columns of a campaign', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  await start(page);
+  const colors = await page
+    .locator('.heatmap-hour-heading')
+    .evaluateAll((cells) => cells.map((cell) => getComputedStyle(cell).color === 'rgba(0, 0, 0, 0)'));
+  expect(colors).toEqual(Array.from({ length: 24 }, (_, hour) => hour % 3 !== 0));
+  const card = await page.locator('.heatmap-content').boundingBox();
+  const lastHour = await page.locator('.heatmap-hour-heading').last().boundingBox();
+  expect(lastHour.x + lastHour.width).toBeLessThanOrEqual(card.x + card.width);
+
+  const label = (cell) => cell.evaluate((element) => getComputedStyle(element, '::before').display !== 'none');
+  const first = page.locator('#source-tabpanel .analytics-grid-body .analytics-grid-first-cell').first();
+  expect(await label(first)).toBe(false);
+  await page.locator('#source-tab-campaigns').click();
+  await expect(page.locator('#source-tab-campaigns')).toHaveAttribute('aria-selected', 'true');
+  expect(await label(first)).toBe(true);
 });
 
 test('audience sorts before pagination and the mobile report fits', async ({ page }) => {

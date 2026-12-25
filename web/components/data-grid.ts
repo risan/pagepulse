@@ -1,9 +1,12 @@
 import { rankItem } from '@tanstack/match-sorter-utils';
 import type { RowData } from '@tanstack/vue-table';
+import { formatNumber } from '../format';
 
 export interface GridColumn<TData extends RowData> {
   id: string;
   label: string;
+  /** For a first column that is not the name of the row. On a phone, only the other columns have a label. */
+  labelOnPhone?: boolean;
   value: (row: TData) => string | number | null | undefined;
   changeHint?: (row: TData) => string | undefined;
   format?: (value: unknown) => string;
@@ -47,11 +50,7 @@ export function displayCellValue(value: unknown): string {
   }
 
   if (typeof value === 'number') {
-    if (!Number.isFinite(value)) {
-      return '—';
-    }
-
-    return new Intl.NumberFormat().format(value);
+    return Number.isFinite(value) ? formatNumber(value) : '—';
   }
 
   return String(value);

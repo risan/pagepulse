@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { FilesIcon, WaypointsIcon } from '@lucide/vue';
-import type { Breakdown, PageBreakdown, SourceGroup } from '../src/types';
+import type { Breakdown, PageBreakdown } from '../src/types';
+import { CHANNEL_LABELS } from '../src/utils';
 import { canShowLikes as likesAvailable } from './chart-logic';
+import { formatDuration, formatPercent } from './format';
+import { pickFilters } from './saved-filters';
 import SourceQuality from './components/SourceQuality.vue';
 import SourceTools from './components/SourceTools.vue';
 import GridDataDialog from './components/GridDataDialog.vue';
@@ -11,6 +14,7 @@ import ViewDataButton from './components/ViewDataButton.vue';
 import CardHelp from './components/CardHelp.vue';
 import AnalyticsGrid from './components/AnalyticsGrid.vue';
 import RowActions from './components/RowActions.vue';
+import TabList from './components/TabList.vue';
 import type { GridColumn, GridSort } from './components/data-grid';
 import { viewsChangeColumn } from './components/views-change';
 
@@ -38,24 +42,17 @@ watch(
 );
 const tags = ['source', 'medium', 'campaign'] as const;
 
-const filterState = computed<Record<string, string | null>>(() => ({
-  page: props.data.page,
-  channel: queryValue(route.query.channel),
-  referrer: queryValue(route.query.referrer),
-  device: queryValue(route.query.device),
-  browser: queryValue(route.query.browser),
-  os: queryValue(route.query.os),
-  country: queryValue(route.query.country),
-  city: queryValue(route.query.city),
-  excludePage: queryValue(route.query.excludePage),
-  excludeChannel: queryValue(route.query.excludeChannel),
-  excludeReferrer: queryValue(route.query.excludeReferrer),
-  excludeDevice: queryValue(route.query.excludeDevice),
-  excludeBrowser: queryValue(route.query.excludeBrowser),
-  excludeOs: queryValue(route.query.excludeOs),
-  excludeCountry: queryValue(route.query.excludeCountry),
-  excludeCity: queryValue(route.query.excludeCity),
-}));
+const pageTabs: { key: PageMode; label: string }[] = [
+  { key: 'all', label: 'All pages' },
+  { key: 'entry', label: 'Entry pages' },
+];
+const sourceTabs: { key: SourceMode; label: string; short?: string }[] = [
+  { key: 'channels', label: 'Channels' },
+  { key: 'referrers', label: 'Websites & apps', short: 'Referrers' },
+  { key: 'campaigns', label: 'Campaigns' },
+];
+
+const filterState = computed(() => ({ ...pickFilters(route.query), page: props.data.page }));
 
 const pageRows = computed(() => (pageMode.value === 'all' ? props.data.pages : props.data.entry_pages));
 const canShowLikes = computed(() => likesAvailable(route.query));
@@ -112,7 +109,7 @@ const pageColumns = computed<GridColumn<PageBreakdown>[]>(() => {
     {
       id: 'visitors',
       label: 'Visitors',
-      value: (row) => trackedCount(row.visitors),
+      value: (row) => row.visitors,
       align: 'end',
       width: '4.5rem',
     },
@@ -132,15 +129,15 @@ const pageColumns = computed<GridColumn<PageBreakdown>[]>(() => {
       id: 'time',
       format: formatDuration,
       label: 'Time',
-      value: (row) => finiteValue(row.avg_engaged_seconds),
+      value: (row) => row.avg_engaged_seconds,
       align: 'end',
       width: '4.6rem',
     },
     {
       id: 'scroll',
-      format: formatScroll,
+      format: formatPercent,
       label: 'Scroll',
-      value: (row) => finiteValue(row.avg_scroll_depth),
+      value: (row) => row.avg_scroll_depth,
       align: 'end',
       width: '4.6rem',
     },
@@ -150,7 +147,7 @@ const pageColumns = computed<GridColumn<PageBreakdown>[]>(() => {
     columns.push({
       id: 'likes',
       label: 'Likes',
-      value: (row) => finiteValue(row.likes),
+      value: (row) => row.likes,
       align: 'end',
       width: '3.3rem',
     });
@@ -163,8 +160,8 @@ const channelColumns: GridColumn<ChannelRow>[] = [
   {
     id: 'channel',
     label: 'Channel',
-    value: (row) => channelName(row.channel),
-    searchValue: (row) => `${channelName(row.channel)} ${row.channel}`,
+    value: (row) => CHANNEL_LABELS[row.channel],
+    searchValue: (row) => `${CHANNEL_LABELS[row.channel]} ${row.channel}`,
     width: 'minmax(10rem, 1fr)',
   },
   {
@@ -177,7 +174,7 @@ const channelColumns: GridColumn<ChannelRow>[] = [
   changeColumn,
   {
     id: 'share',
-    format: formatShare,
+    format: formatPercent,
     label: 'Share',
     value: (row) => shareValue(row.views, props.data.summary.external_views),
     align: 'end',
@@ -186,7 +183,7 @@ const channelColumns: GridColumn<ChannelRow>[] = [
   {
     id: 'visitors',
     label: 'Visitors',
-    value: (row) => trackedCount(row.visitors),
+    value: (row) => row.visitors,
     align: 'end',
     width: '4.5rem',
   },
@@ -194,7 +191,7 @@ const channelColumns: GridColumn<ChannelRow>[] = [
     id: 'time',
     format: formatDuration,
     label: 'Time',
-    value: (row) => finiteValue(row.avg_engaged_seconds),
+    value: (row) => row.avg_engaged_seconds,
     align: 'end',
     width: '4.6rem',
   },
@@ -205,13 +202,13 @@ const referrerColumns: GridColumn<ReferrerRow>[] = [
     id: 'name',
     label: 'Website or app',
     value: (row) => row.name,
-    searchValue: (row) => `${row.name} ${channelName(row.channel)} ${row.channel}`,
+    searchValue: (row) => `${row.name} ${CHANNEL_LABELS[row.channel]} ${row.channel}`,
     width: 'minmax(8.5rem, 1.5fr)',
   },
   {
     id: 'channel',
     label: 'Channel',
-    value: (row) => channelName(row.channel),
+    value: (row) => CHANNEL_LABELS[row.channel],
     width: 'minmax(5rem, 0.9fr)',
   },
   {
@@ -228,6 +225,7 @@ const campaignColumns: GridColumn<CampaignRow>[] = [
   {
     id: 'source',
     label: 'Source',
+    labelOnPhone: true,
     value: (row) => row.source,
     searchValue: campaignSearchValue,
     width: 'minmax(6rem, 1fr)',
@@ -258,127 +256,16 @@ const campaignColumns: GridColumn<CampaignRow>[] = [
 
 const viewsSort: GridSort[] = [{ id: 'views', desc: true }];
 
-function trackedCount(value: number | null | undefined): number | null {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    return null;
-  }
-
-  return value;
-}
-
-function finiteValue(value: number | null | undefined): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-function channelName(channel: SourceGroup): string {
-  const names: Record<SourceGroup, string> = {
-    direct: 'Direct',
-    internal: 'Internal',
-    search: 'Search',
-    social: 'Social',
-    ai: 'AI assistants',
-    campaign: 'Campaign',
-    other: 'Other',
-  };
-
-  return names[channel];
-}
-
 function shareValue(part: number, whole: number): number {
   return whole > 0 ? (part / whole) * 100 : 0;
-}
-
-function formatShare(value: unknown): string {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    return '—';
-  }
-
-  if (value > 0 && value < 1) {
-    return '<1%';
-  }
-
-  return `${Math.round(value)}%`;
-}
-
-function formatDuration(value: unknown): string {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    return '—';
-  }
-
-  const total = Math.round(value);
-  const minutes = Math.floor(total / 60);
-  const seconds = total % 60;
-  if (minutes === 0) {
-    return `${seconds}s`;
-  }
-
-  return seconds === 0 ? `${minutes}m` : `${minutes}m ${String(seconds).padStart(2, '0')}s`;
-}
-
-function formatScroll(value: unknown): string {
-  return typeof value === 'number' && Number.isFinite(value) ? `${Math.round(value)}%` : '—';
 }
 
 function campaignSearchValue(row: CampaignRow): string {
   return [row.source, row.medium, row.campaign].filter(Boolean).join(' ');
 }
 
-function setPageMode(next: PageMode, moveFocus = false): void {
-  pageMode.value = next;
-  if (moveFocus) {
-    void nextTick(() => document.getElementById(`page-tab-${next}`)?.focus());
-  }
-}
-
-function setSourceMode(next: SourceMode, moveFocus = false): void {
-  sourceMode.value = next;
-  if (moveFocus) {
-    void nextTick(() => document.getElementById(`source-tab-${next}`)?.focus());
-  }
-}
-
-function onPageTabKeydown(event: KeyboardEvent): void {
-  let next: PageMode | null = null;
-  if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-    next = pageMode.value === 'all' ? 'entry' : 'all';
-  } else if (event.key === 'Home') {
-    next = 'all';
-  } else if (event.key === 'End') {
-    next = 'entry';
-  }
-
-  if (next) {
-    event.preventDefault();
-    setPageMode(next, true);
-  }
-}
-
-function onSourceTabKeydown(event: KeyboardEvent): void {
-  const modes: SourceMode[] = ['channels', 'referrers', 'campaigns'];
-  const current = modes.indexOf(sourceMode.value);
-  let next: SourceMode | null = null;
-  if (event.key === 'ArrowRight') {
-    next = modes[(current + 1) % modes.length];
-  } else if (event.key === 'ArrowLeft') {
-    next = modes[(current + modes.length - 1) % modes.length];
-  } else if (event.key === 'Home') {
-    next = modes[0];
-  } else if (event.key === 'End') {
-    next = modes[modes.length - 1];
-  }
-
-  if (next) {
-    event.preventDefault();
-    setSourceMode(next, true);
-  }
-}
-
 function forwardFilter(patch: Record<string, string | null>): void {
   emit('filter', patch);
-}
-
-function queryValue(value: unknown): string | null {
-  return typeof value === 'string' ? value : null;
 }
 
 function rowViews(row: { views: number }): number {
@@ -392,32 +279,7 @@ function rowViews(row: { views: number }): number {
       <section class="panel acquisition-card" aria-labelledby="pages-heading">
         <div class="acquisition-list-heading">
           <h2 id="pages-heading" class="section-title"><FilesIcon aria-hidden="true" />Pages</h2>
-          <div class="tabs" role="tablist" aria-label="Page list" @keydown="onPageTabKeydown">
-            <button
-              id="page-tab-all"
-              class="tab"
-              type="button"
-              role="tab"
-              aria-controls="page-tabpanel"
-              :aria-selected="pageMode === 'all'"
-              :tabindex="pageMode === 'all' ? 0 : -1"
-              @click="setPageMode('all')"
-            >
-              All pages
-            </button>
-            <button
-              id="page-tab-entry"
-              class="tab"
-              type="button"
-              role="tab"
-              aria-controls="page-tabpanel"
-              :aria-selected="pageMode === 'entry'"
-              :tabindex="pageMode === 'entry' ? 0 : -1"
-              @click="setPageMode('entry')"
-            >
-              Entry pages
-            </button>
-          </div>
+          <TabList id="page-tab" v-model="pageMode" panel="page-tabpanel" label="Page list" :tabs="pageTabs" />
         </div>
 
         <div id="page-tabpanel" role="tabpanel" :aria-labelledby="`page-tab-${pageMode}`">
@@ -458,45 +320,13 @@ function rowViews(row: { views: number }): number {
       <section class="panel acquisition-card" aria-labelledby="sources-heading">
         <div class="acquisition-list-heading">
           <h2 id="sources-heading" class="section-title"><WaypointsIcon aria-hidden="true" />Traffic sources</h2>
-          <div class="tabs" role="tablist" aria-label="Source list" @keydown="onSourceTabKeydown">
-            <button
-              id="source-tab-channels"
-              class="tab"
-              type="button"
-              role="tab"
-              aria-controls="source-tabpanel"
-              :aria-selected="sourceMode === 'channels'"
-              :tabindex="sourceMode === 'channels' ? 0 : -1"
-              @click="setSourceMode('channels')"
-            >
-              Channels
-            </button>
-            <button
-              id="source-tab-referrers"
-              class="tab"
-              type="button"
-              role="tab"
-              aria-controls="source-tabpanel"
-              :aria-selected="sourceMode === 'referrers'"
-              :tabindex="sourceMode === 'referrers' ? 0 : -1"
-              @click="setSourceMode('referrers')"
-            >
-              <span class="referrer-label">Websites &amp; apps</span>
-              <span class="referrer-label-short">Referrers</span>
-            </button>
-            <button
-              id="source-tab-campaigns"
-              class="tab"
-              type="button"
-              role="tab"
-              aria-controls="source-tabpanel"
-              :aria-selected="sourceMode === 'campaigns'"
-              :tabindex="sourceMode === 'campaigns' ? 0 : -1"
-              @click="setSourceMode('campaigns')"
-            >
-              Campaigns
-            </button>
-          </div>
+          <TabList
+            id="source-tab"
+            v-model="sourceMode"
+            panel="source-tabpanel"
+            label="Source list"
+            :tabs="sourceTabs"
+          />
         </div>
 
         <SourceQuality
@@ -522,11 +352,11 @@ function rowViews(row: { views: number }): number {
                 <ViewDataButton @click="expanded = { report: sourceMode, search, sort }" />
               </template>
               <template #cell-channel="{ row }">
-                <span class="acquisition-value">{{ channelName(row.channel) }}</span>
+                <span class="acquisition-value">{{ CHANNEL_LABELS[row.channel] }}</span>
                 <RowActions
                   kind="channel"
                   :value="row.channel"
-                  :label="channelName(row.channel)"
+                  :label="CHANNEL_LABELS[row.channel]"
                   :filters="filterState"
                   @filter="forwardFilter"
                 />
@@ -559,7 +389,7 @@ function rowViews(row: { views: number }): number {
                   @filter="forwardFilter"
                 />
               </template>
-              <template #cell-channel="{ row }">{{ channelName(row.channel) }}</template>
+              <template #cell-channel="{ row }">{{ CHANNEL_LABELS[row.channel] }}</template>
             </AnalyticsGrid>
           </template>
 
@@ -704,10 +534,6 @@ function rowViews(row: { views: number }): number {
   flex: none;
 }
 
-.referrer-label-short {
-  display: none;
-}
-
 .acquisition-value {
   flex: 1 1 auto;
   min-width: 0;
@@ -769,30 +595,10 @@ function rowViews(row: { views: number }): number {
   }
 }
 
-@container (width < 420px) {
-  .tab {
-    padding-inline: 4px;
-    font-size: 12px;
-  }
-
-  .referrer-label {
-    display: none;
-  }
-
-  .referrer-label-short {
-    display: inline;
-  }
-}
-
 @container (width < 350px) {
   .section-title {
     gap: 4px;
     font-size: 12px;
-  }
-
-  .tab {
-    padding-inline: 2px;
-    font-size: 11px;
   }
 }
 </style>

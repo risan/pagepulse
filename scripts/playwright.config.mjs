@@ -1,5 +1,6 @@
 export default {
   testMatch: 'reports.pw.mjs',
-  workers: 1,
+  fullyParallel: true,
+  workers: 2,
   use: { serviceWorkers: 'block', timezoneId: 'Asia/Jakarta', viewport: { width: 1440, height: 950 } },
 };
