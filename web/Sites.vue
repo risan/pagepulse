@@ -114,7 +114,7 @@ const siteColumns: GridColumn<SiteRow>[] = [
     label: 'Actions',
     value: () => '',
     searchValue: (site) => `${site.name} ${site.domain}`,
-    width: 'minmax(8rem, 0.4fr)',
+    width: 'minmax(var(--actions-width, 8rem), 0.4fr)',
     align: 'end',
     sortable: false,
   },
@@ -243,6 +243,12 @@ function externalUrl(site: Site): string {
   align-items: center;
   justify-content: flex-end;
   gap: 0.4rem;
+}
+
+@media (pointer: coarse) {
+  .sites-panel {
+    --actions-width: 10.5rem;
+  }
 }
 
 @media (max-width: 700px) {

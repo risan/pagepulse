@@ -1035,8 +1035,21 @@ input[type='search']::-webkit-search-cancel-button {
     min-height: 44px;
   }
 
-  :root:root:root .day {
+  :root:root:root :is(.day, .address, [role='option']) {
     min-height: 44px;
+  }
+
+  :root:root:root .address {
+    display: flex;
+    align-items: center;
+  }
+
+  :root:root:root .match {
+    padding-block: 12px;
+  }
+
+  summary {
+    padding-block: 13px;
   }
 
   .report-meta {
@@ -1047,14 +1060,18 @@ input[type='search']::-webkit-search-cancel-button {
     padding-block: 0;
   }
 
+  .section-title + .card-help {
+    margin-left: -9px;
+  }
+
   /* These are part of a text or a row, so they keep their size, and only the area for the tap grows. */
-  :root:root:root :is(.card-help, .insight-link, .site-domain-link, .view-change) {
+  :root:root:root :is(.insight-link, .site-domain-link, .view-change) {
     position: relative;
     min-width: 0;
     min-height: 0;
   }
 
-  :is(.card-help, .insight-link, .site-domain-link, .view-change)::after {
+  :is(.insight-link, .site-domain-link, .view-change)::after {
     content: '';
     position: absolute;
     top: 50%;
@@ -1062,6 +1079,13 @@ input[type='search']::-webkit-search-cancel-button {
     width: max(100%, 44px);
     height: max(100%, 44px);
     transform: translate(-50%, -50%);
+  }
+}
+
+/* Seven tabs of 44 px do not fit here. */
+@media (pointer: coarse) and (max-width: 370px) {
+  :root:root:root .period-tab {
+    min-width: 0;
   }
 }
 

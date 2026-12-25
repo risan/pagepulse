@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   countryName,
   formatDate,
+  formatDay,
   formatDuration,
   formatMetric,
   formatPercent,
@@ -43,7 +44,8 @@ describe('formats', () => {
 
   it('shows the day of a time from the database', () => {
     expect(formatDate('2026-12-25 12:00:00')).toBe('Dec 25, 2026');
-    expect(formatDate(null)).toBe('—');
+    expect([null, '', 'yesterday'].map(formatDate)).toEqual(['—', '—', '—']);
+    expect(formatDay('2026-12-25')).toBe('Dec 25, 2026');
   });
 
   it('names a country, and keeps a code that is not one', () => {

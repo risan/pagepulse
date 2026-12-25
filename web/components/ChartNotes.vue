@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDay } from '../format';
 import { ref, shallowRef, watch } from 'vue';
 import { NotebookPenIcon, PencilIcon, Trash2Icon } from '@lucide/vue';
 import type { Note, SaveList } from '../local-reports';
@@ -120,7 +121,7 @@ watch(
     </form>
     <ul :inert="busy">
       <li v-for="(note, index) in items" :key="index">
-        <div><time>{{ note.date }}</time>{{ note.text }}</div>
+        <div><time :datetime="note.date">{{ formatDay(note.date) }}</time>{{ note.text }}</div>
         <template v-if="removing === note">
           <button class="btn" type="button" @click="removing = null">Cancel</button>
           <button class="btn" type="button" @click="update(note)">Remove</button>

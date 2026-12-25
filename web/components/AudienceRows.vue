@@ -273,7 +273,7 @@ function rowRank(index: number): string {
 
 .audience-table-row:hover .audience-row-name-cell,
 .audience-table-row:focus-within .audience-row-name-cell {
-  padding-right: 62px !important;
+  padding-right: var(--actions-width, 62px) !important;
 }
 
 .audience-column-count {
@@ -396,7 +396,7 @@ function rowRank(index: number): string {
 
 @media (hover: none), (pointer: coarse) {
   .audience-row-name-cell {
-    padding-right: 62px !important;
+    padding-right: var(--actions-width, 62px) !important;
   }
 }
 
@@ -407,8 +407,8 @@ function rowRank(index: number): string {
     height: 52px;
   }
 
-  .audience-table-row .audience-row-name-cell {
-    padding-right: 96px !important;
+  .audience-table {
+    --actions-width: 96px;
   }
 }
 

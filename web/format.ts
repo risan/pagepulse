@@ -76,7 +76,13 @@ export function formatMetric(kind: MetricKind, value: number | null | undefined)
 
 /** The local day of a UTC time from the database, such as `2026-12-25 18:30:00`. */
 export function formatDate(value: unknown): string {
-  return typeof value === 'string' ? dates.format(new Date(`${value.replace(' ', 'T')}Z`)) : '—';
+  const time = typeof value === 'string' ? Date.parse(`${value.replace(' ', 'T')}Z`) : NaN;
+  return Number.isNaN(time) ? '—' : dates.format(time);
+}
+
+/** A local day, such as `2026-12-25`. */
+export function formatDay(day: string): string {
+  return dates.format(new Date(`${day}T00:00`));
 }
 
 export function countryName(code: string): string {
