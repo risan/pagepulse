@@ -30,7 +30,7 @@ describe('formats', () => {
   });
 
   it('shows a rate with one decimal', () => {
-    expect([0.1234, 1, 0, null].map(formatRate)).toEqual(['12.3%', '100%', '0%', '—']);
+    expect([0.1234, 1, 0, null, NaN].map(formatRate)).toEqual(['12.3%', '100%', '0%', '—', '—']);
   });
 
   it('names a country, and keeps a code that is not one', () => {

@@ -54,7 +54,7 @@ export function formatShare(part: number, whole: number): string {
 
 /** Takes 0 to 1. Grid cells can be empty, so this takes any value. */
 export function formatRate(rate: unknown): string {
-  return typeof rate === 'number' ? rates.format(rate) : '—';
+  return typeof rate === 'number' && Number.isFinite(rate) ? rates.format(rate) : '—';
 }
 
 export function formatMetric(kind: MetricKind, value: number | null | undefined): string {

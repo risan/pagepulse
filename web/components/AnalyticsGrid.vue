@@ -614,6 +614,10 @@ function toggleMobileSortDirection(): void {
     display: none;
   }
 
+  .analytics-grid-first-cell::before {
+    flex-shrink: 0;
+  }
+
   .analytics-grid-body .analytics-grid-first-cell {
     grid-column: 1 / -1;
     flex-direction: row;
