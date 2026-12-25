@@ -12,7 +12,7 @@ Pagepulse can send these emails to one address:
 - **Traffic spike**: when a site had at least 50 views in the last 24 hours, and at least three times its
   usual day. It looks at the whole site, not at single pages. After one such email, the site is quiet for
   48 hours.
-- **Backup problem**: when you use [backups](#backups) and none was saved for two days. At most one a week.
+- **Backup problem**: when you use [backups](#backups) and they made no progress for two days. At most one a week.
 
 Sending to your own verified address is free on every Workers plan. Nothing is sent until you finish
 these steps:
@@ -149,7 +149,8 @@ stop working. The copies are in the same Cloudflare account, so download one som
 Pagepulse saves up to 1,500 rows every 5 minutes, so that it fits in the free plan. A database with 100,000
 views needs about 6 hours. Views that arrive in that time can be missing in the file, or only in its totals.
 With more than about 430,000 rows, one backup takes longer than a day. It goes on after midnight, and its file
-has the date of its first day.
+has the date of its first day. The free plan can join the parts of about 1.4 million rows. A larger database needs the
+paid plan.
 
 ### Restore a backup
 

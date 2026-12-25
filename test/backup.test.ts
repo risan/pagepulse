@@ -45,6 +45,9 @@ function failingDump(): D1Database {
   } as unknown as D1Database;
 }
 
+const state = () =>
+  env.DB.prepare("SELECT sent_period, claimed_at FROM notifications WHERE kind = 'backup-state'").first();
+
 async function keys(): Promise<string[]> {
   return (await bucket.list()).objects.map(({ key }) => key);
 }
@@ -163,16 +166,48 @@ describe('the daily backup', () => {
     await backUp(env, at('2026-12-24', '00:00'), 2);
     expect(await keys()).toEqual(['daily/2026-12-23.sql.gz', 'monthly/2026-12.sql.gz']);
     expect((await read('daily/2026-12-23.sql.gz')).match(/^INSERT INTO "events"/gm)).toHaveLength(2001);
+    expect(await read('monthly/2026-12.sql.gz')).toBe(await read('daily/2026-12-23.sql.gz'));
+    expect(await state()).toEqual({ sent_period: '2026-12-23', claimed_at: '2026-12-24T00:05:00.000Z' });
     await backUp(env, at('2026-12-24', '00:10'));
     expect(await keys()).toEqual(['daily/2026-12-23.sql.gz', 'daily/2026-12-24.sql.gz', 'monthly/2026-12.sql.gz']);
+    expect(await state()).toMatchObject({ sent_period: '2026-12-24' });
   });
 
-  it('starts again when it was left alone for a week', async () => {
+  it.each([
+    ['goes on when its last part is six days old', '2026-12-16', ['daily/2026-12-10.sql.gz', 'daily/2026-12-16.sql.gz']],
+    ['starts again when its last part is a week old', '2026-12-17', ['daily/2026-12-17.sql.gz']],
+  ])('%s', async (_name, next, daily) => {
     await addViews(2000);
     await backUp(env, at('2026-12-10'), 1);
-    await backUp(env, at('2026-12-24'));
-    expect(await keys()).toEqual(['daily/2026-12-24.sql.gz', 'monthly/2026-12.sql.gz']);
-    expect((await read('daily/2026-12-24.sql.gz')).match(/CREATE TABLE events/g)).toHaveLength(1);
+    await backUp(env, at(next));
+    expect(await keys()).toEqual([...daily, 'monthly/2026-12.sql.gz']);
+    expect((await read(daily[0])).match(/CREATE TABLE events/g)).toHaveLength(1);
+  });
+
+  it('takes as many days as a large database needs, without an alarm', async () => {
+    const { fake, sent } = mailEnv();
+    await addViews(15_000);
+    for (let date = 1; date <= 10; date += 1) {
+      await backUp(fake, at(`2026-12-${String(date).padStart(2, '0')}`), 1);
+    }
+
+    expect((await keys()).at(-1)).toBe('parts/2026-12-01/0009.sql.gz');
+    await backUp(fake, at('2026-12-11'), 2);
+    expect((await read('daily/2026-12-01.sql.gz')).match(/^INSERT INTO "events"/gm)).toHaveLength(15_001);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('handles more parts than R2 lists or deletes in one call, and leaves other files alone', async () => {
+    const position = JSON.stringify({ schema: 'x', table: 'events', row: 1, done: false, savedAt: '2026-12-01T00:00:00Z' });
+    const part = (index: number) => `parts/2026-12-01/${String(index).padStart(4, '0')}.sql.gz`;
+    await Promise.all(
+      Array.from({ length: 1001 }, (_, index) => bucket.put(part(index), 'x', { customMetadata: { position } })),
+    );
+    await bucket.put('parts/z-notes.txt', 'x');
+    const remove = vi.spyOn(bucket, 'delete');
+    await backUp({ ...env, DB: env.DB, BACKUPS: bucket }, at('2026-12-24'));
+    expect(remove.mock.calls.map(([names]) => names.length)).toEqual([1000, 1, 1]);
+    expect(await keys()).toEqual(['daily/2026-12-24.sql.gz', 'monthly/2026-12.sql.gz', 'parts/z-notes.txt']);
   });
 
   it('keeps 14 daily and 3 monthly files, and never deletes other files', async () => {
