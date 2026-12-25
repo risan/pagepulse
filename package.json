@@ -32,6 +32,7 @@
     "@cloudflare/vite-plugin": "^2.2.3",
     "@cloudflare/vitest-plugin": "^1.13.2",
     "@cloudflare/workers-types": "^5.20261223.1",
+    "@modelcontextprotocol/client": "^2.6.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/d3-geo": "^3.1.1",
     "@types/topojson-client": "^3.1.5",
@@ -52,6 +53,7 @@
     "@iconify-icons/logos": "^2.0.8",
     "@internationalized/date": "^3.12.4",
     "@lucide/vue": "^1.96.0",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@tanstack/match-sorter-utils": "^9.2.6",
     "@tanstack/vue-table": "^9.3.7",
     "country-flag-emoji-json": "^3.0.0",
@@ -63,6 +65,7 @@
     "topojson-client": "^3.1.0",
     "vue": "^3.5.48",
     "vue-router": "^5.7.7",
-    "world-atlas": "^2.0.2"
+    "world-atlas": "^2.0.2",
+    "zod": "^4.6.7"
   }
 }

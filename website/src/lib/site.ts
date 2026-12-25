@@ -50,6 +50,15 @@ export const GUIDES: Guide[] = [
     source: 'docs/dashboard.md',
   },
   {
+    id: 'mcp',
+    slug: 'mcp',
+    name: 'AI assistants',
+    title: 'Connect Claude, ChatGPT, and other AI assistants',
+    description:
+      'Ask Claude, ChatGPT, or another AI assistant about your website visitors, and let it add new sites, with the MCP server of Pagepulse.',
+    source: 'docs/mcp.md',
+  },
+  {
     id: 'metrics',
     slug: 'metrics',
     name: 'Metrics and privacy',
