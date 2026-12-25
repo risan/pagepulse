@@ -3,13 +3,13 @@ import { computed } from 'vue';
 import { MousePointerClickIcon } from '@lucide/vue';
 import type { Breakdown } from '../../src/types';
 import type { GridColumn } from './data-grid';
+import { formatNumber } from '../format';
 import ReaderCard from './ReaderCard.vue';
 import Tip from './Tip.vue';
 
 type Button = Breakdown['buttons'][number];
 
 const props = defineProps<{ data: Breakdown }>();
-const number = new Intl.NumberFormat('en-US');
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 const total = computed(() => props.data.reader_totals.button_clicks);
 
@@ -35,7 +35,7 @@ function shareLabel(value: unknown): string {
     id="button-clicks"
     title="Button clicks"
     :icon="MousePointerClickIcon"
-    :headline="number.format(total)"
+    :headline="formatNumber(total)"
     :caption="total === 1 ? 'click on a named button' : 'clicks on named buttons'"
     help="Clicks on the buttons and links that you gave a name. Visitors counts each person once a day for each button. The share compares them with all visitors in this report. Filter by a page to compare with the visitors of that page."
     :rows="data.buttons"
@@ -50,8 +50,8 @@ function shareLabel(value: unknown): string {
     <template #default="{ row }">
       <div class="line">
         <Tip :text="row.name"><span class="path">{{ row.name }}</span></Tip>
-        <strong>{{ number.format(row.clicks) }}</strong>
-        <span>{{ number.format(row.visitors) }}</span>
+        <strong>{{ formatNumber(row.clicks) }}</strong>
+        <span>{{ formatNumber(row.visitors) }}</span>
         <span class="share">{{ shareLabel(share(row)) }}</span>
         <div class="track"><div :style="{ width: (row.clicks / data.buttons[0].clicks) * 100 + '%' }" /></div>
       </div>

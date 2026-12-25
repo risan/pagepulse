@@ -250,8 +250,7 @@ test('previous month keeps the first in-range day keyboard accessible', async ({
 test('narrow toolbar keeps the inline controls and popup panels inside the viewport', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await start(page, 'period=90d&device=desktop&country=ID');
-  await expect(page.locator('#report-age')).toBeVisible();
-  await expect(button(page, 'Refresh')).toHaveAccessibleDescription(/just now|ago/);
+  await expect(page.getByRole('button', { name: /^Refresh\. Updated (just now|.* ago)$/ })).toBeVisible();
   const controls = page.locator('.report-meta button, .finder input');
   for (const el of await controls.all()) {
     await expect(el).toHaveCSS('height', '30px');
@@ -461,6 +460,27 @@ test('keyboard cannot open stale quality data while the filtered report is pendi
   await expect(page.locator('.loading-inline')).toHaveCount(0);
   await button(page, 'Traffic quality').press('Enter');
   await expect(dialog(page).locator('.analytics-grid-body')).toBeVisible();
+});
+
+test('a failed refresh keeps the report, and a failed filter does not show the numbers of another one', async ({ page }) => {
+  await start(page);
+  await expect(page).toHaveTitle('example.com · Pagepulse');
+  const url = base + '/dashboard/api/breakdown?*';
+  const fail = (route) => route.fulfill({ status: 500, json: { error: 'Database is busy.' } });
+  const visitors = page.getByRole('button', { name: /^Visitors:/ });
+  const alert = page.locator('.error-panel');
+  await page.route(url, fail);
+  await page.getByRole('button', { name: /^Refresh/ }).click();
+  await expect(alert).toContainText('Database is busy.');
+  await expect(visitors).toBeVisible();
+  await page.getByRole('link', { name: '7d', exact: true }).click();
+  await expect(page).toHaveURL(/period=7d/);
+  await expect(alert).toContainText('Database is busy.');
+  await expect(visitors).toHaveCount(0);
+  await page.unroute(url, fail);
+  await button(page, 'Try again').click();
+  await expect(visitors).toBeVisible();
+  await expect(alert).toHaveCount(0);
 });
 
 test('denied clipboard preserves an explicit low-coverage metric on reopening a link', async ({ page }) => {

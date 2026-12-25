@@ -3,13 +3,13 @@ import { computed } from 'vue';
 import { UnlinkIcon } from '@lucide/vue';
 import type { Breakdown } from '../../src/types';
 import type { GridColumn } from './data-grid';
+import { formatNumber } from '../format';
 import ReaderCard from './ReaderCard.vue';
 import Tip from './Tip.vue';
 
 type MissingPage = Breakdown['missing'][number];
 
 const props = defineProps<{ data: Breakdown }>();
-const number = new Intl.NumberFormat('en-US');
 const total = computed(() => props.data.missing_hits);
 
 const columns: GridColumn<MissingPage>[] = [
@@ -28,7 +28,7 @@ function linkedFrom(row: MissingPage): string {
     id="missing-pages"
     title="Missing pages"
     :icon="UnlinkIcon"
-    :headline="total === null ? '—' : number.format(total)"
+    :headline="total === null ? '—' : formatNumber(total)"
     :caption="total === 1 ? 'visit to a page that does not exist' : 'visits to pages that do not exist'"
     help="Addresses that showed your 404 page, with the website or the page of yours that linked there. Unknown means the browser named no page. These visits are not page views, and they are hidden while a filter is on."
     :rows="data.missing"
@@ -45,7 +45,7 @@ function linkedFrom(row: MissingPage): string {
       <div class="line">
         <Tip :text="row.path"><span class="path">{{ row.path }}</span></Tip>
         <Tip :text="linkedFrom(row)"><span class="path source">{{ linkedFrom(row) }}</span></Tip>
-        <strong>{{ number.format(row.hits) }}</strong>
+        <strong>{{ formatNumber(row.hits) }}</strong>
       </div>
     </template>
     <template #empty>

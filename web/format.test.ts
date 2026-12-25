@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import { countryName, formatDuration, formatMetric, formatPercent, formatShare } from './format';
+
+describe('formats', () => {
+  it('shows a duration in minutes and two-digit seconds', () => {
+    expect([0, 59.4, 60, 69, 125, null, undefined, NaN].map(formatDuration)).toEqual([
+      '0s',
+      '59s',
+      '1m',
+      '1m 09s',
+      '2m 05s',
+      '—',
+      '—',
+      '—',
+    ]);
+  });
+
+  it('never shows a small share as zero', () => {
+    expect([0, 0.4, 0.9, 1.4, 100, null].map(formatPercent)).toEqual(['0%', '<1%', '<1%', '1%', '100%', '—']);
+    expect(formatShare(1, 1000)).toBe('<1%');
+    expect(formatShare(0, 0)).toBe('0%');
+  });
+
+  it('shows each kind of metric', () => {
+    expect(formatMetric('count', 1234)).toBe('1,234');
+    expect(formatMetric('percent', 0.594)).toBe('59%');
+    expect(formatMetric('decimal', 2)).toBe('2.0');
+    expect(formatMetric('duration', 61)).toBe('1m 01s');
+    expect(formatMetric('count', null)).toBe('—');
+  });
+
+  it('names a country, and keeps a code that is not one', () => {
+    expect(['ID', 'us', 'T1', 'UNKNOWN', 'A1', 'XX'].map(countryName)).toEqual([
+      'Indonesia',
+      'United States',
+      'Tor network',
+      'Unknown',
+      'A1',
+      'XX',
+    ]);
+  });
+});

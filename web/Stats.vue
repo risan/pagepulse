@@ -15,6 +15,7 @@ import {
   type MetricDelta,
   type MetricKey,
 } from './chart-logic';
+import { formatMetric, formatNumber } from './format';
 
 const props = defineProps<{
   data: Breakdown;
@@ -34,7 +35,6 @@ const metricIcons = {
 } satisfies Record<MetricKey, Component>;
 
 const route = useRoute();
-const numberFormatter = new Intl.NumberFormat('en-US');
 
 const likesVisible = computed(() => canShowLikes(route.query));
 
@@ -56,11 +56,11 @@ const coverageDetails = computed<Partial<Record<MetricKey, string>>>(() => {
   const timeCoverage = Math.max(0, Math.min(100, Math.round((measuredTimeViews / props.data.summary.views) * 100)));
 
   if (visitorCoverage < 100) {
-    details.visitors = `Daily visitor counts cover ${numberFormatter.format(props.data.visitor_views)} of ${numberFormatter.format(views)} views (${visitorCoverage}%).`;
+    details.visitors = `Daily visitor counts cover ${formatNumber(props.data.visitor_views)} of ${formatNumber(views)} views (${visitorCoverage}%).`;
   }
 
   if (timeCoverage < 100) {
-    details.avg_engaged_seconds = `Time on page is available for ${numberFormatter.format(measuredTimeViews)} of ${numberFormatter.format(views)} page views (${timeCoverage}%).`;
+    details.avg_engaged_seconds = `Time on page is available for ${formatNumber(measuredTimeViews)} of ${formatNumber(views)} page views (${timeCoverage}%).`;
   }
 
   return details;
@@ -69,34 +69,6 @@ const coverageDetails = computed<Partial<Record<MetricKey, string>>>(() => {
 function valueFor(totals: Totals, metric: MetricKey): number | null {
   const value = totals[metric];
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-function formatValue(value: number | null, metric: MetricKey): string {
-  if (value === null) {
-    return '—';
-  }
-
-  if (metric === 'bounce_rate') {
-    return `${Math.round(value * 100)}%`;
-  }
-
-  if (metric === 'avg_engaged_seconds') {
-    const totalSeconds = Math.round(value);
-    const minutes = Math.floor(totalSeconds / 60);
-    const seconds = totalSeconds % 60;
-
-    if (minutes === 0) {
-      return `${seconds}s`;
-    }
-
-    return seconds === 0 ? `${minutes}m` : `${minutes}m ${String(seconds).padStart(2, '0')}s`;
-  }
-
-  if (metric === 'views_per_visitor') {
-    return value.toFixed(1);
-  }
-
-  return numberFormatter.format(Math.round(value));
 }
 
 function sparkline(metric: MetricKey): string | null {
@@ -144,7 +116,7 @@ function comparison(metric: MetricDefinition): (MetricDelta & { previous: string
 
   return {
     ...metricDelta(metric.key, current, previous),
-    previous: formatValue(previous, metric.key),
+    previous: formatMetric(metric.kind, previous),
   };
 }
 
@@ -161,7 +133,7 @@ function selectMetric(metric: MetricKey) {
           class="stat-card"
           type="button"
           :aria-pressed="selectedMetric === metric.key"
-          :aria-label="`${metric.label}: ${formatValue(valueFor(data.summary, metric.key), metric.key)}`"
+          :aria-label="`${metric.label}: ${formatMetric(metric.kind, data.summary[metric.key])}`"
           :aria-describedby="metric.hint ? `metric-hint-${metric.key}` : undefined"
           @click="selectMetric(metric.key)"
         >
@@ -173,7 +145,7 @@ function selectMetric(metric: MetricKey) {
             </span>
           </span>
           <span class="stat-summary">
-            <span class="stat-value">{{ formatValue(valueFor(data.summary, metric.key), metric.key) }}</span>
+            <span class="stat-value">{{ formatMetric(metric.kind, data.summary[metric.key]) }}</span>
             <span v-if="metric.delta" class="stat-change" :data-tone="metric.delta.tone">
               {{ metric.delta.direction === 1 ? '↗' : metric.delta.direction === -1 ? '↘' : ''
               }}{{ metric.delta.text.replace(/^[+-]/, '') }}

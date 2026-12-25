@@ -20,6 +20,7 @@ import PageFinder from './components/PageFinder.vue';
 import SavedFilters from './components/SavedFilters.vue';
 import type { Filters } from './saved-filters';
 import { ALL_SITES } from '../src/all-sites';
+import { CHANNEL_LABELS } from '../src/utils';
 import { api } from './api';
 import SiteSelect from './SiteSelect.vue';
 import {
@@ -35,6 +36,7 @@ import {
   patchQuery,
   queryString,
 } from './dashboard-data';
+import { capitalize, countryName, formatNumber, PERIOD_WORDS } from './format';
 import type { Breakdown, Period, Site } from '../src/types';
 import './style.css';
 
@@ -56,24 +58,6 @@ const periods: { key: Period; label: string }[] = [
   { key: '12mo', label: '12mo' },
   { key: 'all', label: 'All' },
 ];
-const periodWords: Record<Period, string> = {
-  '24h': 'Last 24 hours',
-  '7d': 'Last 7 days',
-  '30d': 'Last 30 days',
-  '90d': 'Last 90 days',
-  '12mo': 'Last 12 months',
-  all: 'All time',
-  custom: 'Custom dates',
-};
-const channelNames: Record<string, string> = {
-  direct: 'Direct',
-  search: 'Search',
-  social: 'Social',
-  ai: 'AI assistants',
-  campaign: 'Campaigns',
-  other: 'Other websites',
-  internal: 'Internal',
-};
 type ReportFilterKey = (typeof BREAKDOWN_FILTER_KEYS)[number];
 
 const filterLabels: Record<ReportFilterKey, string> = {
@@ -97,10 +81,8 @@ const filterLabels: Record<ReportFilterKey, string> = {
   excludeCountry: 'Excluded country',
   excludeCity: 'Excluded city',
 };
-const filterKeys = BREAKDOWN_FILTER_KEYS;
 const requestSequence = createRequestSequence();
 const siteRequests = createRequestSequence();
-const numberFormatter = new Intl.NumberFormat('en-US');
 
 const sites = ref<Site[]>([]);
 const email = ref<string | null>(null);
@@ -110,6 +92,7 @@ const loading = ref(false);
 const loadError = ref<string | null>(null);
 const shellError = ref<string | null>(null);
 const dataLoadedAt = ref<number | null>(null);
+let shownReport = '';
 const currentTime = ref(Date.now());
 let clockTimer: number | null = null;
 const liveCount = ref<{ url: string; live: number | null } | null>(null);
@@ -134,7 +117,7 @@ const activeSite = computed(() => {
 const reportFilters = computed(() => {
   const filters: { key: ReportFilterKey; label: string }[] = [];
 
-  for (const key of filterKeys) {
+  for (const key of BREAKDOWN_FILTER_KEYS) {
     const value = queryString(route.query, key);
 
     if (value) {
@@ -191,6 +174,10 @@ function localTimezoneOffset(): number {
   return -new Date().getTimezoneOffset();
 }
 
+function channelName(channel: string): string {
+  return (CHANNEL_LABELS as Record<string, string>)[channel] ?? channel;
+}
+
 function displayFilterValue(key: ReportFilterKey, value: string): string {
   if (key === 'page' || key === 'excludePage') {
     const slug = value.replace(/^slug:/, '');
@@ -199,7 +186,7 @@ function displayFilterValue(key: ReportFilterKey, value: string): string {
   }
 
   if (key === 'channel' || key === 'excludeChannel') {
-    return channelNames[value] ?? value;
+    return channelName(value);
   }
 
   if (key === 'country' || key === 'excludeCountry') {
@@ -219,25 +206,11 @@ function displayFilterValue(key: ReportFilterKey, value: string): string {
   if (key === 'excludeReferrer') {
     const separator = value.indexOf(':');
     if (separator >= 0) {
-      const channel = channelNames[value.slice(0, separator)] ?? value.slice(0, separator);
-      return `${value.slice(separator + 1)} (${channel})`;
+      return `${value.slice(separator + 1)} (${channelName(value.slice(0, separator))})`;
     }
   }
 
   return value;
-}
-
-function countryName(code: string): string {
-  const normalized = code.toUpperCase();
-  if (normalized === 'T1') {
-    return 'Tor network';
-  }
-
-  if (!/^[A-Z]{2}$/.test(normalized)) {
-    return code;
-  }
-
-  return new Intl.DisplayNames(['en'], { type: 'region' }).of(normalized) ?? normalized;
 }
 
 /** The names of pages differ between one site and all projects, so filters on them cannot stay. */
@@ -284,6 +257,7 @@ async function loadBreakdown(): Promise<void> {
 
   void loadLive();
   const request = requestSequence.begin();
+  const requested = breakdownRequestKey(route.query);
   loading.value = true;
   loadError.value = null;
 
@@ -295,6 +269,7 @@ async function loadBreakdown(): Promise<void> {
     }
 
     data.value = breakdown;
+    shownReport = requested;
     const generated = Date.parse(breakdown.generated_at);
     dataLoadedAt.value = Number.isFinite(generated) ? generated : Date.now();
     loading.value = false;
@@ -303,8 +278,12 @@ async function loadBreakdown(): Promise<void> {
       return;
     }
 
-    data.value = null;
-    dataLoadedAt.value = null;
+    // The numbers of other filters would be wrong here, but a failed refresh can keep the ones it has.
+    if (shownReport !== requested) {
+      data.value = null;
+      dataLoadedAt.value = null;
+    }
+
     loading.value = false;
     loadError.value = error instanceof Error ? error.message : 'Could not load the dashboard data.';
   }
@@ -394,12 +373,10 @@ function clearFilter(filter: { key: ReportFilterKey }) {
 }
 
 function describeFilters(filters: Filters): string {
-  return filterKeys
-    .flatMap((key) => {
-      const value = filters[key];
-      return value ? [`${filterLabels[key]}: ${displayFilterValue(key, value)}`] : [];
-    })
-    .join(' · ');
+  return BREAKDOWN_FILTER_KEYS.flatMap((key) => {
+    const value = filters[key];
+    return value ? [`${filterLabels[key]}: ${displayFilterValue(key, value)}`] : [];
+  }).join(' · ');
 }
 
 function applyFilters(filters: Filters) {
@@ -489,6 +466,14 @@ watch(
   { flush: 'post' },
 );
 
+watch(
+  () => [isSitesPage.value ? 'Sites' : activeSite.value?.title, 'Pagepulse'].filter(Boolean).join(' · '),
+  (title) => {
+    document.title = title;
+  },
+  { immediate: true },
+);
+
 onMounted(async () => {
   await router.isReady();
   clockTimer = window.setInterval(() => {
@@ -539,7 +524,7 @@ onBeforeUnmount(() => {
               query: patchQuery(route.query, { period: period.key, from: null, to: null, back: null }),
             }"
             :aria-current="currentPeriod === period.key ? 'page' : undefined"
-            :title="periodWords[period.key]"
+            :title="capitalize(PERIOD_WORDS[period.key].now)"
           >
             {{ period.label }}
           </RouterLink>
@@ -553,12 +538,12 @@ onBeforeUnmount(() => {
             v-if="isDashboardPage && live !== null"
             class="online-status topbar-live-status"
             :data-zero="live === 0"
-            :aria-label="`${numberFormatter.format(live)} visitors online in the last five minutes`"
+            :aria-label="`${formatNumber(live)} visitors online in the last five minutes`"
             title="Visitors in the last five minutes"
             aria-live="polite"
           >
             <span class="online-dot" aria-hidden="true" />
-            <span class="numeric">{{ numberFormatter.format(live) }}</span>
+            <span class="tabular-nums">{{ formatNumber(live) }}</span>
             <span>live</span>
           </span>
 
@@ -599,14 +584,7 @@ onBeforeUnmount(() => {
       </div>
 
       <template v-else-if="isDashboardPage">
-        <template v-if="!data && loading">
-          <div class="loading-state" role="status" aria-live="polite">
-            <RefreshCwIcon class="loading-spinner icon-19" aria-hidden="true" />
-            <span>Loading the numbers…</span>
-          </div>
-        </template>
-
-        <div v-else-if="loadError" class="error-panel" role="alert">
+        <div v-if="loadError" class="error-panel mb-3" role="alert">
           <p>{{ loadError }}</p>
           <div class="flex flex-wrap gap-2">
             <button class="btn" type="button" @click="retryLoad">Try again</button>
@@ -623,6 +601,13 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
+
+        <template v-if="!data && loading">
+          <div class="loading-state" role="status" aria-live="polite">
+            <RefreshCwIcon class="loading-spinner icon-19" aria-hidden="true" />
+            <span>Loading the numbers…</span>
+          </div>
+        </template>
 
         <div v-else-if="sites.length === 0" class="message-panel">
           <PanelsTopLeftIcon class="section-title-icon icon-22" aria-hidden="true" />
@@ -682,24 +667,23 @@ onBeforeUnmount(() => {
                 v-if="live !== null"
                 class="online-status report-live-status"
                 :data-zero="live === 0"
-                :aria-label="`${numberFormatter.format(live)} visitors online in the last five minutes`"
+                :aria-label="`${formatNumber(live)} visitors online in the last five minutes`"
                 title="Visitors in the last five minutes"
                 aria-live="polite"
               >
                 <span class="online-dot" aria-hidden="true" />
-                <span class="numeric">{{ numberFormatter.format(live) }}</span>
+                <span class="tabular-nums">{{ formatNumber(live) }}</span>
                 <span>live</span>
               </span>
               <button
                 class="btn refresh-button"
-                aria-label="Refresh"
-                aria-describedby="report-age"
+                :aria-label="updatedAt ? `Refresh. Updated ${updatedAt}` : 'Refresh'"
                 type="button"
                 title="Request the latest dashboard data. A recent cached response may be returned."
                 @click="retryLoad"
               >
                 <RefreshCwIcon class="icon-14" aria-hidden="true" />
-                <span id="report-age"
+                <span class="report-age"
                   ><span v-if="updatedAt" class="age-label">Updated </span>{{ updatedAt || 'Refresh' }}</span
                 >
               </button>

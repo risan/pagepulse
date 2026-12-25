@@ -18,7 +18,16 @@ import BucketDetails from './components/BucketDetails.vue';
 import CardHelp from './components/CardHelp.vue';
 import ViewDataButton from './components/ViewDataButton.vue';
 import ChartDataDialog from './components/ChartDataDialog.vue';
-import { canCompare, canShowLikes, metricDelta, metricDefinitions, resolveMetric, type MetricKey } from './chart-logic';
+import {
+  canCompare,
+  canShowLikes,
+  metricDelta,
+  metricDefinitions,
+  resolveMetric,
+  type MetricKey,
+  type MetricKind,
+} from './chart-logic';
+import { capitalize, formatDuration, formatMetric, formatNumber, PERIOD_WORDS } from './format';
 
 const props = defineProps<{
   data: Breakdown;
@@ -31,7 +40,6 @@ const emit = defineEmits<{
 }>();
 
 const route = useRoute();
-const integerFormat = new Intl.NumberFormat('en-US');
 const chartHost = ref<HTMLElement | null>(null);
 const chartSvg = ref<SVGSVGElement | null>(null);
 const chartWidth = ref(680);
@@ -62,7 +70,7 @@ const currentSeries = computed(() => props.data.series.points);
 const previousSeries = computed(() => props.data.series.previous ?? []);
 const granularity = computed(() => props.data.series.granularity);
 const periodPhrase = computed(() =>
-  !ongoing.value && props.data.period !== 'custom' ? 'selected period' : periodWords[props.data.period].now,
+  !ongoing.value && props.data.period !== 'custom' ? 'selected period' : PERIOD_WORDS[props.data.period].now,
 );
 const {
   items: notes,
@@ -199,7 +207,7 @@ const chartModel = computed(() => {
       ? {
           x: x(peakIndex),
           y: y(peakValue),
-          label: formatMetric(metricDefinition.value, peakValue),
+          label: formatMetric(metricDefinition.value.kind, peakValue),
           date: `${bucketTick(peakPoint!.bucket, granularity.value, count, props.data.period)}${sourceLabel}`,
         }
       : null;
@@ -246,7 +254,7 @@ const activePoint = computed(() => {
 const tableHeaders = computed(() => [
   capitalize(granularity.value),
   'This period',
-  ...(previousVisible.value ? [capitalize(periodWords[props.data.period].before)] : []),
+  ...(previousVisible.value ? [capitalize(PERIOD_WORDS[props.data.period].before)] : []),
 ]);
 
 const tableRows = computed(() =>
@@ -254,14 +262,14 @@ const tableRows = computed(() =>
     .map((point, index) => {
       const row: Array<string | number | null> = [
         bucketLong(point.bucket, granularity.value),
-        formatMetric(metricDefinition.value, currentMetricValue(point)),
+        formatMetric(metricDefinition.value.kind, currentMetricValue(point)),
       ];
 
       if (previousVisible.value) {
         const previousPoint = previousSeries.value[index];
         row.push(
           previousPoint
-            ? `${formatMetric(metricDefinition.value, previousPoint[metric.value])} (${bucketLong(previousPoint.bucket, granularity.value)})`
+            ? `${formatMetric(metricDefinition.value.kind, previousPoint[metric.value])} (${bucketLong(previousPoint.bucket, granularity.value)})`
             : '—',
         );
       }
@@ -275,7 +283,7 @@ const chartTitle = computed(() => `${metricDefinition.value.label} over time`);
 const chartDialogTitle = computed(() => `${metricDefinition.value.label} per ${granularity.value}`);
 const chartFileName = computed(() => `overview-${metric.value}-${props.data.period}`);
 const chartAccessibleLabel = computed(() => {
-  const comparison = previousVisible.value ? `, compared with the ${periodWords[props.data.period].before}` : '';
+  const comparison = previousVisible.value ? `, compared with the ${PERIOD_WORDS[props.data.period].before}` : '';
   return `${metricDefinition.value.label} per ${granularity.value}, ${periodPhrase.value}${comparison}. Use the arrow keys to read each value. Press Enter for top pages and sources.`;
 });
 
@@ -300,7 +308,7 @@ const activeSummary = computed(() => {
   }
 
   const date = bucketLong(active.point.bucket, granularity.value);
-  const value = formatMetric(metricDefinition.value, currentMetricValue(active.point));
+  const value = formatMetric(metricDefinition.value.kind, currentMetricValue(active.point));
   const notesHere = markers.value
     .get(active.index)
     ?.map((note) => note.text)
@@ -310,7 +318,7 @@ const activeSummary = computed(() => {
     return current;
   }
 
-  const before = formatMetric(metricDefinition.value, active.previousPoint[metric.value]);
+  const before = formatMetric(metricDefinition.value.kind, active.previousPoint[metric.value]);
   return `${current}. Previous period: ${before} on ${bucketLong(active.previousPoint.bucket, granularity.value)}.`;
 });
 
@@ -595,66 +603,9 @@ function tickLabelWidth(label: string): number {
   return Math.max(28, label.length * 6.2);
 }
 
-function formatMetric(definition: (typeof metricDefinitions)[number], value: number | null | undefined): string {
-  if (value === null || value === undefined) {
-    return '—';
-  }
-
-  if (definition.kind === 'percent') {
-    return `${Math.round(value * 100)}%`;
-  }
-
-  if (definition.kind === 'duration') {
-    return duration(value);
-  }
-
-  if (definition.kind === 'decimal') {
-    return value.toFixed(1);
-  }
-
-  return integerFormat.format(Math.round(value));
+function tickText(value: number, kind: MetricKind): string {
+  return kind === 'decimal' && Number.isInteger(value) ? String(value) : formatMetric(kind, value);
 }
-
-function tickText(value: number, kind: string): string {
-  if (kind === 'percent') {
-    return `${Math.round(value * 100)}%`;
-  }
-
-  if (kind === 'duration') {
-    return duration(value);
-  }
-
-  if (kind === 'decimal') {
-    return Number.isInteger(value) ? String(value) : value.toFixed(1);
-  }
-
-  return integerFormat.format(Math.round(value));
-}
-
-function duration(seconds: number): string {
-  const total = Math.round(seconds);
-  const minutes = Math.floor(total / 60);
-  const rest = total % 60;
-  if (minutes === 0) {
-    return `${rest}s`;
-  }
-
-  return rest === 0 ? `${minutes}m` : `${minutes}m ${String(rest).padStart(2, '0')}s`;
-}
-
-function capitalize(value: string): string {
-  return value.charAt(0).toUpperCase() + value.slice(1);
-}
-
-const periodWords: Record<Breakdown['period'], { now: string; before: string }> = {
-  '24h': { now: 'last 24 hours', before: 'previous 24 hours' },
-  '7d': { now: 'last 7 days', before: 'previous 7 days' },
-  '30d': { now: 'last 30 days', before: 'previous 30 days' },
-  '90d': { now: 'last 90 days', before: 'previous 90 days' },
-  '12mo': { now: 'last 12 months', before: 'previous 12 months' },
-  custom: { now: 'selected range', before: 'previous period' },
-  all: { now: 'all time', before: 'previous period' },
-};
 </script>
 
 <template>
@@ -683,11 +634,11 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
               type="button"
               class="previous-toggle"
               :aria-pressed="previousVisible"
-              :aria-label="`${previousVisible ? 'Hide' : 'Show'} ${periodWords[data.period].before}`"
+              :aria-label="`${previousVisible ? 'Hide' : 'Show'} ${PERIOD_WORDS[data.period].before}`"
               @click="showPrevious = !showPrevious"
             >
               <span class="legend-previous-line" aria-hidden="true" />
-              {{ capitalize(periodWords[data.period].before) }}
+              {{ capitalize(PERIOD_WORDS[data.period].before) }}
             </button>
           </div>
 
@@ -873,33 +824,35 @@ const periodWords: Record<Breakdown['period'], { now: string; before: string }> 
               <div class="mt-2 flex items-center justify-between gap-3">
                 <span>{{ metricDefinition.label }}</span>
                 <strong class="font-semibold tabular-nums">{{
-                  formatMetric(metricDefinition, currentMetricValue(activePoint.point))
+                  formatMetric(metricDefinition.kind, currentMetricValue(activePoint.point))
                 }}</strong>
               </div>
               <div
                 v-if="previousVisible && activePoint.previousPoint"
                 class="mt-1.5 flex items-center justify-between gap-3 border-t pt-1.5"
               >
-                <span class="chart-tooltip-muted">{{ capitalize(periodWords[data.period].before) }}</span>
+                <span class="chart-tooltip-muted">{{ capitalize(PERIOD_WORDS[data.period].before) }}</span>
                 <span class="font-medium tabular-nums">
-                  {{ formatMetric(metricDefinition, activePoint.previousPoint[metric]) }}
+                  {{ formatMetric(metricDefinition.kind, activePoint.previousPoint[metric]) }}
                   <span v-if="activeDelta" class="chart-tooltip-muted ml-1">({{ activeDelta }})</span>
                 </span>
               </div>
               <div v-if="metric !== 'visitors'" class="mt-1.5 flex items-center justify-between gap-3">
                 <span class="chart-tooltip-muted">Visitors</span>
-                <span class="font-medium tabular-nums">{{ integerFormat.format(activePoint.point.visitors) }}</span>
+                <span class="font-medium tabular-nums">{{ formatNumber(activePoint.point.visitors) }}</span>
               </div>
               <div
                 v-if="metric !== 'avg_engaged_seconds' && activePoint.point.avg_engaged_seconds !== null"
                 class="mt-1.5 flex items-center justify-between gap-3"
               >
                 <span class="chart-tooltip-muted">Avg. time</span>
-                <span class="font-medium tabular-nums">{{ duration(activePoint.point.avg_engaged_seconds) }}</span>
+                <span class="font-medium tabular-nums">{{
+                  formatDuration(activePoint.point.avg_engaged_seconds)
+                }}</span>
               </div>
               <div v-if="likesVisible && metric !== 'likes'" class="mt-1.5 flex items-center justify-between gap-3">
                 <span class="chart-tooltip-muted">Likes</span>
-                <span class="font-medium tabular-nums">{{ integerFormat.format(activePoint.point.likes) }}</span>
+                <span class="font-medium tabular-nums">{{ formatNumber(activePoint.point.likes) }}</span>
               </div>
               <p
                 v-if="metricDefinition.kind === 'count' && activePoint.point.top_source && activePoint.point.views > 0"

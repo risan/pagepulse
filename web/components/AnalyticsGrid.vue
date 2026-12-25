@@ -236,7 +236,7 @@ function toggleMobileSortDirection(): void {
         <button
           class="analytics-grid-page-button"
           type="button"
-          :aria-label="`Sort ${label} ${activeSortDesc ? 'ascending' : 'descending'}`"
+          :aria-label="`${activeSortDesc ? 'Descending' : 'Ascending'}. Change the order of ${label}`"
           @click="toggleMobileSortDirection"
         >
           <component :is="activeSortDesc ? ArrowDownIcon : ArrowUpIcon" class="size-3.5" aria-hidden="true" />
@@ -585,13 +585,14 @@ function toggleMobileSortDirection(): void {
   }
 
   .analytics-grid-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 0.5rem 0.8rem;
     padding: 0.65rem;
   }
 
   .analytics-grid-cell {
     display: flex;
+    grid-column: span 3;
     flex-direction: column;
     align-items: flex-start;
     gap: 0.15rem;
@@ -607,7 +608,7 @@ function toggleMobileSortDirection(): void {
   }
 
   .analytics-grid-body .analytics-grid-first-cell::before {
-    flex-shrink: 0;
+    display: none;
   }
 
   .analytics-grid-body .analytics-grid-first-cell {
@@ -618,6 +619,7 @@ function toggleMobileSortDirection(): void {
   }
 
   .analytics-grid-row .analytics-grid-cell.is-numeric {
+    grid-column: span 2;
     text-align: left;
   }
 

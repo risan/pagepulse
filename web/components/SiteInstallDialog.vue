@@ -14,6 +14,7 @@ import Tip from './Tip.vue';
 import { normalizeDomain } from '../../src/utils';
 import { PlusIcon, CheckIcon, CodeXmlIcon, CopyIcon, XIcon } from '@lucide/vue';
 import type { Site } from '../../src/types';
+import { api } from '../api';
 import CodeExample from './CodeExample.vue';
 
 const props = defineProps<{ site?: Site }>();
@@ -81,27 +82,13 @@ async function addSite(): Promise<void> {
   errorMessage.value = '';
 
   try {
-    const response = await fetch('/dashboard/api/sites', {
+    const added = await api<{ site: Site }>('/dashboard/api/sites', {
       method: 'POST',
-      credentials: 'same-origin',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ domain: domain.value, name: name.value }),
     });
-    const body = (await response.json().catch(() => null)) as { error?: string; site?: Site } | null;
-
-    if (response.status === 403) {
-      throw new Error('Your Access session expired. Reload the page to sign in again.');
-    }
-
-    if (!response.ok || !body?.site) {
-      throw new Error(body?.error ?? `Something went wrong (error ${response.status}). Reload the page to try again.`);
-    }
-
-    createdSite.value = body.site;
-    emit('added', body.site);
+    createdSite.value = added.site;
+    emit('added', added.site);
     await nextTick();
     copyButton.value?.focus();
   } catch (error) {

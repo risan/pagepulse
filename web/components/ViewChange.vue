@@ -41,7 +41,7 @@ defineProps<{ value: unknown; text: string; hint?: string }>();
   border-radius: 4px;
   background: var(--accent-wash);
   color: var(--accent);
-  font-size: 0.67rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.02em;
   text-transform: uppercase;

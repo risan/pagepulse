@@ -10,6 +10,7 @@ import Google from '@iconify-icons/logos/google-icon';
 import Linkedin from '@iconify-icons/logos/linkedin-icon';
 import StackOverflow from '@iconify-icons/logos/stackoverflow-icon';
 import { brandImage } from './brand-image';
+import { formatNumber } from './format';
 import type { Breakdown } from '../src/types';
 import { belowAveragePages, busiestPageCount, minimumMeasuredViews } from './reading';
 import ButtonClicks from './components/ButtonClicks.vue';
@@ -39,7 +40,6 @@ const icons = new Map([
   ['linkedin.com', brandImage(Linkedin)],
   ['stackoverflow.com', brandImage(StackOverflow)],
 ]);
-const number = new Intl.NumberFormat('en-US');
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 const pages = computed(() => props.data.pages.filter((page) => page.views > 0));
 const totals = computed(() => props.data.reader_totals);
@@ -47,7 +47,7 @@ const belowAverage = computed(() => belowAveragePages(pages.value, totals.value)
 const performanceNote = `Top ${busiestPageCount} pages by views · At least ${minimumMeasuredViews} measured views · Below the report average`;
 const visitorCoverage = computed(
   () =>
-    `Daily visitor counts cover ${number.format(props.data.visitor_views)} of ${number.format(props.data.summary.views)} views.`,
+    `Daily visitor counts cover ${formatNumber(props.data.visitor_views)} of ${formatNumber(props.data.summary.views)} views.`,
 );
 
 function formatRate(value: unknown) {
@@ -110,7 +110,7 @@ const outboundColumns: GridColumn<Breakdown['outbound'][number]>[] = [
       :headline="rate(totals.completed_reads, totals.reading_views)"
       :caption="
         totals.reading_views
-          ? `${number.format(totals.completed_reads)} of ${number.format(totals.reading_views)} measured views`
+          ? `${formatNumber(totals.completed_reads)} of ${formatNumber(totals.reading_views)} measured views`
           : 'No views with both measurements yet'
       "
       :help="
@@ -153,9 +153,9 @@ const outboundColumns: GridColumn<Breakdown['outbound'][number]>[] = [
               {{ row.path }}
             </button></Tip
           >
-          <span>{{ number.format(row.views) }}</span>
+          <span>{{ formatNumber(row.views) }}</span>
           <span class="sample">{{
-            row.reading_views ? number.format(row.completed_reads) + ' / ' + number.format(row.reading_views) : '—'
+            row.reading_views ? formatNumber(row.completed_reads) + ' / ' + formatNumber(row.reading_views) : '—'
           }}</span>
           <strong>{{ rate(row.completed_reads, row.reading_views) }}</strong>
           <div v-if="row.reading_views" class="track">
@@ -168,7 +168,7 @@ const outboundColumns: GridColumn<Breakdown['outbound'][number]>[] = [
       id="page-transitions"
       title="Page transitions"
       :icon="RouteIcon"
-      :headline="number.format(totals.transitions)"
+      :headline="formatNumber(totals.transitions)"
       :caption="totals.transitions === 1 ? 'move to another page' : 'moves to another page'"
       :help="`Consecutive views of different pages within 30 minutes. Filters apply to the starting view. ${visitorCoverage}`"
       :rows="data.journeys"
@@ -188,7 +188,7 @@ const outboundColumns: GridColumn<Breakdown['outbound'][number]>[] = [
           <Tip :text="row.path"><span class="path">{{ row.path }}</span></Tip>
           <ArrowRightIcon :size="14" aria-hidden="true" />
           <Tip :text="row.next_path"><span class="path">{{ row.next_path }}</span></Tip>
-          <strong>{{ number.format(row.transitions) }}</strong>
+          <strong>{{ formatNumber(row.transitions) }}</strong>
           <div class="track"><div :style="{ width: width(row.transitions, data.journeys[0].transitions) }" /></div>
         </div>
       </template>
@@ -197,7 +197,7 @@ const outboundColumns: GridColumn<Breakdown['outbound'][number]>[] = [
       id="exit-pages"
       title="Exit pages"
       :icon="LogOutIcon"
-      :headline="number.format(totals.exits)"
+      :headline="formatNumber(totals.exits)"
       :caption="totals.exits === 1 ? 'estimated exit' : 'estimated exits'"
       :help="`An exit means no further view for 30 minutes. The rate divides exits by views with a full 30-minute observation window within one UTC day. ${visitorCoverage}`"
       :rows="data.exits"
@@ -212,7 +212,7 @@ const outboundColumns: GridColumn<Breakdown['outbound'][number]>[] = [
       <template #default="{ row }">
         <div class="line">
           <Tip :text="row.path"><span class="path">{{ row.path }}</span></Tip>
-          <strong>{{ number.format(row.exits) }}</strong>
+          <strong>{{ formatNumber(row.exits) }}</strong>
           <span class="sample">{{ rate(row.exits, row.eligible_views) }}</span>
           <div class="track"><div :style="{ width: width(row.exits, data.exits[0].exits) }" /></div>
         </div>
@@ -223,7 +223,7 @@ const outboundColumns: GridColumn<Breakdown['outbound'][number]>[] = [
       :unavailable="tagged"
       title="Outbound links"
       :icon="ExternalLinkIcon"
-      :headline="tagged ? '—' : number.format(totals.clicks)"
+      :headline="tagged ? '—' : formatNumber(totals.clicks)"
       :caption="totals.clicks === 1 ? 'external click' : 'external clicks'"
       help="External link clicks by destination and originating page slug. GitHub project links include the owner and repository. Other links show the hostname."
       :rows="data.outbound"
@@ -257,7 +257,7 @@ const outboundColumns: GridColumn<Breakdown['outbound'][number]>[] = [
           </div>
           <span />
           <Tip :text="row.slug"><span class="path">{{ row.slug }}</span></Tip>
-          <strong>{{ number.format(row.clicks) }}</strong>
+          <strong>{{ formatNumber(row.clicks) }}</strong>
           <div class="track"><div :style="{ width: width(row.clicks, data.outbound[0].clicks) }" /></div>
         </div>
       </template>

@@ -5,6 +5,7 @@ import { useRoute } from 'vue-router';
 import type { BucketDetails } from '../../src/types';
 import { buildBreakdownUrl } from '../dashboard-data';
 import { api } from '../api';
+import { formatNumber, formatShare } from '../format';
 import ReportDialog from './ReportDialog.vue';
 
 const props = defineProps<{
@@ -19,11 +20,6 @@ const route = useRoute();
 const detail = ref<BucketDetails>();
 const error = ref('');
 const controller = new AbortController();
-const number = new Intl.NumberFormat('en-US');
-function share(views: number, total: number) {
-  const percent = Math.round((100 * views) / total);
-  return percent < 1 ? '<1%' : percent + '%';
-}
 
 async function load() {
   error.value = '';
@@ -54,8 +50,8 @@ onBeforeUnmount(() => controller.abort());
     <p v-else-if="!detail" role="status">Loading traffic details…</p>
     <template v-else>
       <p class="summary">
-        <strong>{{ number.format(detail.views) }}</strong> {{ detail.views === 1 ? 'view' : 'views' }}
-        <span v-if="previous"> · {{ number.format(previous.views) }} on {{ previous.label }}</span>
+        <strong>{{ formatNumber(detail.views) }}</strong> {{ detail.views === 1 ? 'view' : 'views' }}
+        <span v-if="previous"> · {{ formatNumber(previous.views) }} on {{ previous.label }}</span>
       </p>
       <p v-if="!detail.views">No page views during this interval.</p>
       <template v-else>
@@ -65,16 +61,16 @@ onBeforeUnmount(() => controller.abort());
             <button type="button" :aria-label="'Filter report to ' + page.path" @click="$emit('page', page.slug)">
               <span>{{ page.path }}</span> <ArrowRightIcon :size="13" aria-hidden="true" />
             </button>
-            <strong>{{ number.format(page.views) }}</strong>
-            <span>{{ share(page.views, detail.views) }}</span>
+            <strong>{{ formatNumber(page.views) }}</strong>
+            <span>{{ formatShare(page.views, detail.views) }}</span>
           </li>
         </ol>
         <h3>Traffic sources</h3>
         <ol class="bucket-list">
           <li v-for="source in detail.sources" :key="source.channel + ':' + source.name">
             <div>{{ source.name }}</div>
-            <strong>{{ number.format(source.views) }}</strong>
-            <span>{{ share(source.views, detail.views) }}</span>
+            <strong>{{ formatNumber(source.views) }}</strong>
+            <span>{{ formatShare(source.views, detail.views) }}</span>
           </li>
         </ol>
         <p v-if="!detail.sources.length" class="note">No direct or external sources in this interval.</p>

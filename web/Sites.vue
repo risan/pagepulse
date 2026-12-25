@@ -126,7 +126,7 @@ function externalUrl(site: Site): string {
 <template>
   <section class="panel sites-panel" aria-label="Sites">
     <header class="sites-header">
-      <h2 class="section-title"><PanelsTopLeftIcon aria-hidden="true" /> Sites</h2>
+      <h1 class="section-title"><PanelsTopLeftIcon aria-hidden="true" /> Sites</h1>
       <SiteInstallDialog @added="emit('added', $event)" />
     </header>
 

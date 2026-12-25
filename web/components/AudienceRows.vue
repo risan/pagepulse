@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, type Component } from 'vue';
+import { formatNumber, formatShare } from '../format';
+import type { Filters } from '../saved-filters';
 import CardHelp from './CardHelp.vue';
 import GridPager from './GridPager.vue';
 import RowActions from './RowActions.vue';
@@ -23,7 +25,7 @@ const props = defineProps<{
   icon: Component;
   rows: AudienceRow[];
   totalViews: number;
-  filters: Record<string, string | null>;
+  filters: Filters;
   emptyText: string;
 }>();
 
@@ -33,7 +35,6 @@ const emit = defineEmits<{
   filter: [patch: Record<string, string | null>];
 }>();
 
-const numberFormatter = new Intl.NumberFormat('en-US');
 const pageIndex = ref(0);
 const pageSize = ref(10);
 
@@ -83,24 +84,6 @@ function leaveRow(event: PointerEvent, key: string) {
   if (event.pointerType !== 'touch') {
     emit('previewEnd', key);
   }
-}
-
-function formatNumber(value: number): string {
-  return numberFormatter.format(value);
-}
-
-function formatPercent(value: number): string {
-  if (props.totalViews <= 0) {
-    return '0%';
-  }
-
-  const percentage = Math.round((Math.max(0, value) / props.totalViews) * 100);
-
-  if (value > 0 && percentage === 0) {
-    return '<1%';
-  }
-
-  return `${percentage}%`;
 }
 
 function rowWidth(value: number): string {
@@ -195,7 +178,7 @@ function rowRank(index: number): string {
               </div>
             </th>
             <td class="audience-row-count">{{ formatNumber(row.views) }}</td>
-            <td class="audience-row-percent">{{ formatPercent(row.views) }}</td>
+            <td class="audience-row-percent">{{ formatShare(row.views, totalViews) }}</td>
             <td class="audience-row-actions">
               <RowActions :kind="kind" :value="row.value" :filters="filters" @filter="emit('filter', $event)" />
             </td>
@@ -357,7 +340,7 @@ function rowRank(index: number): string {
 .audience-row-detail {
   margin-top: 2px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .audience-row-count,

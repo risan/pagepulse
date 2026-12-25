@@ -4,7 +4,6 @@ import { useRoute } from 'vue-router';
 import type { GeometryCollection, Topology } from 'topojson-specification';
 import type { FeatureCollection } from 'geojson';
 import isoCountries from 'i18n-iso-countries';
-import englishLocale from 'i18n-iso-countries/langs/en.json';
 import { brandImage } from './brand-image';
 import Brave from '@iconify-icons/logos/brave';
 import Vivaldi from '@iconify-icons/logos/vivaldi-icon';
@@ -37,6 +36,8 @@ import {
 } from '@lucide/vue';
 import AudienceRows, { type AudienceRow } from './components/AudienceRows.vue';
 import type { Breakdown } from '../src/types';
+import { countryName, formatDuration, formatNumber, formatShare } from './format';
+import { pickFilters } from './saved-filters';
 
 const props = defineProps<{ data: Breakdown }>();
 const emit = defineEmits<{
@@ -71,11 +72,7 @@ interface MapShape {
 
 type CountryFeature = FeatureCollection['features'][number];
 
-isoCountries.registerLocale(englishLocale);
-
 const route = useRoute();
-const numberFormatter = new Intl.NumberFormat('en-US');
-const countryNames = new Intl.DisplayNames(['en'], { type: 'region' });
 const choroplethPalette = ['#d4e6fa', '#aacdf2', '#7baae1', '#5387c5', '#345d9c'];
 const center = ref<[number, number]>([15, 24]);
 const projection = shallowRef<GeoProjection>();
@@ -138,11 +135,7 @@ onMounted(async () => {
   }
 });
 
-const filters = computed<Record<string, string | null>>(() =>
-  Object.fromEntries(
-    Object.entries(route.query).map(([key, value]) => [key, typeof value === 'string' ? value : null]),
-  ),
-);
+const filters = computed(() => pickFilters(route.query));
 
 const groups = computed<AudienceGroup[]>(() => [
   {
@@ -212,7 +205,7 @@ const breakdownRows = computed(() =>
       key: item.name,
       value: item.name,
       name: categoryLabel(group.key, item.name),
-      detail: group.key === 'devices' ? `Average ${formatEngagedTime(item.avg_engaged_seconds)}` : undefined,
+      detail: group.key === 'devices' ? averageTime(item.avg_engaged_seconds) : undefined,
       icon: categoryIcon(group.key, item.name),
       brandIcon: categoryBrandIcon(group.key, item.name),
       views: item.views,
@@ -473,20 +466,6 @@ const countryTotalViews = computed(() =>
   props.data.countries.reduce((total, item) => total + Math.max(0, item.views), 0),
 );
 
-function countryName(code: string): string {
-  const normalizedCode = code.trim().toUpperCase();
-
-  if (normalizedCode === 'T1') {
-    return 'Tor network';
-  }
-
-  if (normalizedCode.length === 2) {
-    return countryNames.of(normalizedCode) ?? isoCountries.getName(normalizedCode, 'en') ?? normalizedCode;
-  }
-
-  return normalizedCode === 'UNKNOWN' ? 'Unknown' : code;
-}
-
 function flagSource(code: string): string | undefined {
   const normalizedCode = code.trim().toUpperCase();
 
@@ -495,24 +474,6 @@ function flagSource(code: string): string | undefined {
   }
 
   return flagAssets[`../node_modules/country-flag-emoji-json/dist/images/${normalizedCode}.svg`];
-}
-
-function formatNumber(value: number): string {
-  return numberFormatter.format(value);
-}
-
-function formatPercent(value: number, total: number): string {
-  if (total <= 0) {
-    return '0%';
-  }
-
-  const percentage = Math.round((Math.max(0, value) / total) * 100);
-
-  if (value > 0 && percentage === 0) {
-    return '<1%';
-  }
-
-  return `${percentage}%`;
 }
 
 function showMapPointerTooltip(shape: MapShape, event: PointerEvent): void {
@@ -592,21 +553,8 @@ function handleMapKeydown(event: KeyboardEvent): void {
   previewCountry(rows[next].key);
 }
 
-function formatEngagedTime(seconds: number | null | undefined): string {
-  if (seconds === null || seconds === undefined) {
-    return 'No time data';
-  }
-
-  const roundedSeconds = Math.max(0, Math.round(seconds));
-
-  if (roundedSeconds < 60) {
-    return `${roundedSeconds}s`;
-  }
-
-  const minutes = Math.floor(roundedSeconds / 60);
-  const remainingSeconds = roundedSeconds % 60;
-
-  return remainingSeconds > 0 ? `${minutes}m ${remainingSeconds}s` : `${minutes}m`;
+function averageTime(seconds: number | null | undefined): string {
+  return seconds === null || seconds === undefined ? 'No time data' : `Average ${formatDuration(seconds)}`;
 }
 
 function countryFill(views: number): string {
@@ -840,7 +788,7 @@ function categoryLabel(key: GroupKey, name: string): string {
           >
             <strong>{{ mapTooltipShape.name }}</strong>
             <span>{{ formatNumber(mapTooltipShape.views) }} page views</span>
-            <span>{{ formatPercent(mapTooltipShape.views, data.summary.views) }} of all views</span>
+            <span>{{ formatShare(mapTooltipShape.views, data.summary.views) }} of all views</span>
           </div>
         </div>
 
@@ -1108,7 +1056,7 @@ function categoryLabel(key: GroupKey, name: string): string {
   gap: 5px;
   margin-top: 8px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .map-legend-step {
@@ -1121,7 +1069,7 @@ function categoryLabel(key: GroupKey, name: string): string {
   margin-top: 10px;
   padding-top: 6px;
   color: var(--subtle);
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.4;
 }
 
