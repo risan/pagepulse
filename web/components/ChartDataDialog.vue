@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumber } from '../format';
 import { DownloadIcon, XIcon } from '@lucide/vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import { csvText } from '../chart-logic';
@@ -75,9 +76,7 @@ onMounted(() => syncDialog(props.open));
     <div class="chart-data-heading">
       <div>
         <h2 :id="titleId" class="chart-data-title">{{ title }}</h2>
-        <p class="chart-data-count">
-          {{ rows.length.toLocaleString('en-US') }} {{ rows.length === 1 ? 'row' : 'rows' }}
-        </p>
+        <p class="chart-data-count">{{ formatNumber(rows.length) }} {{ rows.length === 1 ? 'row' : 'rows' }}</p>
       </div>
       <button type="button" class="dialog-close" aria-label="Close data table" @click="closeDialog">
         <XIcon :size="18" aria-hidden="true" />

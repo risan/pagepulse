@@ -3,30 +3,25 @@ import { computed } from 'vue';
 import { MousePointerClickIcon } from '@lucide/vue';
 import type { Breakdown } from '../../src/types';
 import type { GridColumn } from './data-grid';
-import { formatNumber } from '../format';
+import { formatNumber, formatRate } from '../format';
 import ReaderCard from './ReaderCard.vue';
 import Tip from './Tip.vue';
 
 type Button = Breakdown['buttons'][number];
 
 const props = defineProps<{ data: Breakdown }>();
-const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 const total = computed(() => props.data.reader_totals.button_clicks);
 
 const columns: GridColumn<Button>[] = [
   { id: 'name', label: 'Button', value: (row) => row.name, width: '1fr' },
   { id: 'clicks', label: 'Clicks', value: (row) => row.clicks, align: 'end', width: '6rem' },
   { id: 'visitors', label: 'Visitors', value: (row) => row.visitors, align: 'end', width: '7rem' },
-  { id: 'share', label: 'Share of visitors', value: share, format: shareLabel, align: 'end', width: '10rem' },
+  { id: 'share', label: 'Share of visitors', value: share, format: formatRate, align: 'end', width: '10rem' },
 ];
 
 function share(row: Button): number | null {
   const { visitors } = props.data.summary;
   return visitors ? row.visitors / visitors : null;
-}
-
-function shareLabel(value: unknown): string {
-  return typeof value === 'number' ? percent.format(value) : '—';
 }
 </script>
 
@@ -52,7 +47,7 @@ function shareLabel(value: unknown): string {
         <Tip :text="row.name"><span class="path">{{ row.name }}</span></Tip>
         <strong>{{ formatNumber(row.clicks) }}</strong>
         <span>{{ formatNumber(row.visitors) }}</span>
-        <span class="share">{{ shareLabel(share(row)) }}</span>
+        <span class="share">{{ formatRate(share(row)) }}</span>
         <div class="track"><div :style="{ width: (row.clicks / data.buttons[0].clicks) * 100 + '%' }" /></div>
       </div>
     </template>

@@ -225,6 +225,7 @@ const campaignColumns: GridColumn<CampaignRow>[] = [
   {
     id: 'source',
     label: 'Source',
+    labelOnPhone: true,
     value: (row) => row.source,
     searchValue: campaignSearchValue,
     width: 'minmax(6rem, 1fr)',
