@@ -23,25 +23,13 @@ export function breakdownCacheKey(
     back: String(back),
     page: page ?? '',
     tz: String(tzOffsetMinutes),
-    utm_source: filters.utm_source ?? '',
-    utm_medium: filters.utm_medium ?? '',
-    utm_campaign: filters.utm_campaign ?? '',
-    channel: filters.channel ?? '',
-    referrer: filters.referrer ?? '',
-    device: filters.device ?? '',
-    browser: filters.browser ?? '',
-    os: filters.os ?? '',
-    country: filters.country ?? '',
-    city: filters.city ?? '',
-    excludePage: filters.excludePage ?? '',
-    excludeChannel: filters.excludeChannel ?? '',
-    excludeReferrer: filters.excludeReferrer ?? '',
-    excludeDevice: filters.excludeDevice ?? '',
-    excludeBrowser: filters.excludeBrowser ?? '',
-    excludeOs: filters.excludeOs ?? '',
-    excludeCountry: filters.excludeCountry ?? '',
-    excludeCity: filters.excludeCity ?? '',
   });
+  for (const [name, value] of Object.entries(filters).sort()) {
+    if (value) {
+      query.set(name, value);
+    }
+  }
+
   if (dates) {
     query.set('from', dates.from);
     query.set('to', dates.to);

@@ -10,6 +10,7 @@ import {
 } from './email-content';
 import { daysBefore, dueWeek, type ReportWeek } from './email-dates';
 import { reportError } from './errors';
+import { median } from './insights';
 import { DAY_MS, HOUR_MS } from './report-dates';
 import type { Env, TopPage, TopSource } from './types';
 import { randomHex, sqlDateTime } from './utils';
@@ -244,12 +245,6 @@ async function sendWeekly(job: Job): Promise<void> {
     const sites = await weekReport(job.db, week, job.timeZone);
     return sites.length > 0 ? weeklyEmail(week, sites, job.timeZone, job.dashboard) : null;
   });
-}
-
-function median(values: number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = sorted.length / 2;
-  return sorted.length % 2 === 1 ? sorted[Math.floor(middle)] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
 /** Sites whose 24 hours up to `end` are far above their usual day, busiest first. */

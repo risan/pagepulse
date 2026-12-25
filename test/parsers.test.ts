@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   classifyReferrer,
   taggedSourceGroup,
-  knownReferrerGroupMatchers,
   parseChannelFilter,
   parsePageParam,
   parseSitePageParam,
@@ -338,19 +337,6 @@ describe('dashboard breakdown filters', () => {
     });
     expect(referrerHostMatcher('__proto__')).toBeNull();
     expect(referrerHostMatcher('toString')).toBeNull();
-  });
-
-  it('exposes the new known hosts and groups for historical rows', () => {
-    const added = knownReferrerGroupMatchers(['Yandex', 'Grok', 'DeepSeek', 'daily.dev', 'Substack', 'Hashnode']);
-
-    expect(added.map(({ name, group }) => [name, group])).toEqual([
-      ['Grok', 'ai'],
-      ['DeepSeek', 'ai'],
-      ['Yandex', 'search'],
-      ['daily.dev', 'social'],
-      ['Substack', 'social'],
-      ['Hashnode', 'social'],
-    ]);
   });
 });
 

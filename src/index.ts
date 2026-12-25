@@ -57,7 +57,7 @@ import {
   updateSite,
   type EventContext,
 } from './db';
-import { serveDashboardAsset } from './dashboard';
+import { ADMIN_HEADERS, HTML_CSP, serveDashboardAsset } from './dashboard';
 import { BACKUP_CRON, runBackup } from './backup';
 import { sendDueEmails } from './emails';
 import { reportError } from './errors';
@@ -521,30 +521,6 @@ async function handlePublic(request: Request, env: Env, ctx: ExecutionContext, u
   }
 }
 
-const ADMIN_HEADERS: Record<string, string> = {
-  'Cache-Control': 'no-store',
-  'X-Frame-Options': 'DENY',
-  'X-Content-Type-Options': 'nosniff',
-  'Content-Security-Policy': "frame-ancestors 'none'",
-};
-
-const HTML_HEADERS: Record<string, string> = {
-  ...ADMIN_HEADERS,
-  'Content-Type': 'text/html; charset=utf-8',
-  'Content-Security-Policy': [
-    "default-src 'self'",
-    "script-src 'self'",
-    "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:",
-    "font-src 'self' data:",
-    "connect-src 'self'",
-    "base-uri 'none'",
-    "form-action 'self'",
-    "frame-ancestors 'none'",
-    "object-src 'none'",
-  ].join('; '),
-};
-
 function adminJson(body: unknown, status: number = 200): Response {
   return Response.json(body, { status, headers: ADMIN_HEADERS });
 }
@@ -569,7 +545,10 @@ function accessRequiredPage(url: URL): Response {
 </body>
 </html>`;
 
-  return new Response(html, { status: 403, headers: HTML_HEADERS });
+  return new Response(html, {
+    status: 403,
+    headers: { ...ADMIN_HEADERS, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': HTML_CSP },
+  });
 }
 
 /** The body of a change made in the dashboard. */
@@ -684,88 +663,35 @@ function isAllSites(url: URL): boolean {
 }
 
 function reportFilters(url: URL): BreakdownFilters | Response {
-  const channel = parseChannelFilter(url.searchParams.get('channel'));
-  if (!channel.valid) {
-    return adminJson({ error: 'Unknown channel' }, 400);
-  }
-
-  const referrer = parseReferrerFilter(url.searchParams.get('referrer'), channel.value);
-  if (!referrer.valid) {
-    return adminJson({ error: 'Unknown referrer' }, 400);
-  }
-
-  const device = parseBreakdownDimensionFilter(url.searchParams.get('device'));
-  if (!device.valid) {
-    return adminJson({ error: 'Unknown device' }, 400);
-  }
-
-  const browser = parseBreakdownDimensionFilter(url.searchParams.get('browser'));
-  if (!browser.valid) {
-    return adminJson({ error: 'Unknown browser' }, 400);
-  }
-
-  const os = parseBreakdownDimensionFilter(url.searchParams.get('os'));
-  if (!os.valid) {
-    return adminJson({ error: 'Unknown operating system' }, 400);
-  }
-
-  const country = parseCountryFilter(url.searchParams.get('country'));
-  if (!country.valid) {
-    return adminJson({ error: 'Unknown country' }, 400);
-  }
-
-  const city = parseCityFilter(url.searchParams.get('city'));
-  if (!city.valid) {
-    return adminJson({ error: 'Unknown city' }, 400);
-  }
-
-  const excludePage = parseBreakdownDimensionFilter(
-    url.searchParams.get('excludePage'),
-    // The name of a page then starts with its site.
-    isAllSites(url) ? 382 : 128,
-  );
-  if (!excludePage.valid) {
-    return adminJson({ error: 'Unknown page exclusion' }, 400);
-  }
-
-  const excludeChannel = parseChannelFilter(url.searchParams.get('excludeChannel'));
-  if (!excludeChannel.valid) {
-    return adminJson({ error: 'Unknown channel exclusion' }, 400);
-  }
-
-  const excludeReferrer = parseReferrerExclusion(url.searchParams.get('excludeReferrer'));
-  if (!excludeReferrer.valid) {
-    return adminJson({ error: 'Unknown referrer exclusion' }, 400);
-  }
-
-  const excludeDevice = parseBreakdownDimensionFilter(url.searchParams.get('excludeDevice'));
-  if (!excludeDevice.valid) {
-    return adminJson({ error: 'Unknown device exclusion' }, 400);
-  }
-
-  const excludeBrowser = parseBreakdownDimensionFilter(url.searchParams.get('excludeBrowser'));
-  if (!excludeBrowser.valid) {
-    return adminJson({ error: 'Unknown browser exclusion' }, 400);
-  }
-
-  const excludeOs = parseBreakdownDimensionFilter(url.searchParams.get('excludeOs'));
-  if (!excludeOs.valid) {
-    return adminJson({ error: 'Unknown operating system exclusion' }, 400);
-  }
-
-  const excludeCountry = parseCountryFilter(url.searchParams.get('excludeCountry'));
-  if (!excludeCountry.valid) {
-    return adminJson({ error: 'Unknown country exclusion' }, 400);
-  }
-
-  const excludeCity = parseCityFilter(url.searchParams.get('excludeCity'));
-  if (!excludeCity.valid) {
-    return adminJson({ error: 'Unknown city exclusion' }, 400);
+  const query = url.searchParams;
+  const text = (name: string, maxLength?: number) => parseBreakdownDimensionFilter(query.get(name), maxLength);
+  const channel = parseChannelFilter(query.get('channel'));
+  const parsed: [keyof BreakdownFilters, string, { value: string | null; valid: boolean }][] = [
+    ['channel', 'channel', channel],
+    ['referrer', 'referrer', parseReferrerFilter(query.get('referrer'), channel.value)],
+    ['device', 'device', text('device')],
+    ['browser', 'browser', text('browser')],
+    ['os', 'operating system', text('os')],
+    ['country', 'country', parseCountryFilter(query.get('country'))],
+    ['city', 'city', parseCityFilter(query.get('city'))],
+    // Over all sites, the name of a page starts with its site.
+    ['excludePage', 'page exclusion', text('excludePage', isAllSites(url) ? 382 : 128)],
+    ['excludeChannel', 'channel exclusion', parseChannelFilter(query.get('excludeChannel'))],
+    ['excludeReferrer', 'referrer exclusion', parseReferrerExclusion(query.get('excludeReferrer'))],
+    ['excludeDevice', 'device exclusion', text('excludeDevice')],
+    ['excludeBrowser', 'browser exclusion', text('excludeBrowser')],
+    ['excludeOs', 'operating system exclusion', text('excludeOs')],
+    ['excludeCountry', 'country exclusion', parseCountryFilter(query.get('excludeCountry'))],
+    ['excludeCity', 'city exclusion', parseCityFilter(query.get('excludeCity'))],
+  ];
+  const invalid = parsed.find(([, , { valid }]) => !valid);
+  if (invalid) {
+    return adminJson({ error: `Unknown ${invalid[1]}` }, 400);
   }
 
   const tags: Record<string, string> = {};
   for (const key of ['utm_source', 'utm_medium', 'utm_campaign']) {
-    const raw = url.searchParams.get(key);
+    const raw = query.get(key);
     if (!raw) {
       continue;
     }
@@ -778,24 +704,7 @@ function reportFilters(url: URL): BreakdownFilters | Response {
     tags[key] = value;
   }
 
-  return {
-    ...tags,
-    channel: channel.value,
-    referrer: referrer.value,
-    device: device.value,
-    browser: browser.value,
-    os: os.value,
-    country: country.value,
-    city: city.value,
-    excludePage: excludePage.value,
-    excludeChannel: excludeChannel.value,
-    excludeReferrer: excludeReferrer.value,
-    excludeDevice: excludeDevice.value,
-    excludeBrowser: excludeBrowser.value,
-    excludeOs: excludeOs.value,
-    excludeCountry: excludeCountry.value,
-    excludeCity: excludeCity.value,
-  };
+  return { ...tags, ...Object.fromEntries(parsed.map(([name, , { value }]) => [name, value])) };
 }
 
 /** The site of a report, or ALL_SITES. `version` keeps saved reports of other sites and other lists of sites apart. */

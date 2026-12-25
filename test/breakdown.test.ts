@@ -2361,6 +2361,33 @@ describe('after the v1 upgrade (AC9)', () => {
   });
 });
 
+it('names the filter that is wrong', async () => {
+  const control = '%01';
+  const wrong = {
+    channel: ['nope', 'channel'],
+    referrer: [control, 'referrer'],
+    device: [control, 'device'],
+    browser: [control, 'browser'],
+    os: [control, 'operating system'],
+    country: ['nope', 'country'],
+    city: ['Jakarta', 'city'],
+    excludePage: [control, 'page exclusion'],
+    excludeChannel: ['nope', 'channel exclusion'],
+    excludeReferrer: ['Google', 'referrer exclusion'],
+    excludeDevice: [control, 'device exclusion'],
+    excludeBrowser: [control, 'browser exclusion'],
+    excludeOs: [control, 'operating system exclusion'],
+    excludeCountry: ['nope', 'country exclusion'],
+    excludeCity: ['Jakarta', 'city exclusion'],
+  };
+  for (const [filter, [value, name]] of Object.entries(wrong)) {
+    const url = `${BASE}/dashboard/api/breakdown?site=example.com&${filter}=${value}`;
+    const response = await call(new Request(url), devAccess());
+    expect(response.status, filter).toBe(400);
+    expect(await response.json(), filter).toEqual({ error: `Unknown ${name}` });
+  }
+});
+
 describe('breakdown cache', () => {
   beforeEach(async () => {
     await resetDb();

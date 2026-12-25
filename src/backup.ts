@@ -2,6 +2,7 @@ import { sendBackupAlert } from './emails';
 import { reportError } from './errors';
 import { DAY_MS } from './report-dates';
 import type { Env } from './types';
+import { toHex } from './utils';
 
 export const BACKUP_CRON = '*/5 * * * *';
 
@@ -65,7 +66,7 @@ async function readSchema(db: D1Database) {
 
   const indexes = objects.filter((object) => !tables.includes(object));
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sqlLines(objects)));
-  return { tables, indexes, id: [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, '0')).join('') };
+  return { tables, indexes, id: toHex(new Uint8Array(hash)) };
 }
 
 /** One query for all tables, so rows that belong together are from the same moment in a small database. */

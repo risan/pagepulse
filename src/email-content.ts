@@ -1,8 +1,7 @@
-import { CHANNEL_LABELS } from './utils';
 import { localClock, localTimeLabel, type ReportWeek } from './email-dates';
 import { DAY_MS, HOUR_MS } from './report-dates';
 import type { TopPage, TopSource } from './types';
-import { escapeHtml } from './utils';
+import { CHANNEL_LABELS, escapeHtml } from './utils';
 
 export interface EmailContent {
   subject: string;

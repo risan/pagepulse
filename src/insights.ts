@@ -90,7 +90,7 @@ function channelName(channel: SourceGroup): string {
   return CHANNEL_NAMES[channel] ?? channel;
 }
 
-function median(values: number[]): number {
+export function median(values: number[]): number {
   if (values.length === 0) {
     return 0;
   }
