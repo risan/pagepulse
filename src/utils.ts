@@ -85,7 +85,7 @@ export const KNOWN_REFERRERS: readonly KnownReferrer[] = [
   { name: 'Mastodon', group: 'social', matcher: hostMatcher({ exact: MASTODON_INSTANCES, prefixes: ['mastodon'] }) },
 ];
 
-const SOURCE_GROUPS: readonly SourceGroup[] = ['direct', 'internal', 'search', 'social', 'ai', 'campaign', 'other'];
+export const SOURCE_GROUPS = ['direct', 'internal', 'search', 'social', 'ai', 'campaign', 'other'] as const satisfies SourceGroup[];
 
 export const CHANNEL_LABELS: Record<SourceGroup, string> = {
   direct: 'Direct',

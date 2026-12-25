@@ -75,6 +75,11 @@ describe('cloudflare.config.ts', () => {
     expect(preview.triggers).toBeUndefined();
   });
 
+  it('switches the MCP server on only for local runs', () => {
+    expect(MODES.filter((mode) => settings(mode).env.MCP_ACCESS_AUD)).toEqual(['development']);
+    expect(settings('production', true).env).not.toHaveProperty('MCP_ACCESS_AUD');
+  });
+
   it('never sends email from a local run or a test, and holds no recipient', () => {
     for (const mode of MODES) {
       // Without `dev: { remote: true }`, a local run only writes the email to a file.

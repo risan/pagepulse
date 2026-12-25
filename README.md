@@ -10,6 +10,7 @@ free plan for most personal sites. **[See what it looks like](https://pagepulse.
 - Show view counts, likes, and popular posts on your pages.
 - Share a [public page](./docs/setup.md#manage-sites) with the main numbers of a site, if you want.
 - Get a weekly report by email, and a message when a site suddenly has much more traffic.
+- Ask [Claude or ChatGPT](./docs/mcp.md) about your visitors, if you want.
 - Save a small copy of your data every day, if you want.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/risan/pagepulse)
@@ -117,6 +118,7 @@ You get a report every Monday, and a message when a site suddenly has much more 
 | [Setup](./docs/setup.md) | Emails, automatic deploys, backups, all settings |
 | [Tracking](./docs/tracking.md) | Script options, your own visits, missing pages, campaigns, likes and view counts |
 | [Dashboard](./docs/dashboard.md) | Periods, filters, search, notes, and exports |
+| [AI assistants](./docs/mcp.md) | Connect Claude, ChatGPT, and others with MCP |
 | [Metrics and privacy](./docs/metrics.md) | How each number is counted, and what is stored |
 | [HTTP API](./docs/api.md) | Every route, for your own code |
 | [Upgrading](./docs/upgrading.md) | Database changes between versions |
@@ -144,7 +146,8 @@ npm run db:seed:local   # optional, in a second shell: replace all local data wi
 ```
 
 You are signed in as `dev@localhost`; only local runs do this. The script does not count `localhost`, so
-use the made-up traffic or [send a view yourself](./docs/api.md#when-nothing-is-counted).
+use the made-up traffic or [send a view yourself](./docs/api.md#when-nothing-is-counted). The
+[MCP server](./docs/mcp.md) is at `http://localhost:5173/mcp`.
 
 Before you open a pull request:
 

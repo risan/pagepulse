@@ -17,7 +17,7 @@ function dateFormat(timeZone: string, options: Intl.DateTimeFormatOptions): Intl
 }
 
 /** How far the zone's clock is ahead of UTC at that moment. */
-function zoneOffset(at: Date, timeZone: string): number {
+export function zoneOffset(at: Date, timeZone: string): number {
   const parts = dateFormat(timeZone, {
     year: 'numeric',
     month: 'numeric',

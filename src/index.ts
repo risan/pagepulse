@@ -61,6 +61,7 @@ import { ADMIN_HEADERS, htmlCsp, serveDashboardAsset } from './dashboard';
 import { BACKUP_CRON, runBackup } from './backup';
 import { sendDueEmails } from './emails';
 import { reportError } from './errors';
+import { serveMcp } from './mcp';
 import { loadPublicReport, noPublicPage, PUBLIC_PERIODS, type PublicPeriod, publicStatsPage } from './public-page';
 import { TRACKER_JS } from '../generated/dashboard-assets.generated';
 
@@ -1022,11 +1023,56 @@ async function handleAdmin(request: Request, env: Env, ctx: ExecutionContext, ur
     return accessRequiredPage(url);
   }
 
+  return answerAdmin(request, env, ctx, url, access);
+}
+
+async function answerAdmin(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  url: URL,
+  access: CloudflareAccessContext,
+): Promise<Response> {
   try {
     return await routeAdmin(request, env, ctx, url, access);
   } catch (err) {
     console.error(err);
     reportError(err, 'dashboard request');
+    return adminJson({ error: 'Internal error' }, 500);
+  }
+}
+
+/** The MCP server for AI assistants. Off until MCP_ACCESS_AUD names the Access application that protects it. */
+async function handleMcp(request: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response> {
+  const { access } = ctx;
+  // An application of its own, because an assistant that can open the dashboard could also remove sites.
+  if (!env.MCP_ACCESS_AUD || env.MCP_ACCESS_AUD === env.ACCESS_AUD) {
+    return adminJson({ error: 'The MCP server is off. See docs/mcp.md.' }, 404);
+  }
+
+  if (access?.aud !== env.MCP_ACCESS_AUD) {
+    return adminJson({ error: 'Cloudflare Access does not protect /mcp, or MCP_ACCESS_AUD has the wrong tag.' }, 403);
+  }
+
+  // Assistants send no Origin. A browser does, and another website must not use the login of the owner.
+  if (![null, url.origin].includes(request.headers.get('Origin'))) {
+    return adminJson({ error: 'Origin not allowed' }, 403);
+  }
+
+  try {
+    const response = await serveMcp(request, env.REPORT_TIME_ZONE || 'UTC', (path, body) => {
+      const target = new URL(path, url);
+      const call =
+        body === undefined
+          ? new Request(target)
+          : new Request(target, { method: 'POST', headers: { Origin: url.origin }, body: JSON.stringify(body) });
+      return answerAdmin(call, env, ctx, target, access);
+    });
+    response.headers.set('Cache-Control', 'no-store');
+    return response;
+  } catch (err) {
+    console.error(err);
+    reportError(err, 'MCP request');
     return adminJson({ error: 'Internal error' }, 500);
   }
 }
@@ -1045,6 +1091,10 @@ export default {
 
     if (isAdminPath(url.pathname)) {
       return handleAdmin(request, env, ctx, url);
+    }
+
+    if (url.pathname === '/mcp') {
+      return handleMcp(request, env, ctx, url);
     }
 
     return handlePublic(request, env, ctx, url);

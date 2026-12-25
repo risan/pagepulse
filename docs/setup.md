@@ -198,6 +198,7 @@ Add these as a **Secret** in the Cloudflare dashboard, or with
 | Name | What it does |
 | :--- | :--- |
 | `ACCESS_AUD` | The dashboard accepts only the Access application with this tag. Without it, any Access application on the same hostname can open the dashboard. |
+| `MCP_ACCESS_AUD` | The tag of the Access application for [AI assistants](./mcp.md). Without it, they cannot connect. |
 | `REPORT_EMAIL` | The address that receives the emails. Without it, no email is sent. |
 | `DEFAULT_SITE` | Only for the old `/api/views`, `/api/likes`, and `/api/stats` routes, when a request names no site. The default is `risanb.com`. |
 
@@ -208,7 +209,8 @@ logs are off on purpose, because they would store IP addresses.
 ## Keep Access on one path
 
 Do not turn on **Enable Cloudflare Access** for the whole Worker. It puts `/script.js` and `/api` behind
-the login, and counting stops. Use an application for the path `dashboard`, as in the README.
+the login, and counting stops. Use an application for the path `dashboard`, as in the README, and a second one for
+`mcp` if you connect [AI assistants](./mcp.md).
 
 Cloudflare can also give the Worker a `*.workers.dev` address. It is off, because the login page needs your own
 domain. To switch it on, change `workersDev` in `cloudflare.config.ts` to `true`.
