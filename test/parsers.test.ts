@@ -8,6 +8,7 @@ import {
   parseSitePageParam,
   parseReferrerFilter,
   parseUserAgent,
+  sanitizeUtm,
   sanitizePath,
   sanitizeSlug,
   slugFromPath,
@@ -84,6 +85,11 @@ describe('parseUserAgent', () => {
 
   it('reads CrOS as ChromeOS', () => {
     expect(parseUserAgent(UA.chromeos)).toMatchObject({ os: 'ChromeOS', device: 'desktop', browser: 'Chrome' });
+  });
+
+  it('does not read a Microsoft app on a Mac as ChromeOS', () => {
+    const teams = UA.macSafari + ' Microsoft Teams/24.1';
+    expect(parseUserAgent(teams)).toMatchObject({ os: 'macOS', device: 'desktop' });
   });
 
   it('reads desktop Safari and Linux Firefox', () => {
@@ -345,6 +351,22 @@ describe('dashboard breakdown filters', () => {
       ['Substack', 'social'],
       ['Hashnode', 'social'],
     ]);
+  });
+});
+
+describe('sanitizeUtm', () => {
+  it.each([
+    ['a space at the cut', 'x'.repeat(63) + ' sale', 'x'.repeat(63)],
+    ['a control character', 'spring\tsale', 'spring sale'],
+    ['a letter that gets longer in lowercase', 'İ'.repeat(64), 'i̇'.repeat(32)],
+    ['half an emoji at the cut', 'x'.repeat(63) + '🎉', 'x'.repeat(63) + '\ufffd'],
+  ])('stores %s in a form that a report can filter by', (_, raw, stored) => {
+    expect(sanitizeUtm(raw)).toBe(stored);
+    expect(sanitizeUtm(stored)).toBe(stored);
+  });
+
+  it('reads anything empty as no tag', () => {
+    expect([' ', '\n', '', null, 5].map(sanitizeUtm)).toEqual([null, null, null, null, null]);
   });
 });
 

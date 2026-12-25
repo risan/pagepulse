@@ -8,11 +8,18 @@ export const BACKUP_CRON = '*/5 * * * *';
 const KEEP_DAILY = 14;
 const KEEP_MONTHLY = 3;
 const LATE_MS = 2 * DAY_MS;
+// An unfinished backup that got no new part for this long starts again: its first rows are too old by then.
+const KEEP_PARTS_MS = 7 * DAY_MS;
 // A free Worker has 10 ms of computing time in one run, and this many rows take about 4 ms.
 const PART_ROWS = 1500;
 const DAILY_KEY = /^daily\/\d{4}-\d{2}-\d{2}\.sql\.gz$/;
 const MONTHLY_KEY = /^monthly\/\d{4}-\d{2}\.sql\.gz$/;
 const PARTS = 'parts/';
+const PART_KEY = /^parts\/(\d{4}-\d{2}-\d{2})\/\d{4}\.sql\.gz$/;
+// R2 deletes at most this many files in one call.
+const DELETE_LIMIT = 1000;
+// A run on the paid plan can make 10,000 calls, so it could not join more. The part numbers have four digits.
+const MAX_PARTS = 10_000;
 const REQUIRED_TABLES = ['events', 'page_stats', 'sites'];
 // The backup has these tables without their rows. A saved salt could turn a visitor hash back into a person,
 // and the public reports are made again from the events.
@@ -31,6 +38,8 @@ interface Position {
   table: string;
   row: number;
   done: boolean;
+  /** Missing in a part that an older version saved. */
+  savedAt?: string;
 }
 
 interface Row {
@@ -85,12 +94,32 @@ async function compress(text: string): Promise<ArrayBuffer> {
   return new Response(new Response(text).body!.pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
 }
 
-async function listKeys(bucket: R2Bucket, prefix: string): Promise<{ key: string; size: number }[]> {
-  return (await bucket.list({ prefix })).objects;
+interface StoredFile {
+  key: string;
+  size: number;
+}
+
+/** The files with a name that Pagepulse gives, oldest first. */
+async function listFiles(bucket: R2Bucket, prefix: string, pattern: RegExp): Promise<StoredFile[]> {
+  const files: StoredFile[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await bucket.list({ prefix, cursor });
+    files.push(...page.objects.filter(({ key }) => pattern.test(key)));
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+
+  return files;
+}
+
+async function deleteFiles(bucket: R2Bucket, files: StoredFile[]): Promise<void> {
+  for (let start = 0; start < files.length; start += DELETE_LIMIT) {
+    await bucket.delete(files.slice(start, start + DELETE_LIMIT).map(({ key }) => key));
+  }
 }
 
 /** Joined gzip files are one valid gzip file, so the Worker does not have to open the parts. */
-async function join(bucket: R2Bucket, parts: { key: string; size: number }[], target: string): Promise<void> {
+async function join(bucket: R2Bucket, parts: StoredFile[], target: string): Promise<StoredFile> {
   const { readable, writable } = new FixedLengthStream(parts.reduce((sum, { size }) => sum + size, 0));
   const write = async () => {
     try {
@@ -109,45 +138,56 @@ async function join(bucket: R2Bucket, parts: { key: string; size: number }[], ta
       throw error;
     }
   };
-  await Promise.all([bucket.put(target, readable, { httpMetadata: { contentType: 'application/gzip' } }), write()]);
+  const [file] = await Promise.all([bucket.put(target, readable, { httpMetadata: { contentType: 'application/gzip' } }), write()]);
+  return file;
 }
 
 async function deleteOld(bucket: R2Bucket, prefix: string, pattern: RegExp, keep: number): Promise<void> {
-  const keys = (await listKeys(bucket, prefix)).map(({ key }) => key).filter((key) => pattern.test(key));
-  if (keys.length > keep) {
-    await bucket.delete(keys.slice(0, -keep));
-  }
+  const files = await listFiles(bucket, prefix, pattern);
+  await deleteFiles(bucket, files.slice(0, -keep));
 }
 
-/** One small step: save the next part, or join the parts when all are there. True when today's backup is ready. */
-async function nextStep(db: D1Database, bucket: R2Bucket, today: string): Promise<boolean> {
-  const dailyKey = `daily/${today}.sql.gz`;
-  if (await bucket.head(dailyKey)) {
-    return true;
+/**
+ * One small step: save the next part, or join the parts when all are there. Returns the day of the backup that
+ * is ready. A large database needs more than a day, so a backup goes on after midnight and keeps its first day.
+ */
+async function nextStep(db: D1Database, bucket: R2Bucket, now: Date): Promise<string | null> {
+  const today = now.toISOString().slice(0, 10);
+  if (await bucket.head(`daily/${today}.sql.gz`)) {
+    return today;
   }
 
-  const found = await listKeys(bucket, PARTS);
-  const parts = found.filter(({ key }) => key.startsWith(`${PARTS}${today}/`));
-  const lastPart = parts.length > 0 ? await bucket.head(parts[parts.length - 1].key) : null;
+  const found = await listFiles(bucket, PARTS, PART_KEY);
+  const lastPart = found.length > 0 ? await bucket.head(found[found.length - 1].key) : null;
+  const day = lastPart ? PART_KEY.exec(lastPart.key)![1] : today;
+  const parts = found.filter(({ key }) => key.startsWith(`${PARTS}${day}/`));
   const last = lastPart ? (JSON.parse(lastPart.customMetadata!.position) as Position) : null;
   if (last?.done) {
-    const monthlyKey = `monthly/${today.slice(0, 7)}.sql.gz`;
-    if (!(await bucket.head(monthlyKey))) {
-      await join(bucket, parts, monthlyKey);
+    const dailyKey = `daily/${day}.sql.gz`;
+    const monthlyKey = `monthly/${day.slice(0, 7)}.sql.gz`;
+    // When the file is there, only the deletion of the parts failed, and the first parts can be gone.
+    if (!(await bucket.head(dailyKey))) {
+      // The parts are read only once, because a run may only make a limited number of calls.
+      const source = (await bucket.head(monthlyKey)) ? parts : [await join(bucket, parts, monthlyKey)];
+      await join(bucket, source, dailyKey);
     }
 
-    await join(bucket, parts, dailyKey);
     await deleteOld(bucket, 'daily/', DAILY_KEY, KEEP_DAILY);
     await deleteOld(bucket, 'monthly/', MONTHLY_KEY, KEEP_MONTHLY);
-    await bucket.delete(found.map(({ key }) => key));
-    return true;
+    await deleteFiles(bucket, found);
+    return day;
   }
 
   const schema = await readSchema(db);
-  if (last && last.schema !== schema.id) {
-    // An update changed the tables in between. The next run starts again.
-    await bucket.delete(parts.map(({ key }) => key));
-    return false;
+  const isOld = last && now.getTime() - Date.parse(last.savedAt ?? day) >= KEEP_PARTS_MS;
+  if (last && (isOld || last.schema !== schema.id)) {
+    // The next run starts again. The schema is another one when an update changed the tables in between.
+    await deleteFiles(bucket, found);
+    return null;
+  }
+
+  if (parts.length >= MAX_PARTS) {
+    throw new Error('the database is too large for a backup');
   }
 
   const rows = await readRows(db, schema.tables, last);
@@ -158,19 +198,20 @@ async function nextStep(db: D1Database, bucket: R2Bucket, today: string): Promis
     table: end ? schema.tables[end.position].name : (last?.table ?? schema.tables[0].name),
     row: end?.id ?? last?.row ?? 0,
     done,
+    savedAt: now.toISOString(),
   };
   const text = [
     last ? '' : sqlLines(schema.tables),
     ...rows.map(({ line }) => `${line}\n`),
     done ? sqlLines(schema.indexes) : '',
   ].join('');
-  const key = `${PARTS}${today}/${String(parts.length).padStart(4, '0')}.sql.gz`;
+  const key = `${PARTS}${day}/${String(parts.length).padStart(4, '0')}.sql.gz`;
   await bucket.put(key, await compress(text), { customMetadata: { position: JSON.stringify(position) } });
-  return false;
+  return null;
 }
 
 /**
- * Remembers in the database when a backup was last ready, so the owner hears about a run that the platform
+ * Remembers in the database when the backups last made progress, so the owner hears about a run that the platform
  * stopped and about storage that does not answer. After a break of the backups, the time starts again.
  */
 async function checkIn(db: D1Database, now: Date): Promise<{ since: string; day: string | null }> {
@@ -195,17 +236,18 @@ export async function runBackup(env: Env, clock: () => Date = () => new Date()):
 
   try {
     const now = clock();
-    const today = now.toISOString().slice(0, 10);
     const { since, day } = await checkIn(env.DB, now);
     if (since < new Date(now.getTime() - LATE_MS).toISOString()) {
       await sendBackupAlert(env, clock, day);
     }
 
-    if ((await nextStep(env.DB, bucket, today)) && day !== today) {
+    const ready = await nextStep(env.DB, bucket, now);
+    // Each saved part counts, because the backup of a large database takes days.
+    if (!ready || ready !== day) {
       await env.DB.prepare(
-        "UPDATE notifications SET sent_period = ?1, claimed_at = ?2 WHERE site = '' AND kind = 'backup-state'",
+        "UPDATE notifications SET sent_period = COALESCE(?1, sent_period), claimed_at = ?2 WHERE site = '' AND kind = 'backup-state'",
       )
-        .bind(today, now.toISOString())
+        .bind(ready, now.toISOString())
         .run();
     }
   } catch (error) {

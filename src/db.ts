@@ -206,12 +206,7 @@ export async function getBatchPageStats(
     .bind(site, ...slugs)
     .all<{ slug: string; views: number; likes: number }>();
 
-  const map: Record<string, { views: number; likes: number }> = {};
-  for (const r of results) {
-    map[r.slug] = { views: r.views, likes: r.likes };
-  }
-
-  return map;
+  return Object.fromEntries(results.map(({ slug, views, likes }) => [slug, { views, likes }]));
 }
 
 /**
