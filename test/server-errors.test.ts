@@ -6,6 +6,7 @@ import { call, devAccess, resetDb } from './helpers';
 
 vi.mock('../generated/dashboard-assets.generated', async (original) => ({
   ...(await original<object>()),
+  ERROR_ORIGIN: 'https://errors.example.com',
   ERROR_REPORTS: { endpoint: 'https://errors.example.com/api/ingest', key: 'abc', release: '0123456' },
 }));
 
@@ -88,6 +89,15 @@ it.each(['the tracker does not answer', 'a report cannot be made'])('answers as 
   send.mockRejectedValue(new Error('down'));
   const response = await requests['public request']();
   expect([response.status, await response.json()]).toEqual([500, { error: 'Internal error' }]);
+});
+
+it('names the tracker only to somebody with access', async () => {
+  const policy = async (access?: CloudflareAccessContext) => {
+    const response = await call(new Request('https://stats.example.com/dashboard'), access);
+    return [response.status, /connect-src [^;]*/.exec(response.headers.get('Content-Security-Policy')!)![0]];
+  };
+  expect(await policy(devAccess())).toEqual([200, "connect-src 'self' https://errors.example.com"]);
+  expect(await policy()).toEqual([403, "connect-src 'self'"]);
 });
 
 it('reports nothing for a request that works', async () => {

@@ -57,7 +57,7 @@ import {
   updateSite,
   type EventContext,
 } from './db';
-import { ADMIN_HEADERS, HTML_CSP, serveDashboardAsset } from './dashboard';
+import { ADMIN_HEADERS, htmlCsp, serveDashboardAsset } from './dashboard';
 import { BACKUP_CRON, runBackup } from './backup';
 import { sendDueEmails } from './emails';
 import { reportError } from './errors';
@@ -547,7 +547,7 @@ function accessRequiredPage(url: URL): Response {
 
   return new Response(html, {
     status: 403,
-    headers: { ...ADMIN_HEADERS, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': HTML_CSP },
+    headers: { ...ADMIN_HEADERS, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': htmlCsp() },
   });
 }
 
