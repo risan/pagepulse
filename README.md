@@ -146,8 +146,7 @@ npm run db:seed:local   # optional, in a second shell: replace all local data wi
 ```
 
 You are signed in as `dev@localhost`; only local runs do this. The script does not count `localhost`, so
-use the made-up traffic or [send a view yourself](./docs/api.md#when-nothing-is-counted). The
-[MCP server](./docs/mcp.md) is at `http://localhost:5173/mcp`.
+use the made-up traffic or [send a view yourself](./docs/api.md#when-nothing-is-counted).
 
 Before you open a pull request:
 

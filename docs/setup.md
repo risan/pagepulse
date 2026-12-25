@@ -198,7 +198,7 @@ Add these as a **Secret** in the Cloudflare dashboard, or with
 | Name | What it does |
 | :--- | :--- |
 | `ACCESS_AUD` | The dashboard accepts only the Access application with this tag. Without it, any Access application on the same hostname can open the dashboard. |
-| `MCP_ACCESS_AUD` | The tag of the Access application for [AI assistants](./mcp.md). Without it, they cannot connect. |
+| `MCP_ACCESS_AUD` | The tag of the Access application for [AI assistants](./mcp.md). Without it and `ACCESS_AUD`, they cannot connect. |
 | `REPORT_EMAIL` | The address that receives the emails. Without it, no email is sent. |
 | `DEFAULT_SITE` | Only for the old `/api/views`, `/api/likes`, and `/api/stats` routes, when a request names no site. The default is `risanb.com`. |
 

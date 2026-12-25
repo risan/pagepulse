@@ -26,9 +26,9 @@ The assistant gets its own Access application. That way it can use the tools bel
    For **Grant session duration**, choose how long the assistant stays signed in, such as two weeks.
 4. Save. Copy the **Application Audience (AUD) Tag** of this new application.
 5. In **Workers & Pages** → `pagepulse` → **Settings** → **Variables and Secrets**, add a **Secret** with the name
-   `MCP_ACCESS_AUD` and the tag as its value. It must not be the tag of your dashboard.
-
-Set [`ACCESS_AUD`](../README.md#3-protect-the-dashboard) too, so that the dashboard accepts only its own application.
+   `MCP_ACCESS_AUD` and the tag as its value.
+6. The secret [`ACCESS_AUD`](../README.md#3-protect-the-dashboard) must be there too, with the tag of your dashboard. The
+   two tags must differ. Otherwise the assistant could open your dashboard, so the MCP server stays off.
 
 ## Connect an assistant
 
@@ -84,6 +84,6 @@ The assistant cannot rename or remove a site, or make its numbers public. Do tha
 
 | What you see | What to do |
 | :--- | :--- |
-| "The MCP server is off" (404) | `MCP_ACCESS_AUD` is missing, or it has the tag of your dashboard. |
+| "The MCP server is off" (404) | `MCP_ACCESS_AUD` or `ACCESS_AUD` is missing, or both have the same tag. |
 | "Cloudflare Access does not protect /mcp" (403) | Check the hostname and the path `mcp` of the new application, and copy its tag again. |
 | The assistant cannot reach the server or sign in | Check that **Managed OAuth** is on, and that the address of the assistant is in **Allowed redirect URIs**. |

@@ -51,10 +51,12 @@ describe('Who may use the MCP server', () => {
     const response = await call(post(), devAccess(), ON);
     expect(response.status).toBe(200);
     expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
   });
 
   it.each([
     ['is off without MCP_ACCESS_AUD', { MCP_ACCESS_AUD: undefined }, 404],
+    ['is off when the dashboard is open to every application', { ACCESS_AUD: undefined }, 404],
     ['is off when it shares the application of the dashboard', { ACCESS_AUD: 'test-aud' }, 404],
     ['refuses the login of another application', { MCP_ACCESS_AUD: 'another-app' }, 403],
   ])('%s', async (_, settings, status) => {
@@ -64,6 +66,12 @@ describe('Who may use the MCP server', () => {
   it('refuses a request that Access did not check, also with headers that claim it', async () => {
     const headers = { 'Cf-Access-Jwt-Assertion': 'a.b.c', 'Cf-Access-Authenticated-User-Email': 'owner@example.com' };
     expect((await call(post(headers), undefined, ON)).status).toBe(403);
+  });
+
+  it('gives nothing to other websites below its address', async () => {
+    const response = await call(new Request(`${URL_}/`, { method: 'OPTIONS' }), undefined, ON);
+    expect(response.status).toBe(403);
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBeNull();
   });
 
   it('refuses a browser on another website', async () => {
@@ -126,6 +134,7 @@ describe('The tools', () => {
     expect(await views({ only: { referrer: 'Google' } })).toBe(2);
     expect(await views({ page: 'a', without: { referrer: 'social:Reddit' } })).toBe(1);
     expect(await views({ without: { page: 'a' } })).toBe(1);
+    expect(await views({ site: 'all', without: { page: 'example.com/a' } })).toBe(1);
   });
 
   it('uses the days of the time zone, by default the one of the emails', async () => {
@@ -158,7 +167,7 @@ describe('The tools', () => {
   it.each([
     ['get_report', { site: 'nobody.example' }, 'Unknown site'],
     ['get_report', { site: 'example.com', from: '2026-01-01' }, 'Set both from and to'],
-    ['get_report', { site: 'example.com', from: '2026-01-02', to: '2026-01-01' }, ''],
+    ['get_report', { site: 'example.com', from: '2026-01-02', to: '2026-01-01' }, 'The end date must be on or after the start date.'],
     ['get_report', { site: 'example.com', time_zone: 'Mars/Base' }, 'Unknown time zone: Mars/Base'],
     ['get_report', { site: 'example.com', only: { channel: 'tv' } }, 'channel'],
     ['get_report', { site: 'example.com', only: { countries: 'DE' } }, 'countries'],

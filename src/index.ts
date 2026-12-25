@@ -1042,11 +1042,11 @@ async function answerAdmin(
   }
 }
 
-/** The MCP server for AI assistants. Off until MCP_ACCESS_AUD names the Access application that protects it. */
+/** The MCP server for AI assistants. Off until the dashboard and this address are each tied to their own Access application. */
 async function handleMcp(request: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response> {
   const { access } = ctx;
-  // An application of its own, because an assistant that can open the dashboard could also remove sites.
-  if (!env.MCP_ACCESS_AUD || env.MCP_ACCESS_AUD === env.ACCESS_AUD) {
+  // An assistant that can open the dashboard could also remove sites. Without ACCESS_AUD, that cannot be ruled out.
+  if (!env.MCP_ACCESS_AUD || !env.ACCESS_AUD || env.MCP_ACCESS_AUD === env.ACCESS_AUD) {
     return adminJson({ error: 'The MCP server is off. See docs/mcp.md.' }, 404);
   }
 
@@ -1068,7 +1068,10 @@ async function handleMcp(request: Request, env: Env, ctx: ExecutionContext, url:
           : new Request(target, { method: 'POST', headers: { Origin: url.origin }, body: JSON.stringify(body) });
       return answerAdmin(call, env, ctx, target, access);
     });
-    response.headers.set('Cache-Control', 'no-store');
+    for (const [name, value] of Object.entries(ADMIN_HEADERS)) {
+      response.headers.set(name, value);
+    }
+
     return response;
   } catch (err) {
     console.error(err);
@@ -1093,7 +1096,7 @@ export default {
       return handleAdmin(request, env, ctx, url);
     }
 
-    if (url.pathname === '/mcp') {
+    if (url.pathname === '/mcp' || url.pathname.startsWith('/mcp/')) {
       return handleMcp(request, env, ctx, url);
     }
 

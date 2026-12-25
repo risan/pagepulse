@@ -57,8 +57,6 @@ export default defineConfig(({ isPreview, mode }) => {
         REPORT_FROM: bindings.text('pagepulse@risanb.com'),
         REPORT_TIME_ZONE: bindings.text('Asia/Jakarta'),
         DASHBOARD_URL: bindings.text('https://stats.risanb.com'),
-        // `npm run dev` only. Your own install sets it as a secret (docs/mcp.md).
-        MCP_ACCESS_AUD: mode === 'development' && bindings.text(worker.access.dev.aud),
         EVENT_LIMITER: rateLimit('1001', 120),
         LIKE_LIMITER: rateLimit('1002', 30),
       },

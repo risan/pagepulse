@@ -6,7 +6,7 @@ export interface Env {
   DEFAULT_SITE?: string;
   // Optional: the Access application's audience (AUD) tag; when set, other Access apps are refused.
   ACCESS_AUD?: string;
-  // The audience tag of the Access application for /mcp. Without it, the MCP server is off.
+  // The audience tag of the Access application for /mcp. Without it and ACCESS_AUD, the MCP server is off.
   MCP_ACCESS_AUD?: string;
   // The weekly and spike emails. Without the binding, a sender and a recipient, nothing is sent.
   EMAIL?: SendEmail;

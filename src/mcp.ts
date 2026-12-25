@@ -74,7 +74,7 @@ const reportInput = {
     .describe('Count only visits that match all of these values, written as in a report.'),
   without: z
     .strictObject({
-      page: value,
+      page: value.describe('The slug from a report, not a path. For all sites, with the domain in front.'),
       channel,
       referrer: value.describe('Channel and name, such as search:Google.'),
       device: value,
@@ -184,6 +184,10 @@ function createServer(origin: string, defaultZone: string, api: DashboardApi): M
     async () => {
       // One after the other: on a new install, the first request creates the tables.
       const sites = await api('/dashboard/api/sites');
+      if (!sites.ok) {
+        return answer(sites);
+      }
+
       const activity = await api('/dashboard/api/sites/activity');
       if (!activity.ok) {
         return answer(activity);
