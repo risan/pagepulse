@@ -62,11 +62,11 @@ describe('dashboard shell and assets', () => {
       expect(html).toContain(path);
       const image = await dashboard(path);
       expect(image.headers.get('Content-Type')).toMatch(/^image\//);
-      expect(image.headers.get('Cache-Control')).toBe('no-store');
+      expect(image.headers.get('Cache-Control')).toBe('private, max-age=86400');
     }
 
     const response = await dashboard('/dashboard/assets/city-centers.json');
-    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(response.headers.get('Cache-Control')).toBe('private, max-age=86400');
     const cities = await response.json<Record<string, [number, number]>>();
     expect(cities['ID:jakarta'][0]).toBeCloseTo(106.85, 0);
     expect(cities['ID:jakarta'][1]).toBeCloseTo(-6.21, 0);

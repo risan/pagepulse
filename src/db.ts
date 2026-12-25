@@ -21,7 +21,7 @@ import type {
 import { buildInsights, PAGE_LIST_LIMIT, type PreviousPage } from './insights';
 import {
   CHANNEL_LABELS,
-  knownReferrerGroupMatchers,
+  KNOWN_REFERRERS,
   nextSecond,
   periodWindow,
   type PeriodWindow,
@@ -506,7 +506,7 @@ interface SeriesTopPageRow extends TopPage {
 
 interface SqlFilter {
   sql: string;
-  params: (string | number)[];
+  params: string[];
 }
 
 // Version 1 stored an empty name for an address without a host, such as file:///article.
@@ -526,7 +526,7 @@ function correctedChannelSql(): string {
       ...domains.map((domain) => `'.' || referrer LIKE '%.${domain}'`),
     ].join(' OR ');
 
-  const known = knownReferrerGroupMatchers().filter(({ matcher }) => matcher.exact.length + matcher.domains.length > 0);
+  const known = KNOWN_REFERRERS.filter(({ matcher }) => matcher.exact.length + matcher.domains.length > 0);
   const channels = known.map(({ group, matcher }) => `WHEN ${matches(matcher)} THEN '${group}'`).join(' ');
   const assistants = known
     .filter(({ group }) => group === 'ai')
@@ -549,154 +549,77 @@ function correctedChannelSql(): string {
 
 export const EFFECTIVE_SOURCE_GROUP_SQL = correctedChannelSql();
 
-function referrerPredicate(name: string, firstParameter: number): {
-  sql: string;
-  params: (string | number)[];
-  nextParameter: number;
-} {
+/** `bind` puts a value in the statement, and returns the SQL for it. */
+function referrerPredicate(name: string, bind: (value: string) => string): string {
   const matcher = referrerHostMatcher(name);
-  const matches: string[] = [];
-  const params: (string | number)[] = [];
-  let parameter = firstParameter;
-
-  if (matcher) {
-    const host = NORMALIZED_REFERRER_SQL;
-
-    for (const exact of matcher.exact) {
-      matches.push(`${host} = ?${parameter}`);
-      params.push(exact);
-      parameter += 1;
-    }
-
-    for (const domain of matcher.domains) {
-      matches.push(`(${host} = ?${parameter} OR ${host} LIKE ?${parameter + 1})`);
-      params.push(domain, `%.${domain}`);
-      parameter += 2;
-    }
-
-    for (const prefix of matcher.prefixes) {
-      matches.push(`(${host} = ?${parameter} OR ${host} LIKE ?${parameter + 1})`);
-      params.push(prefix, `${prefix}.%`);
-      parameter += 2;
-    }
-
-    for (const root of matcher.countryRoots) {
-      const suffixStart = root.length + 2;
-      matches.push(
-        `(${host} LIKE ?${parameter} AND length(substr(${host}, ${suffixStart})) BETWEEN 2 AND 8 AND substr(${host}, ${suffixStart}) NOT GLOB '*[^a-z.]*')`,
-      );
-      params.push(`${root}.%`);
-      parameter += 1;
-    }
-  } else {
-    matches.push(`${REFERRER_SQL} = ?${parameter}`);
-    params.push(name);
-    parameter += 1;
+  if (!matcher) {
+    return `(${REFERRER_SQL} = ${bind(name)})`;
   }
 
-  return {
-    sql: matches.length > 0 ? `(${matches.join(' OR ')})` : '0',
-    params,
-    nextParameter: parameter,
-  };
+  const host = NORMALIZED_REFERRER_SQL;
+  return `(${[
+    ...matcher.exact.map((exact) => `${host} = ${bind(exact)}`),
+    ...matcher.domains.map((domain) => `(${host} = ${bind(domain)} OR ${host} LIKE ${bind(`%.${domain}`)})`),
+    ...matcher.prefixes.map((prefix) => `(${host} = ${bind(prefix)} OR ${host} LIKE ${bind(`${prefix}.%`)})`),
+    ...matcher.countryRoots.map((root) => {
+      const ending = `substr(${host}, ${root.length + 2})`;
+      return `(${host} LIKE ${bind(`${root}.%`)} AND length(${ending}) BETWEEN 2 AND 8 AND ${ending} NOT GLOB '*[^a-z.]*')`;
+    }),
+  ].join(' OR ')})`;
 }
 
 function breakdownFilter(filters: BreakdownFilters, firstParameter: number): SqlFilter {
   const clauses: string[] = [];
-  const params: (string | number)[] = [];
-  let parameter = firstParameter;
+  const params: string[] = [];
+  const bind = (value: string) => `?${firstParameter + params.push(value) - 1}`;
+  const known = (column: string) => `COALESCE(${column}, 'Unknown')`;
+  const channelIs = (channel: string) => `${EFFECTIVE_SOURCE_GROUP_SQL} = ${bind(channel)}`;
 
-  if (filters.channel) {
-    clauses.push(`${EFFECTIVE_SOURCE_GROUP_SQL} = ?${parameter}`);
-    params.push(filters.channel);
-    parameter += 1;
-  }
+  // A city is stored as `ID:Jakarta`, and an excluded source as `search:Google`.
+  const split = (value: string) => {
+    const colon = value.indexOf(':');
+    return [value.slice(0, colon), value.slice(colon + 1)];
+  };
+  const cityIs = (value: string) => {
+    const [country, city] = split(value);
+    return `${known('country')} = ${bind(country)} AND ${known('city')} = ${bind(city)}`;
+  };
 
-  if (filters.referrer) {
-    const predicate = referrerPredicate(filters.referrer, parameter);
-    clauses.push(predicate.sql);
-    params.push(...predicate.params);
-    parameter = predicate.nextParameter;
-  }
-
-  const dimensions: [string, string | null | undefined][] = [
-    ['utm_source', filters.utm_source],
-    ['utm_medium', filters.utm_medium],
-    ['utm_campaign', filters.utm_campaign],
-    ["COALESCE(device, 'Unknown')", filters.device],
-    ["COALESCE(browser, 'Unknown')", filters.browser],
-    ["COALESCE(os, 'Unknown')", filters.os],
-    ["COALESCE(country, 'Unknown')", filters.country],
-  ];
-  for (const [expression, value] of dimensions) {
+  const add = (value: string | null | undefined, clause: (value: string) => string) => {
     if (value) {
-      clauses.push(`${expression} = ?${parameter}`);
-      params.push(value);
-      parameter += 1;
+      clauses.push(clause(value));
     }
+  };
+
+  add(filters.channel, channelIs);
+  add(filters.referrer, (name) => referrerPredicate(name, bind));
+  for (const tag of ['utm_source', 'utm_medium', 'utm_campaign'] as const) {
+    add(filters[tag], (value) => `${tag} = ${bind(value)}`);
   }
 
-  if (filters.city) {
-    const colon = filters.city.indexOf(':');
-    if (colon > 0 && colon < filters.city.length - 1) {
-      clauses.push(
-        `COALESCE(country, 'Unknown') = ?${parameter} AND COALESCE(city, 'Unknown') = ?${parameter + 1}`,
-      );
-      params.push(filters.city.slice(0, colon), filters.city.slice(colon + 1));
-      parameter += 2;
-    }
+  for (const column of ['device', 'browser', 'os', 'country'] as const) {
+    add(filters[column], (value) => `${known(column)} = ${bind(value)}`);
   }
 
-  if (filters.excludePage) {
-    clauses.push(`slug <> ?${parameter}`);
-    params.push(filters.excludePage);
-    parameter += 1;
-  }
+  add(filters.city, cityIs);
+  add(filters.excludePage, (slug) => `slug <> ${bind(slug)}`);
+  add(filters.excludeChannel, (channel) => `NOT (${channelIs(channel)})`);
+  add(filters.excludeReferrer, (value) => {
+    const [channel, name] = split(value);
+    return `NOT (${channelIs(channel)} AND ${referrerPredicate(name, bind)})`;
+  });
+  add(filters.excludeDevice, (value) => `${known('device')} <> ${bind(value)}`);
+  add(filters.excludeBrowser, (value) => `${known('browser')} <> ${bind(value)}`);
+  add(filters.excludeOs, (value) => `${known('os')} <> ${bind(value)}`);
+  add(filters.excludeCountry, (value) => `${known('country')} <> ${bind(value)}`);
+  add(filters.excludeCity, (value) => `NOT (${cityIs(value)})`);
 
-  if (filters.excludeChannel) {
-    clauses.push(`NOT (${EFFECTIVE_SOURCE_GROUP_SQL} = ?${parameter})`);
-    params.push(filters.excludeChannel);
-    parameter += 1;
-  }
+  return { sql: clauses.map((clause) => ` AND ${clause}`).join(''), params };
+}
 
-  if (filters.excludeReferrer) {
-    const colon = filters.excludeReferrer.indexOf(':');
-    if (colon > 0 && colon < filters.excludeReferrer.length - 1) {
-      const channel = filters.excludeReferrer.slice(0, colon);
-      const name = filters.excludeReferrer.slice(colon + 1);
-      const predicate = referrerPredicate(name, parameter + 1);
-      clauses.push(`NOT (${EFFECTIVE_SOURCE_GROUP_SQL} = ?${parameter} AND ${predicate.sql})`);
-      params.push(channel, ...predicate.params);
-      parameter = predicate.nextParameter;
-    }
-  }
-
-  const excludedDimensions: [string, string | null | undefined][] = [
-    ["COALESCE(device, 'Unknown')", filters.excludeDevice],
-    ["COALESCE(browser, 'Unknown')", filters.excludeBrowser],
-    ["COALESCE(os, 'Unknown')", filters.excludeOs],
-    ["COALESCE(country, 'Unknown')", filters.excludeCountry],
-  ];
-  for (const [expression, value] of excludedDimensions) {
-    if (value) {
-      clauses.push(`${expression} <> ?${parameter}`);
-      params.push(value);
-      parameter += 1;
-    }
-  }
-
-  if (filters.excludeCity) {
-    const colon = filters.excludeCity.indexOf(':');
-    if (colon > 0 && colon < filters.excludeCity.length - 1) {
-      clauses.push(
-        `NOT (COALESCE(country, 'Unknown') = ?${parameter} AND COALESCE(city, 'Unknown') = ?${parameter + 1})`,
-      );
-      params.push(filters.excludeCity.slice(0, colon), filters.excludeCity.slice(colon + 1));
-      parameter += 2;
-    }
-  }
-
-  return { sql: clauses.length > 0 ? ` AND ${clauses.join(' AND ')}` : '', params };
+/** Lists of sources leave out the moves within a site, unless the report is about them. */
+function listedSources(filters: BreakdownFilters): string {
+  return filters.channel === 'internal' ? '' : " AND source_group <> 'internal'";
 }
 
 function buildSeries(buckets: string[], rows: SeriesRow[], bounceRows: SeriesBounceRow[]): SeriesPoint[] {
@@ -866,21 +789,12 @@ export async function searchPages(db: D1Database, site: string, query: string, o
 // All matcher values here are fixed application definitions. Inlining the escaped
 // constants leaves D1's bound parameter budget for the user's report filters.
 export function knownReferrerLabelSql(otherwise: string): string {
-  function literal(value: string | number) {
-    return "'" + String(value).replaceAll("'", "''") + "'";
-  }
-
-  const cases = knownReferrerGroupMatchers().map(({ name }) => {
-    const predicate = referrerPredicate(name, 1);
-    const condition = predicate.sql.replace(/\?(\d+)/g, (_, index) => literal(predicate.params[Number(index) - 1]));
-    return `WHEN ${condition} THEN ${literal(name)}`;
-  });
+  const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
+  const cases = KNOWN_REFERRERS.map(({ name }) => `WHEN ${referrerPredicate(name, literal)} THEN ${literal(name)}`);
   return `CASE ${cases.join(' ')} ELSE ${otherwise} END`;
 }
 
-function referrerLabelSql(): string {
-  return knownReferrerLabelSql(REFERRER_SQL);
-}
+const REFERRER_LABEL_SQL = knownReferrerLabelSql(REFERRER_SQL);
 
 /**
  * Views of each source, and of each `part` such as a day. One source can have many hosts, such as
@@ -889,7 +803,7 @@ function referrerLabelSql(): string {
  */
 function sourceViewsSql(eventsWhere: string, part = 'NULL'): string {
   return `
-    SELECT part, CASE WHEN channel IN ('direct', 'internal') THEN 'other' ELSE ${referrerLabelSql()} END AS name,
+    SELECT part, CASE WHEN channel IN ('direct', 'internal') THEN 'other' ELSE ${REFERRER_LABEL_SQL} END AS name,
       channel, SUM(views) AS views
     FROM (
       SELECT ${part} AS part, referrer, ${EFFECTIVE_SOURCE_GROUP_SQL} AS channel, COUNT(*) AS views
@@ -915,7 +829,7 @@ export function topSourcesSql(eventsWhere: string, limit: number, part?: string)
 const missingSourceSql = `CASE
   WHEN referrer IN ('direct', 'other', 'internal') THEN NULL
   WHEN instr(referrer, '/') THEN referrer
-  ELSE ${referrerLabelSql()}
+  ELSE ${REFERRER_LABEL_SQL}
 END`;
 
 const taggedView = '(utm_source IS NOT NULL OR utm_medium IS NOT NULL OR utm_campaign IS NOT NULL)';
@@ -937,11 +851,11 @@ export async function sourceQuality(
   const args = [site, sqlDateTime(bounds.from), sqlDateTime(bounds.end), ...(page ? [page] : []), ...filter.params];
   let label = EFFECTIVE_SOURCE_GROUP_SQL;
   let detail = 'NULL';
-  let scope = filters.channel === 'internal' ? '' : " AND source_group <> 'internal'";
+  let scope = listedSources(filters);
   let groupBy = '1';
   let limit = 10;
   if (group === 'referrers') {
-    label = referrerLabelSql();
+    label = REFERRER_LABEL_SQL;
     detail = EFFECTIVE_SOURCE_GROUP_SQL;
     scope = " AND source_group NOT IN ('direct', 'internal')";
     groupBy = '1, 2';
@@ -994,7 +908,7 @@ export async function getBucketDetails(
       FROM ${events} WHERE ${where}
       GROUP BY slug ORDER BY views DESC, slug ASC LIMIT 5`).bind(...args),
     db.prepare(`
-      ${topSourcesSql(`${events} WHERE ${where}${filters.channel === 'internal' ? '' : " AND source_group <> 'internal'"}`, 5)}
+      ${topSourcesSql(`${events} WHERE ${where}${listedSources(filters)}`, 5)}
     `).bind(...args),
   ]);
   const ranked = pages.results as (TopPage & { total: number })[];
@@ -1034,28 +948,13 @@ export async function getBreakdown(
       breakdownFilters.excludeChannel ||
       breakdownFilters.excludeReferrer,
   );
-  const cohortFiltersApplied =
-    sourceFiltersApplied ||
-    Boolean(
-      breakdownFilters.device ||
-        breakdownFilters.browser ||
-        breakdownFilters.os ||
-        breakdownFilters.country ||
-        breakdownFilters.city ||
-        breakdownFilters.excludePage ||
-        breakdownFilters.excludeDevice ||
-        breakdownFilters.excludeBrowser ||
-        breakdownFilters.excludeOs ||
-        breakdownFilters.excludeCountry ||
-        breakdownFilters.excludeCity,
-    );
   const currentFilter = breakdownFilter(breakdownFilters, page ? 5 : 4);
-  const previousFilter = breakdownFilter(breakdownFilters, page ? 5 : 4);
+  const cohortFiltersApplied = currentFilter.sql !== '';
   const comparedFilter = breakdownFilter(breakdownFilters, page ? 7 : 6);
   const currentPageClause = page ? ' AND slug = ?4' : '';
   const currentTypeClause = sourceFiltersApplied ? " AND type = 'view'" : " AND type IN ('view', 'like')";
   const currentWhere = `${inWindow}${currentPageClause}${currentTypeClause}${currentFilter.sql}`;
-  const listedChannelWhere = breakdownFilters.channel === 'internal' ? '' : " AND source_group <> 'internal'";
+  const listedChannelWhere = listedSources(breakdownFilters);
   const views = `${currentWhere} AND type = 'view'`;
   const pageParam = page ? [page] : [];
   const currentParams = [
@@ -1070,15 +969,15 @@ export async function getBreakdown(
     sqlDateTime(window.previousFrom),
     sqlDateTime(window.previousLimit),
     ...pageParam,
-    ...previousFilter.params,
+    ...currentFilter.params,
   ];
 
   const totalsSql = `
     SELECT
       COUNT(DISTINCT CASE WHEN type = 'view' THEN visitor_hash END) AS visitors,
-      COALESCE(SUM(CASE WHEN type = 'view' THEN 1 ELSE 0 END), 0) AS views,
-      COALESCE(SUM(CASE WHEN type = 'view' AND visitor_hash IS NOT NULL THEN 1 ELSE 0 END), 0) AS hashed_views,
-      COALESCE(SUM(CASE WHEN type = 'view' AND source_group <> 'internal' THEN 1 ELSE 0 END), 0) AS external_views,
+      COUNT(CASE WHEN type = 'view' THEN 1 END) AS views,
+      COUNT(CASE WHEN type = 'view' AND visitor_hash IS NOT NULL THEN 1 END) AS hashed_views,
+      COUNT(CASE WHEN type = 'view' AND source_group <> 'internal' THEN 1 END) AS external_views,
       COALESCE(SUM(CASE WHEN type = 'like' THEN value ELSE 0 END), 0) AS likes,
       AVG(CASE WHEN type = 'view' AND engaged_ms > 0 THEN engaged_ms END) AS avg_engaged_ms,
       AVG(CASE WHEN type = 'view' AND scroll_depth IS NOT NULL THEN scroll_depth END) AS avg_scroll_depth,
@@ -1092,7 +991,7 @@ export async function getBreakdown(
       ? ` AND visitor_hash IN (SELECT DISTINCT visitor_hash FROM ${events} WHERE ${cohortScope} AND type = 'view' AND visitor_hash IS NOT NULL)`
       : '';
   const bounceSql = `
-    SELECT COUNT(*) AS visitors, COALESCE(SUM(CASE WHEN n = 1 THEN 1 ELSE 0 END), 0) AS bounced
+    SELECT COUNT(*) AS visitors, COUNT(CASE WHEN n = 1 THEN 1 END) AS bounced
     FROM (
       SELECT visitor_hash, COUNT(*) AS n FROM ${events}
       WHERE ${inWindow} AND type = 'view' AND visitor_hash IS NOT NULL${pageVisitors}
@@ -1103,9 +1002,9 @@ export async function getBreakdown(
 
   const seriesSql = `
     SELECT ${bucket} AS bucket,
-      COALESCE(SUM(CASE WHEN type = 'view' THEN 1 ELSE 0 END), 0) AS views,
+      COUNT(CASE WHEN type = 'view' THEN 1 END) AS views,
       COUNT(DISTINCT CASE WHEN type = 'view' THEN visitor_hash END) AS visitors,
-      COALESCE(SUM(CASE WHEN type = 'view' AND visitor_hash IS NOT NULL THEN 1 ELSE 0 END), 0) AS hashed_views,
+      COUNT(CASE WHEN type = 'view' AND visitor_hash IS NOT NULL THEN 1 END) AS hashed_views,
       COALESCE(SUM(CASE WHEN type = 'like' THEN value ELSE 0 END), 0) AS likes,
       AVG(CASE WHEN type = 'view' AND engaged_ms > 0 THEN engaged_ms END) AS avg_engaged_ms
     FROM ${events} WHERE ${currentWhere}
@@ -1123,7 +1022,7 @@ export async function getBreakdown(
       : 'MIN(created_at)';
   const firstBucket = `strftime('${SQL_BUCKET_FORMATS[window.granularity]}', ${firstViewTime}, ${localTime})`;
   const seriesBounceSql = `
-    SELECT bucket, COUNT(*) AS visitors, COALESCE(SUM(CASE WHEN n = 1 THEN 1 ELSE 0 END), 0) AS bounced
+    SELECT bucket, COUNT(*) AS visitors, COUNT(CASE WHEN n = 1 THEN 1 END) AS bounced
     FROM (
       SELECT ${firstBucket} AS bucket, visitor_hash, COUNT(*) AS n FROM ${events}
       WHERE ${inWindow} AND type = 'view' AND visitor_hash IS NOT NULL${pageVisitors}
@@ -1132,7 +1031,7 @@ export async function getBreakdown(
     GROUP BY bucket`;
 
   const seriesSourceSql = topSourcesSql(
-    `${events} WHERE ${views}${breakdownFilters.channel === 'internal' ? '' : " AND source_group <> 'internal'"}`,
+    `${events} WHERE ${views}${listedChannelWhere}`,
     1,
     bucket,
   );
@@ -1166,11 +1065,11 @@ export async function getBreakdown(
 
   const engagementColumns = ENGAGEMENT_BINS.map(({ min_seconds, max_seconds }, index) => {
     const upper = max_seconds === null ? '' : ` AND engaged_ms < ${max_seconds * 1000}`;
-    return `COALESCE(SUM(CASE WHEN engaged_ms > 0 AND engaged_ms >= ${min_seconds * 1000}${upper} THEN 1 ELSE 0 END), 0) AS bin_${index}`;
+    return `COUNT(CASE WHEN engaged_ms > 0 AND engaged_ms >= ${min_seconds * 1000}${upper} THEN 1 END) AS bin_${index}`;
   });
   const scrollColumns = SCROLL_BINS.map(({ min_depth, max_depth }, index) => {
     const upper = max_depth === null ? '' : ` AND scroll_depth < ${max_depth}`;
-    return `COALESCE(SUM(CASE WHEN scroll_depth IS NOT NULL AND scroll_depth >= ${min_depth}${upper} THEN 1 ELSE 0 END), 0) AS scroll_${index}`;
+    return `COUNT(CASE WHEN scroll_depth IS NOT NULL AND scroll_depth >= ${min_depth}${upper} THEN 1 END) AS scroll_${index}`;
   });
 
   // Sequence the whole site before filtering starting views. Otherwise a hidden
@@ -1246,11 +1145,11 @@ export async function getBreakdown(
         COALESCE(prev.views, 0) AS previous_views
       FROM (
         SELECT slug, MAX(path) AS path,
-          COALESCE(SUM(CASE WHEN type = 'view' THEN 1 ELSE 0 END), 0) AS views,
+          COUNT(CASE WHEN type = 'view' THEN 1 END) AS views,
           COUNT(DISTINCT CASE WHEN type = 'view' THEN visitor_hash END) AS visitors,
-          COALESCE(SUM(CASE WHEN type = 'view' AND engaged_ms > 0 THEN 1 ELSE 0 END), 0) AS timed_views,
+          COUNT(CASE WHEN type = 'view' AND engaged_ms > 0 THEN 1 END) AS timed_views,
           AVG(CASE WHEN type = 'view' AND engaged_ms > 0 THEN engaged_ms END) AS avg_engaged_ms,
-          COALESCE(SUM(CASE WHEN type = 'view' AND scroll_depth IS NOT NULL THEN 1 ELSE 0 END), 0) AS scroll_views,
+          COUNT(CASE WHEN type = 'view' AND scroll_depth IS NOT NULL THEN 1 END) AS scroll_views,
           AVG(CASE WHEN type = 'view' AND scroll_depth IS NOT NULL THEN scroll_depth END) AS avg_scroll_depth,
           ${readingCounts},
           COALESCE(SUM(CASE WHEN type = 'like' THEN value ELSE 0 END), 0) AS likes
@@ -1267,9 +1166,9 @@ export async function getBreakdown(
       FROM (
         SELECT slug, MAX(path) AS path, COUNT(*) AS views,
           COUNT(DISTINCT visitor_hash) AS visitors,
-          COALESCE(SUM(CASE WHEN engaged_ms > 0 THEN 1 ELSE 0 END), 0) AS timed_views,
+          COUNT(CASE WHEN engaged_ms > 0 THEN 1 END) AS timed_views,
           AVG(CASE WHEN engaged_ms > 0 THEN engaged_ms END) AS avg_engaged_ms,
-          COALESCE(SUM(CASE WHEN scroll_depth IS NOT NULL THEN 1 ELSE 0 END), 0) AS scroll_views,
+          COUNT(CASE WHEN scroll_depth IS NOT NULL THEN 1 END) AS scroll_views,
           AVG(CASE WHEN scroll_depth IS NOT NULL THEN scroll_depth END) AS avg_scroll_depth
         FROM ${events} WHERE ${entryCurrentViews} GROUP BY slug
         ORDER BY views DESC, slug ASC LIMIT ${PAGE_LIST_LIMIT}
@@ -1284,7 +1183,7 @@ export async function getBreakdown(
       FROM (
         SELECT ${EFFECTIVE_SOURCE_GROUP_SQL} AS channel, COUNT(*) AS views,
           COUNT(DISTINCT visitor_hash) AS visitors,
-          COALESCE(SUM(CASE WHEN engaged_ms > 0 THEN 1 ELSE 0 END), 0) AS timed_views,
+          COUNT(CASE WHEN engaged_ms > 0 THEN 1 END) AS timed_views,
           AVG(CASE WHEN engaged_ms > 0 THEN engaged_ms END) AS avg_engaged_ms
         FROM ${events} WHERE ${currentViews}${listedChannelWhere}
         GROUP BY channel
@@ -1345,7 +1244,7 @@ export async function getBreakdown(
     operatingSystems: current(listSql('os', 'name')),
     devices: current(`
       SELECT COALESCE(device, 'Unknown') AS name, COUNT(*) AS views,
-        COALESCE(SUM(CASE WHEN engaged_ms > 0 THEN 1 ELSE 0 END), 0) AS timed_views,
+        COUNT(CASE WHEN engaged_ms > 0 THEN 1 END) AS timed_views,
         AVG(CASE WHEN engaged_ms > 0 THEN engaged_ms END) AS avg_engaged_ms
       FROM ${events} WHERE ${views}
       GROUP BY 1 ORDER BY views DESC, 1 ASC LIMIT 10`),

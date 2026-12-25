@@ -47,6 +47,11 @@ async function events() {
   return results;
 }
 
+it('answers the health check', async () => {
+  const response = await call(new Request(`${BASE}/api/v1/health`));
+  expect(await response.json()).toMatchObject({ status: 'ok' });
+});
+
 describe('POST /api/v1/views', () => {
   beforeEach(async () => {
     await resetDb();

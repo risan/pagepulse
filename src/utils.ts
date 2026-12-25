@@ -34,13 +34,14 @@ function hostMatcher(matcher: Partial<ReferrerHostMatcher> = {}): ReferrerHostMa
   };
 }
 
-// Search engines match only their bare host (google.de, not docs.google.com), so other
-// products on the same domain never count as search.
 const MASTODON_INSTANCES = ['mastodon.social', 'mastodon.online', 'mstdn.social'];
 
+// Search engines match only their bare host (google.de, not docs.google.com), so other
+// products on the same domain never count as search.
+//
 // Order matters: an entry above wins over a broader one below. Exact names starting with "com."
 // are Android apps, which send android-app://<package> as the referrer.
-const KNOWN_REFERRERS: KnownReferrer[] = [
+export const KNOWN_REFERRERS: readonly KnownReferrer[] = [
   { name: 'ChatGPT', group: 'ai', matcher: hostMatcher({ exact: ['com.openai.chatgpt'], domains: ['chatgpt.com', 'chat.openai.com'] }) },
   { name: 'Perplexity', group: 'ai', matcher: hostMatcher({ domains: ['perplexity.ai'] }) },
   { name: 'Claude', group: 'ai', matcher: hostMatcher({ domains: ['claude.ai'] }) },
@@ -111,23 +112,6 @@ function matchesReferrerHost(host: string, matcher: ReferrerHostMatcher): boolea
     matcher.prefixes.some((prefix) => host === prefix || host.startsWith(`${prefix}.`)) ||
     matcher.countryRoots.some((root) => new RegExp(`^${root}\\.[a-z.]{2,8}$`).test(host))
   );
-}
-
-function copyReferrerHostMatcher(matcher: ReferrerHostMatcher): ReferrerHostMatcher {
-  return {
-    exact: [...matcher.exact],
-    domains: [...matcher.domains],
-    prefixes: [...matcher.prefixes],
-    countryRoots: [...matcher.countryRoots],
-  };
-}
-
-export function knownReferrerGroupMatchers(names?: readonly string[]): KnownReferrer[] {
-  return KNOWN_REFERRERS.filter((entry) => names === undefined || names.includes(entry.name)).map((entry) => ({
-    name: entry.name,
-    group: entry.group,
-    matcher: copyReferrerHostMatcher(entry.matcher),
-  }));
 }
 
 /**
@@ -277,7 +261,7 @@ export function parseReferrerFilter(
 export function referrerHostMatcher(name: string): ReferrerHostMatcher | null {
   const known = KNOWN_REFERRERS.find((entry) => entry.name === name);
   if (known) {
-    return copyReferrerHostMatcher(known.matcher);
+    return known.matcher;
   }
 
   if (!isNormalizedReferrerHost(name) || referrerName(name) !== name) {
@@ -559,6 +543,10 @@ async function readCappedText(request: Request, maxBytes: number): Promise<strin
   return new TextDecoder().decode(bytes);
 }
 
+export function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 /**
  * Reads a POST body as JSON whatever its Content-Type: the tracker sends text/plain to avoid
  * a CORS preflight, and sendBeacon sends a plain string.
@@ -595,14 +583,13 @@ export function utcDay(date: Date = new Date()): string {
 export async function hashVisitor(salt: string, site: string, ip: string, userAgent: string): Promise<string> {
   const data = new TextEncoder().encode(`${salt}|${site}|${ip}|${userAgent}`);
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
-  return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0'))
-    .join('')
+  return toHex(digest)
     .slice(0, 16);
 }
 
 export function randomHex(bytes: number): string {
   const values = crypto.getRandomValues(new Uint8Array(bytes));
-  return Array.from(values, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return toHex(values);
 }
 
 const PERIODS: readonly Period[] = ['24h', '7d', '30d', '90d', '12mo', 'all', 'custom'];
