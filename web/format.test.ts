@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { countryName, formatDuration, formatMetric, formatPercent, formatRate, formatShare } from './format';
+import {
+  countryName,
+  formatDate,
+  formatDuration,
+  formatMetric,
+  formatPercent,
+  formatRate,
+  formatShare,
+} from './format';
 
 describe('formats', () => {
   it('shows a duration in minutes and two-digit seconds', () => {
@@ -31,6 +39,11 @@ describe('formats', () => {
 
   it('shows a rate with one decimal', () => {
     expect([0.1234, 1, 0, null, NaN].map(formatRate)).toEqual(['12.3%', '100%', '0%', '—', '—']);
+  });
+
+  it('shows the day of a time from the database', () => {
+    expect(formatDate('2026-12-25 12:00:00')).toBe('Dec 25, 2026');
+    expect(formatDate(null)).toBe('—');
   });
 
   it('names a country, and keeps a code that is not one', () => {

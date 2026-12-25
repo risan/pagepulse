@@ -400,6 +400,18 @@ function rowRank(index: number): string {
   }
 }
 
+/* Room for the larger buttons, above the bar of the row. */
+@media (pointer: coarse) {
+  .audience-table-row > th,
+  .audience-table-row > td {
+    height: 52px;
+  }
+
+  .audience-table-row .audience-row-name-cell {
+    padding-right: 96px !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .audience-table-row {
     transition: none;

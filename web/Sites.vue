@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { ExternalLinkIcon, PanelsTopLeftIcon, ChartColumnIcon, SettingsIcon, TriangleAlertIcon } from '@lucide/vue';
 import type { Site, SiteActivity } from '../src/types';
 import { api } from './api';
+import { formatDate } from './format';
 import { createRequestSequence, siteViews } from './dashboard-data';
 import Tip from './components/Tip.vue';
 import AnalyticsGrid from './components/AnalyticsGrid.vue';
@@ -103,7 +104,9 @@ const siteColumns: GridColumn<SiteRow>[] = [
   {
     id: 'added',
     label: 'Added',
-    value: (site) => site.created_at.slice(0, 10),
+    value: (site) => site.created_at,
+    format: formatDate,
+    searchValue: (site) => formatDate(site.created_at),
     width: 'minmax(6rem, 0.8fr)',
   },
   {

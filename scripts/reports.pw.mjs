@@ -547,6 +547,40 @@ test('a phone shows the whole day in the heatmap, and names the columns of a cam
   expect(await label(first)).toBe(true);
 });
 
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 850 } });
+
+  /** The controls with an area for the tap below 44 px, and whether the buttons of two rows overlap. */
+  const smallTargets = (page) =>
+    page.evaluate(() => {
+      const small = [];
+      for (const control of document.querySelectorAll('button, select, input, nav a, .site-domain-link')) {
+        const box = control.getBoundingClientRect();
+        const area = getComputedStyle(control, '::after');
+        const [width, height] =
+          area.position === 'absolute' ? [parseFloat(area.width), parseFloat(area.height)] : [0, 0];
+        if (box.width > 0 && (Math.max(box.width, width) < 43.9 || Math.max(box.height, height) < 43.9)) {
+          small.push(control.getAttribute('aria-label') || control.textContent.trim());
+        }
+      }
+
+      const rows = [...document.querySelectorAll('.row-action')].map((action) => action.getBoundingClientRect());
+      const overlaps = rows.some((a, index) =>
+        rows.slice(index + 1).some((b) => a.right > b.left && b.right > a.left && a.bottom > b.top && b.bottom > a.top),
+      );
+      return { small, overlaps };
+    });
+
+  test('each control is large enough for a finger', async ({ page }) => {
+    await start(page, 'period=30d&device=mobile');
+    await expect(page.locator('.row-action').first()).toBeVisible();
+    expect(await smallTargets(page)).toEqual({ small: [], overlaps: false });
+    await page.goto(base + '/dashboard/sites?site=example.com');
+    await expect(page.locator('.site-domain-link').first()).toBeVisible();
+    expect(await smallTargets(page)).toEqual({ small: [], overlaps: false });
+  });
+});
+
 test('audience sorts before pagination and the mobile report fits', async ({ page }) => {
   await start(page);
   for (const kind of ['country', 'city', 'browser', 'os']) {

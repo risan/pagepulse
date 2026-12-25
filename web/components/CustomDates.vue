@@ -322,14 +322,6 @@ footer .btn {
   padding: 4px 9px;
   border-radius: 5px;
 }
-@media (pointer: coarse) {
-  .day {
-    height: 30px;
-  }
-  footer .btn {
-    min-height: 30px;
-  }
-}
 @media (max-width: 450px) {
   .period-tab span {
     display: none;
