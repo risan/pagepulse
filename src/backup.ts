@@ -18,6 +18,8 @@ const PARTS = 'parts/';
 const PART_KEY = /^parts\/(\d{4}-\d{2}-\d{2})\/\d{4}\.sql\.gz$/;
 // R2 deletes at most this many files in one call.
 const DELETE_LIMIT = 1000;
+// A run on the paid plan can make 10,000 calls, so it could not join more. The part numbers have four digits.
+const MAX_PARTS = 10_000;
 const REQUIRED_TABLES = ['events', 'page_stats', 'sites'];
 // The backup has these tables without their rows. A saved salt could turn a visitor hash back into a person,
 // and the public reports are made again from the events.
@@ -161,10 +163,15 @@ async function nextStep(db: D1Database, bucket: R2Bucket, now: Date): Promise<st
   const parts = found.filter(({ key }) => key.startsWith(`${PARTS}${day}/`));
   const last = lastPart ? (JSON.parse(lastPart.customMetadata!.position) as Position) : null;
   if (last?.done) {
+    const dailyKey = `daily/${day}.sql.gz`;
     const monthlyKey = `monthly/${day.slice(0, 7)}.sql.gz`;
-    // The parts are read only once, because a run may only make a limited number of calls.
-    const source = (await bucket.head(monthlyKey)) ? parts : [await join(bucket, parts, monthlyKey)];
-    await join(bucket, source, `daily/${day}.sql.gz`);
+    // When the file is there, only the deletion of the parts failed, and the first parts can be gone.
+    if (!(await bucket.head(dailyKey))) {
+      // The parts are read only once, because a run may only make a limited number of calls.
+      const source = (await bucket.head(monthlyKey)) ? parts : [await join(bucket, parts, monthlyKey)];
+      await join(bucket, source, dailyKey);
+    }
+
     await deleteOld(bucket, 'daily/', DAILY_KEY, KEEP_DAILY);
     await deleteOld(bucket, 'monthly/', MONTHLY_KEY, KEEP_MONTHLY);
     await deleteFiles(bucket, found);
@@ -177,6 +184,10 @@ async function nextStep(db: D1Database, bucket: R2Bucket, now: Date): Promise<st
     // The next run starts again. The schema is another one when an update changed the tables in between.
     await deleteFiles(bucket, found);
     return null;
+  }
+
+  if (parts.length >= MAX_PARTS) {
+    throw new Error('the database is too large for a backup');
   }
 
   const rows = await readRows(db, schema.tables, last);
