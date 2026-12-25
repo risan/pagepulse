@@ -173,15 +173,65 @@ describe('the daily backup', () => {
     expect(await state()).toMatchObject({ sent_period: '2026-12-24' });
   });
 
-  it.each([
-    ['goes on when its last part is six days old', '2026-12-16', ['daily/2026-12-10.sql.gz', 'daily/2026-12-16.sql.gz']],
-    ['starts again when its last part is a week old', '2026-12-17', ['daily/2026-12-17.sql.gz']],
-  ])('%s', async (_name, next, daily) => {
+  /** The last part, as an older version saved it. */
+  async function removeTime() {
+    const [{ key }] = (await bucket.list()).objects;
+    const part = (await bucket.get(key))!;
+    const { savedAt: _time, ...position } = JSON.parse(part.customMetadata!.position);
+    await bucket.put(key, await part.arrayBuffer(), { customMetadata: { position: JSON.stringify(position) } });
+  }
+
+  describe.each([
+    ['a part', async () => {}],
+    ['a part of an older version', removeTime],
+  ])('after %s', (_part, change) => {
+    it.each([
+      ['goes on when it is six days old', '2026-12-16', ['daily/2026-12-10.sql.gz', 'daily/2026-12-16.sql.gz']],
+      ['starts again when it is a week old', '2026-12-17', ['daily/2026-12-17.sql.gz']],
+    ])('%s', async (_name, next, daily) => {
+      await addViews(2000);
+      await backUp(env, at('2026-12-10', '00:00'), 1);
+      await change();
+      await backUp(env, at(next, '00:00'));
+      expect(await keys()).toEqual([...daily, 'monthly/2026-12.sql.gz']);
+      expect((await read(daily[0])).match(/CREATE TABLE events/g)).toHaveLength(1);
+    });
+  });
+
+  it('keeps a finished file when only some of its parts were deleted', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await addViews(4000);
+    const remove = vi.spyOn(bucket, 'delete').mockRejectedValueOnce(new Error('no answer'));
+    const get = vi.spyOn(bucket, 'get');
+    const fake = { ...env, DB: env.DB, BACKUPS: bucket };
+    await backUp(fake, at('2026-12-23'), 4);
+    expect(remove).toHaveBeenCalledOnce();
+    // Each part once for the monthly file, which is then the source of the daily one.
+    expect(get.mock.calls.map(([key]) => key)).toEqual([
+      ...['0000', '0001', '0002'].map((part) => `parts/2026-12-23/${part}.sql.gz`),
+      'monthly/2026-12.sql.gz',
+    ]);
+
+    const finished = await read('daily/2026-12-23.sql.gz');
+    await bucket.delete('parts/2026-12-23/0000.sql.gz');
+    await backUp(fake, at('2026-12-24'), 1);
+    expect(await keys()).toEqual(['daily/2026-12-23.sql.gz', 'monthly/2026-12.sql.gz']);
+    expect(await read('daily/2026-12-23.sql.gz')).toBe(finished);
+    expect(await state()).toMatchObject({ sent_period: '2026-12-23' });
+  });
+
+  it('fails, so the alarm comes, when the database needs too many parts', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     await addViews(2000);
-    await backUp(env, at('2026-12-10'), 1);
-    await backUp(env, at(next));
-    expect(await keys()).toEqual([...daily, 'monthly/2026-12.sql.gz']);
-    expect((await read(daily[0])).match(/CREATE TABLE events/g)).toHaveLength(1);
+    await backUp(env, at('2026-12-24'), 1);
+    const [first] = (await bucket.list()).objects;
+    const objects = Array<R2Object>(10_000).fill(first);
+    vi.spyOn(bucket, 'list').mockResolvedValueOnce({ objects, truncated: false, delimitedPrefixes: [] });
+    const put = vi.spyOn(bucket, 'put');
+    await backUp({ ...env, DB: env.DB, BACKUPS: bucket }, at('2026-12-24', '00:35'), 1);
+    expect(log).toHaveBeenCalledWith('Problem with the backup: the database is too large for a backup');
+    expect(put).not.toHaveBeenCalled();
+    expect(await state()).toMatchObject({ claimed_at: '2026-12-24T00:30:00.000Z' });
   });
 
   it('takes as many days as a large database needs, without an alarm', async () => {

@@ -74,6 +74,7 @@ const siteColumns: GridColumn<SiteRow>[] = [
   {
     id: 'name',
     label: 'Name',
+    labelOnPhone: true,
     value: (site) => site.name,
     searchValue: (site) => `${site.name} ${site.domain}`,
     width: 'minmax(8rem, 1.1fr)',

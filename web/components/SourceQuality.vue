@@ -28,7 +28,14 @@ function tag(value: unknown) {
 const identity: GridColumn<SourceQuality>[] =
   props.group === 'campaigns'
     ? [
-        { id: 'name', label: 'Source', value: (r) => r.name, format: tag, width: 'minmax(7rem,1fr)' },
+        {
+          id: 'name',
+          label: 'Source',
+          labelOnPhone: true,
+          value: (r) => r.name,
+          format: tag,
+          width: 'minmax(7rem,1fr)',
+        },
         { id: 'medium', label: 'Medium', value: (r) => r.medium, format: tag, width: 'minmax(7rem,1fr)' },
         { id: 'campaign', label: 'Campaign', value: (r) => r.campaign, format: tag, width: 'minmax(8rem,1fr)' },
       ]

@@ -5,6 +5,8 @@ import { formatNumber } from '../format';
 export interface GridColumn<TData extends RowData> {
   id: string;
   label: string;
+  /** For a first column that is not the name of the row. On a phone, only the other columns have a label. */
+  labelOnPhone?: boolean;
   value: (row: TData) => string | number | null | undefined;
   changeHint?: (row: TData) => string | undefined;
   format?: (value: unknown) => string;

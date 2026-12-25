@@ -2,6 +2,7 @@ import type { Period } from '../src/types';
 import type { MetricKind } from './chart-logic';
 
 const numbers = new Intl.NumberFormat('en-US');
+const rates = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 const regions = new Intl.DisplayNames(['en'], { type: 'region' });
 
 export const PERIOD_WORDS: Record<Period, { now: string; before: string }> = {
@@ -49,6 +50,11 @@ export function formatPercent(percent: unknown): string {
 
 export function formatShare(part: number, whole: number): string {
   return whole > 0 ? formatPercent((part / whole) * 100) : '0%';
+}
+
+/** Takes 0 to 1. Grid cells can be empty, so this takes any value. */
+export function formatRate(rate: unknown): string {
+  return typeof rate === 'number' && Number.isFinite(rate) ? rates.format(rate) : '—';
 }
 
 export function formatMetric(kind: MetricKind, value: number | null | undefined): string {
