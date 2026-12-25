@@ -483,9 +483,6 @@ describe('changing sites', () => {
     const setPopular = (value: boolean) => send('PATCH', { id: 'example.com', name: 'Example', popular: value });
 
     beforeEach(async () => {
-      await caches.default.delete(
-        new Request(`${BASE}/dashboard/api/popular/cache/v1?site=example.com&prefix=`)
-      );
       await env.DB.prepare(
         `INSERT INTO page_stats (site, slug, views, likes) VALUES
         ('example.com', 'posts/a_b', 5, 1), ('example.com', 'posts/axb', 9, 0), ('example.com', 'index', 20, 0),

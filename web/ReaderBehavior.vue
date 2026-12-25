@@ -10,7 +10,7 @@ import Google from '@iconify-icons/logos/google-icon';
 import Linkedin from '@iconify-icons/logos/linkedin-icon';
 import StackOverflow from '@iconify-icons/logos/stackoverflow-icon';
 import { brandImage } from './brand-image';
-import { formatNumber } from './format';
+import { formatNumber, formatRate } from './format';
 import type { Breakdown } from '../src/types';
 import { belowAveragePages, busiestPageCount, minimumMeasuredViews } from './reading';
 import ButtonClicks from './components/ButtonClicks.vue';
@@ -40,7 +40,6 @@ const icons = new Map([
   ['linkedin.com', brandImage(Linkedin)],
   ['stackoverflow.com', brandImage(StackOverflow)],
 ]);
-const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 const pages = computed(() => props.data.pages.filter((page) => page.views > 0));
 const totals = computed(() => props.data.reader_totals);
 const belowAverage = computed(() => belowAveragePages(pages.value, totals.value));
@@ -50,12 +49,8 @@ const visitorCoverage = computed(
     `Daily visitor counts cover ${formatNumber(props.data.visitor_views)} of ${formatNumber(props.data.summary.views)} views.`,
 );
 
-function formatRate(value: unknown) {
-  return typeof value === 'number' ? percent.format(value) : '—';
-}
-
 function rate(count: number, total: number) {
-  return total ? percent.format(count / total) : '—';
+  return formatRate(total ? count / total : null);
 }
 
 function width(count: number, total: number) {
@@ -77,7 +72,7 @@ const readingColumns: GridColumn<Breakdown['pages'][number]>[] = [
   },
 ];
 const journeyColumns: GridColumn<Breakdown['journeys'][number]>[] = [
-  { id: 'path', label: 'From page', value: (row) => row.path, width: '1fr' },
+  { id: 'path', label: 'From page', labelOnPhone: true, value: (row) => row.path, width: '1fr' },
   { id: 'next', label: 'Next page', value: (row) => row.next_path, width: '1fr' },
   { id: 'transitions', label: 'Transitions', value: (row) => row.transitions, align: 'end', width: '7rem' },
 ];

@@ -27,7 +27,7 @@ import {
   type MetricKey,
   type MetricKind,
 } from './chart-logic';
-import { capitalize, formatDuration, formatMetric, formatNumber, PERIOD_WORDS } from './format';
+import { capitalize, formatDuration, formatMetric, formatNumber, formatShare, PERIOD_WORDS } from './format';
 
 const props = defineProps<{
   data: Breakdown;
@@ -859,7 +859,7 @@ function tickText(value: number, kind: MetricKind): string {
                 class="chart-tooltip-source mt-2 border-t pt-2"
               >
                 Top source: {{ activePoint.point.top_source.name }} ·
-                {{ Math.round((activePoint.point.top_source.views / activePoint.point.views) * 100) }}% of views
+                {{ formatShare(activePoint.point.top_source.views, activePoint.point.views) }} of views
               </p>
             </div>
             <span class="sr-only" aria-live="polite">{{ activeSummary }}</span>

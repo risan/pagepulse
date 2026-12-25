@@ -10,18 +10,21 @@ export const ADMIN_HEADERS: Record<string, string> = {
   'Content-Security-Policy': "frame-ancestors 'none'",
 };
 
-export const HTML_CSP = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
-  "font-src 'self' data:",
-  `connect-src 'self' ${ERROR_ORIGIN}`.trim(),
-  "base-uri 'none'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-  "object-src 'none'",
-].join('; ');
+/** `errorOrigin` is only for the dashboard itself: a visitor without access must not see it. */
+export function htmlCsp(errorOrigin = ''): string {
+  return [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "font-src 'self' data:",
+    `connect-src 'self' ${errorOrigin}`.trim(),
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    "object-src 'none'",
+  ].join('; ');
+}
 
 function assetPath(pathname: string): string {
   const path = pathname.slice(DASHBOARD_PREFIX.length);
@@ -50,7 +53,7 @@ export function serveDashboardAsset(request: Request): Response {
   headers.set('Content-Type', asset.contentType);
 
   if (path === '/index.html') {
-    headers.set('Content-Security-Policy', HTML_CSP);
+    headers.set('Content-Security-Policy', htmlCsp(ERROR_ORIGIN));
   } else {
     // The name of a built asset changes with its content, so a browser can keep it. The icons and the
     // city lookup keep their name, so a new version of them can take a day to arrive.

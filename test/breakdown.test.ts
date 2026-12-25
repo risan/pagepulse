@@ -2392,7 +2392,6 @@ describe('breakdown cache', () => {
   beforeEach(async () => {
     await resetDb();
     await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('example.com', 'Example', 'example.com')").run();
-    await purgeCachedBreakdown('site=example.com&period=30d');
   });
 
   it('serves a repeated breakdown from the cache, still no-store for the browser', async () => {
@@ -2444,7 +2443,6 @@ describe('breakdown cache', () => {
 
   it('never caches an error', async () => {
     const url = `${BASE}/dashboard/api/breakdown?site=later.com&period=30d`;
-    await purgeCachedBreakdown('site=later.com&period=30d');
     expect((await call(new Request(url), devAccess())).status).toBe(404);
 
     await env.DB.prepare("INSERT INTO sites (id, name, domain) VALUES ('later.com', 'Later', 'later.com')").run();

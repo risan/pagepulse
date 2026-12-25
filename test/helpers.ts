@@ -20,10 +20,22 @@ export async function runSql(sql: string): Promise<void> {
   await env.DB.batch(statements);
 }
 
+// All test files share one cache, so an answer that one test saved must not reach the next one.
+const cached = new Set<RequestInfo | URL>();
+const put = caches.default.put.bind(caches.default);
+caches.default.put = (key, response) => {
+  cached.add(key);
+  return put(key, response);
+};
+
+/** An empty database and an empty cache. */
 export async function resetDb(sql: string = schemaSql): Promise<void> {
   const { results } = await env.DB.prepare(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'"
   ).all<{ name: string }>();
+
+  await Promise.all([...cached].map((key) => caches.default.delete(key)));
+  cached.clear();
 
   for (const { name } of results) {
     await env.DB.prepare(`DROP TABLE IF EXISTS "${name}"`).run();
