@@ -81,6 +81,20 @@ function clientIp(request: Request): string {
   return request.headers.get('CF-Connecting-IP') || '127.0.0.1';
 }
 
+/**
+ * The address that a rate limit counts. One IPv6 connection owns all addresses that start with the same four
+ * groups, so it could take a new address for each request.
+ */
+function limitKey(ip: string): string {
+  if (!ip.includes(':') || ip.includes('.')) {
+    return ip;
+  }
+
+  const [start, end = []] = ip.split('::').map((part) => (part ? part.split(':') : []));
+  const zeros = Array<string>(Math.max(0, 8 - start.length - end.length)).fill('0');
+  return [...start, ...zeros, ...end].slice(0, 4).join(':');
+}
+
 // Legacy routes only: risanb.com calls them without `site` until it moves to /script.js.
 function legacyDefaultSite(env: Env): string {
   return env.DEFAULT_SITE || 'risanb.com';
@@ -105,7 +119,7 @@ async function readIngest(
   limitPrefix = '',
 ): Promise<IngestRequest | Response> {
   const ip = clientIp(request);
-  const { success } = await limiter.limit({ key: limitPrefix + ip });
+  const { success } = await limiter.limit({ key: limitPrefix + limitKey(ip) });
   if (!success) {
     return publicJson({ error: 'Rate limit exceeded' }, 429);
   }
@@ -368,7 +382,7 @@ async function handleBatchStats(url: URL, env: Env): Promise<Response> {
  */
 async function handlePopular(request: Request, url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
   // Any new prefix reads the database, so one address may not ask without end.
-  const { success } = await env.EVENT_LIMITER.limit({ key: `popular:${clientIp(request)}` });
+  const { success } = await env.EVENT_LIMITER.limit({ key: `popular:${limitKey(clientIp(request))}` });
   if (!success) {
     return publicJson({ error: 'Rate limit exceeded' }, 429);
   }
@@ -403,7 +417,7 @@ async function handlePopular(request: Request, url: URL, env: Env, ctx: Executio
 
 /** The statistics page of a site that switched it on. The setting is read on every request, as above. */
 async function handlePublicPage(request: Request, url: URL, env: Env): Promise<Response> {
-  const { success } = await env.EVENT_LIMITER.limit({ key: `public:${clientIp(request)}` });
+  const { success } = await env.EVENT_LIMITER.limit({ key: `public:${limitKey(clientIp(request))}` });
   if (!success) {
     return noPublicPage(429);
   }
