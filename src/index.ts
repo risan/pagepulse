@@ -72,6 +72,11 @@ function publicJson(body: unknown, status: number = 200): Response {
   return Response.json(body, { status, headers: CORS_HEADERS });
 }
 
+/** Number() alone throws on some objects. */
+function toNumber(value: unknown): number {
+  return typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN;
+}
+
 function clientIp(request: Request): string {
   return request.headers.get('CF-Connecting-IP') || '127.0.0.1';
 }
@@ -216,9 +221,7 @@ async function handleLike(request: Request, env: Env, legacy: boolean): Promise<
   }
 
   const path = bodyPath || `/${slug}/`;
-  // Number() throws on some objects.
-  const requested = typeof body.count === 'number' || typeof body.count === 'string' ? Number(body.count) : 1;
-  const count = Math.min(Math.max(1, Math.trunc(requested) || 1), MAX_DAILY_LIKES);
+  const count = Math.min(Math.max(1, Math.trunc(toNumber(body.count)) || 1), MAX_DAILY_LIKES);
   const context = await eventContext(request, env, ingest, slug, path);
   const result = await recordLikeEvent(env.DB, { ...context, count });
 
@@ -278,8 +281,7 @@ async function handleViewUpdate(request: Request, env: Env, kind: 'engagement' |
     return ingest;
   }
 
-  const { id: sentId } = ingest.body;
-  const id = typeof sentId === 'number' || typeof sentId === 'string' ? Number(sentId) : NaN;
+  const id = toNumber(ingest.body.id);
   if (!Number.isSafeInteger(id) || id <= 0) {
     return publicJson({ error: 'Invalid id' }, 400);
   }
@@ -302,7 +304,8 @@ async function handleViewUpdate(request: Request, env: Env, kind: 'engagement' |
   } else if (button) {
     await recordClick(env.DB, view, button);
   } else {
-    const engagedMs = Math.min(Math.max(0, Math.round(Number(ingest.body.engaged_ms)) || 0), MAX_ENGAGED_MS);
+    const sentMs = toNumber(ingest.body.engaged_ms);
+    const engagedMs = Math.min(Math.max(0, Math.round(sentMs) || 0), MAX_ENGAGED_MS);
     let scrollDepth: number | null = null;
     if (typeof ingest.body.scroll_depth === 'number' && Number.isFinite(ingest.body.scroll_depth)) {
       scrollDepth = Math.min(100, Math.max(0, Math.round(ingest.body.scroll_depth)));

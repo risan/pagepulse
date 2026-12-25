@@ -596,6 +596,13 @@ describe('POST /api/v1/engagement', () => {
     expect((await post('/api/v1/engagement', { site: 'example.com', id: 'x', engaged_ms: 5 })).status).toBe(400);
   });
 
+  it('counts no time for a value that cannot become a number', async () => {
+    const { id } = await (await post('/api/v1/views', { site: 'example.com', path: '/a' })).json<{ id: number }>();
+    const response = await post('/api/v1/engagement', { site: 'example.com', id, engaged_ms: { toString: 1, valueOf: 1 } });
+    expect(response.status).toBe(204);
+    expect(await events()).toMatchObject([{ engaged_ms: 0 }]);
+  });
+
   it('stores scroll_depth, keeps the max, clamps to 0..100, and ignores invalid values', async () => {
     const view = await post('/api/v1/views', { site: 'example.com', path: '/a' });
     const { id } = await view.json<{ id: number }>();
@@ -650,6 +657,10 @@ describe('stats routes', () => {
 
     const batch = await call(new Request(`${BASE}/api/v1/stats/batch?site=example.com&slugs=a,b,zzz`));
     expect(await batch.json()).toEqual({ site: 'example.com', stats: { a: { views: 3, likes: 2 }, b: { views: 1, likes: 0 } } });
+
+    await env.DB.prepare("INSERT INTO page_stats (site, slug, views, likes) VALUES ('example.com', '__proto__', 4, 0)").run();
+    const odd = await call(new Request(`${BASE}/api/v1/stats/batch?site=example.com&slugs=__proto__`));
+    expect(await odd.text()).toContain('"__proto__":{"views":4,"likes":0}');
   });
 
   it('requires a known site on v1 routes', async () => {

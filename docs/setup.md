@@ -148,6 +148,8 @@ stop working. The copies are in the same Cloudflare account, so download one som
 
 Pagepulse saves up to 1,500 rows every 5 minutes, so that it fits in the free plan. A database with 100,000
 views needs about 6 hours. Views that arrive in that time can be missing in the file, or only in its totals.
+With more than about 430,000 rows, one backup takes longer than a day. It goes on after midnight, and its file
+has the date of its first day.
 
 ### Restore a backup
 

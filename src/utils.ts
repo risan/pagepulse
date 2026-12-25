@@ -308,7 +308,7 @@ export function parseUserAgent(uaString: string | null): {
     os = 'Android';
   } else if (/windows nt/i.test(ua)) {
     os = 'Windows';
-  } else if (/cros/i.test(ua)) {
+  } else if (/\bcros\b/i.test(ua)) {
     os = 'ChromeOS';
   } else if (/macintosh|mac os x/i.test(ua)) {
     os = 'macOS';
@@ -363,7 +363,8 @@ export function sanitizeString(val: unknown, maxLen: number = 256): string {
     return '';
   }
 
-  return val.trim().slice(0, maxLen);
+  // The cut can leave a space at the end.
+  return val.trim().slice(0, maxLen).trim();
 }
 
 const NON_ASCII = /[^\u0000-\u007f]+/g;
@@ -489,9 +490,14 @@ export function parseSitePageParam(raw: string | null): PageParam | null {
   return { slug: `${domain}/${page.slug}`, path: domain + page.path };
 }
 
+/** A cleaned tag stays the same when it is cleaned again: the report filters by the stored value. */
 export function sanitizeUtm(val: unknown): string | null {
-  const str = sanitizeString(val, 64).toLowerCase();
-  return str === '' ? null : str;
+  if (typeof val !== 'string') {
+    return null;
+  }
+
+  const text = val.toLowerCase().replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ');
+  return sanitizeString(text, 64).toWellFormed() || null;
 }
 
 export function originMatchesDomain(origin: string | null, domain: string): boolean {

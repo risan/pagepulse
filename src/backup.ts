@@ -8,6 +8,8 @@ export const BACKUP_CRON = '*/5 * * * *';
 const KEEP_DAILY = 14;
 const KEEP_MONTHLY = 3;
 const LATE_MS = 2 * DAY_MS;
+// A backup that was left alone for longer starts again: its first rows are too old by then.
+const KEEP_PARTS_MS = 7 * DAY_MS;
 // A free Worker has 10 ms of computing time in one run, and this many rows take about 4 ms.
 const PART_ROWS = 1500;
 const DAILY_KEY = /^daily\/\d{4}-\d{2}-\d{2}\.sql\.gz$/;
@@ -119,35 +121,39 @@ async function deleteOld(bucket: R2Bucket, prefix: string, pattern: RegExp, keep
   }
 }
 
-/** One small step: save the next part, or join the parts when all are there. True when today's backup is ready. */
-async function nextStep(db: D1Database, bucket: R2Bucket, today: string): Promise<boolean> {
-  const dailyKey = `daily/${today}.sql.gz`;
-  if (await bucket.head(dailyKey)) {
-    return true;
+/**
+ * One small step: save the next part, or join the parts when all are there. Returns the day of the backup that
+ * is ready. A large database needs more than a day, so a backup goes on after midnight and keeps its first day.
+ */
+async function nextStep(db: D1Database, bucket: R2Bucket, today: string): Promise<string | null> {
+  if (await bucket.head(`daily/${today}.sql.gz`)) {
+    return today;
   }
 
   const found = await listKeys(bucket, PARTS);
-  const parts = found.filter(({ key }) => key.startsWith(`${PARTS}${today}/`));
+  const started = found.at(-1)?.key.split('/')[1];
+  const day = started && Date.parse(today) - Date.parse(started) < KEEP_PARTS_MS ? started : today;
+  const parts = found.filter(({ key }) => key.startsWith(`${PARTS}${day}/`));
   const lastPart = parts.length > 0 ? await bucket.head(parts[parts.length - 1].key) : null;
   const last = lastPart ? (JSON.parse(lastPart.customMetadata!.position) as Position) : null;
   if (last?.done) {
-    const monthlyKey = `monthly/${today.slice(0, 7)}.sql.gz`;
+    const monthlyKey = `monthly/${day.slice(0, 7)}.sql.gz`;
     if (!(await bucket.head(monthlyKey))) {
       await join(bucket, parts, monthlyKey);
     }
 
-    await join(bucket, parts, dailyKey);
+    await join(bucket, parts, `daily/${day}.sql.gz`);
     await deleteOld(bucket, 'daily/', DAILY_KEY, KEEP_DAILY);
     await deleteOld(bucket, 'monthly/', MONTHLY_KEY, KEEP_MONTHLY);
     await bucket.delete(found.map(({ key }) => key));
-    return true;
+    return day;
   }
 
   const schema = await readSchema(db);
   if (last && last.schema !== schema.id) {
     // An update changed the tables in between. The next run starts again.
     await bucket.delete(parts.map(({ key }) => key));
-    return false;
+    return null;
   }
 
   const rows = await readRows(db, schema.tables, last);
@@ -164,9 +170,9 @@ async function nextStep(db: D1Database, bucket: R2Bucket, today: string): Promis
     ...rows.map(({ line }) => `${line}\n`),
     done ? sqlLines(schema.indexes) : '',
   ].join('');
-  const key = `${PARTS}${today}/${String(parts.length).padStart(4, '0')}.sql.gz`;
+  const key = `${PARTS}${day}/${String(parts.length).padStart(4, '0')}.sql.gz`;
   await bucket.put(key, await compress(text), { customMetadata: { position: JSON.stringify(position) } });
-  return false;
+  return null;
 }
 
 /**
@@ -201,11 +207,12 @@ export async function runBackup(env: Env, clock: () => Date = () => new Date()):
       await sendBackupAlert(env, clock, day);
     }
 
-    if ((await nextStep(env.DB, bucket, today)) && day !== today) {
+    const ready = await nextStep(env.DB, bucket, today);
+    if (ready && ready !== day) {
       await env.DB.prepare(
         "UPDATE notifications SET sent_period = ?1, claimed_at = ?2 WHERE site = '' AND kind = 'backup-state'",
       )
-        .bind(today, now.toISOString())
+        .bind(ready, now.toISOString())
         .run();
     }
   } catch (error) {

@@ -156,11 +156,21 @@ describe('the daily backup', () => {
     expect(sql).toContain('extra TEXT');
   });
 
-  it('starts again on the next day when it was not ready', async () => {
+  it('goes on after midnight under its first day, then makes the one of the new day', async () => {
     await addViews(2000);
     await backUp(env, at('2026-12-23', '23:55'), 1);
     expect(await keys()).toEqual(['parts/2026-12-23/0000.sql.gz']);
-    await backUp(env, at('2026-12-24', '00:00'));
+    await backUp(env, at('2026-12-24', '00:00'), 2);
+    expect(await keys()).toEqual(['daily/2026-12-23.sql.gz', 'monthly/2026-12.sql.gz']);
+    expect((await read('daily/2026-12-23.sql.gz')).match(/^INSERT INTO "events"/gm)).toHaveLength(2001);
+    await backUp(env, at('2026-12-24', '00:10'));
+    expect(await keys()).toEqual(['daily/2026-12-23.sql.gz', 'daily/2026-12-24.sql.gz', 'monthly/2026-12.sql.gz']);
+  });
+
+  it('starts again when it was left alone for a week', async () => {
+    await addViews(2000);
+    await backUp(env, at('2026-12-10'), 1);
+    await backUp(env, at('2026-12-24'));
     expect(await keys()).toEqual(['daily/2026-12-24.sql.gz', 'monthly/2026-12.sql.gz']);
     expect((await read('daily/2026-12-24.sql.gz')).match(/CREATE TABLE events/g)).toHaveLength(1);
   });
