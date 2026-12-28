@@ -4,7 +4,7 @@ import { existsSync, globSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 const SITE = 'https://pagepulse.risanb.com';
-const TRACKER = '<script defer src="https://stats.risanb.com/script.js" data-site="pagepulse.risanb.com"';
+const TRACKER = '<script defer src="https://patrol.risanb.com/script.js" data-site="pagepulse.risanb.com"';
 const dist = path.resolve(import.meta.dirname, '../dist');
 const fileOf = (pathname) => path.join(dist, pathname.endsWith('/') ? `${pathname}index.html` : pathname);
 const bad = [];
