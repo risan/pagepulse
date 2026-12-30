@@ -4,7 +4,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { setTimeout } from "node:timers/promises";
 
 // export.mjs writes the address of the server here.
-const ORIGIN = "https://patrol.risanb.com";
+const ORIGIN = "https://errors.risanb.com";
 const ATTEMPTS = 3;
 const REQUEST_TIMEOUT = 30_000;
 
