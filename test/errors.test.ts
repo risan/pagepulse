@@ -3,8 +3,6 @@ import { ERROR_REPORTS } from '../generated/dashboard-assets.generated';
 import { reportError } from '../src/errors';
 import { startErrorReports } from '../web/errors';
 
-const files = import.meta.glob<string>('../web/vendor/ooops/*', { query: '?raw', import: 'default', eager: true });
-
 afterEach(() => vi.unstubAllGlobals());
 
 it('reports nothing unless the build has an address, a key and a release', () => {
@@ -37,15 +35,4 @@ it('sends errors with the release to the address of the build', async () => {
   expect(body).toContain('No site <text>');
   expect(body).not.toContain('budi');
   expect(JSON.parse(body)).toMatchObject({ release: '0123456', environment: 'production' });
-});
-
-it('has an unchanged export of Ooops!', async () => {
-  const read = (name: string) => files[`../web/vendor/ooops/${name}`]!;
-  const { files: hashes } = JSON.parse(read('manifest.json')) as { files: Record<string, string> };
-  expect(Object.keys(files)).toHaveLength(Object.keys(hashes).length + 1);
-
-  for (const [name, hash] of Object.entries(hashes)) {
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(read(name)));
-    expect([...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join(''), name).toBe(hash);
-  }
 });

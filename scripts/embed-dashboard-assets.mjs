@@ -52,8 +52,11 @@ const errorOrigin = errorReports ? new URL(endpoint).origin : '';
 // Before the files are collected, because source maps are not public. An export of Ooops! belongs to one tracker, and
 // a copy of Pagepulse can still have the author's. The upload token must never go there.
 let wrongTracker = false;
+const token = process.env.OOOPS_UPLOAD_TOKEN;
 await publishMaps(distDirectory, {
   prefix: '/dashboard/',
+  // An export of PagePatrol, which continues Ooops!, looks for its own name. Without a token, only delete the maps.
+  env: token ? { ...process.env, PAGEPATROL_UPLOAD_TOKEN: token } : {},
   request: async (url, init) => {
     if (new URL(url).origin !== errorOrigin) {
       wrongTracker = true;
